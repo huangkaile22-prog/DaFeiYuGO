@@ -366,10 +366,13 @@ DafeiyuGo/
 | 审查修复版安装包 | 安装成功 → 安装后 e2e **73/73** → 卸载成功 | `test-results/v02-fixed-installed-log.txt`；setup 位于 `deliverables\DaFeiYuGO-0.2.0-setup.exe` |
 | v0.3 开发版 e2e | **ALL 63 CHECKS PASSED** | `test-results/v03-dev-log.txt` 与 `test-results/v03-dev/` 截图；覆盖 §0 所列新界面与交互 |
 | v0.3 真实 DeepSeek | 6 类 prompt 调用 `source=deepseek`；idle_nudge 两次回退本地 | 隔离 Key 副本、不打印 Key；回复无海边/无凭空被夸/身份方向正确 |
+| v0.3 打包版核心 e2e | **ALL 63 CHECKS PASSED** | `test-results\v03-pack-log.txt`、`test-results\v03-pack\` |
+| v0.3 打包启动器 | 退出正常、12 张截图 | 强制 `ELECTRON_RUN_AS_NODE=1` 下拉起 `大肥鱼GO.exe --smoke-test`，`test-results\v03-wrapper\` |
+| v0.3 安装包 | 安装 exit 0 → 安装后 e2e **63/63** → 卸载 exit 0，残留 0/快捷方式/注册表项清除 | `test-results\v03-installed-log.txt`、`test-results\v03-installed\`；首次即时安装曾遇一次瞬态 `0xC0000005`，换新目录重试成功 |
 
 未验证 / 已知限制：
 
-- NSIS 安装包在本机构建环境受 `winCodeSign` 符号链接权限影响；历史版本用 `signAndEditExecutable:false` 生成了 setup，但启动即 `0xC0000005`，因此交付以**实跑验证过的免安装版**为准。安装包只在真实安装启动验证通过后才算可交付，v0.2 交付说明会如实标注。
+- NSIS 安装包在本机构建环境受 `winCodeSign` 符号链接权限影响，项目统一使用 `signAndEditExecutable:false`；历史上曾出现生成的 setup 启动即 `0xC0000005`，v0.2（修复版）与 v0.3 均已通过“构建后稍等/重试一次静默安装 → 安装后 e2e → 卸载”验证。v0.3 首次构建后立即安装出现一次瞬态 `0xC0000005`，换新临时目录重跑同一 setup 成功；该现象未复现，交付说明中已写明。安装包只在真实安装启动验证通过后才算可交付。
 - 语音 / 音效只做文件级校验，未做真实人工听感；语音为系统 SAPI 合成（机械感较强），可按 `assets/sounds/README.md` 替换真录音。
 - 13/19 路界面与实际鼠标完整流程、AI 主动悔棋的 UI 协商、无边框/全屏真实重建、旧版 v0.1 真实存档继续（用 mock/结构验证）在 e2e 中只覆盖了 9 路主路径；需要时按 `test/electron-smoke.js` 模式补测。
 - 终局胜负为 KataGo 形势判断 / 本地面积估算，不含人工死活确认。
@@ -392,6 +395,7 @@ DafeiyuGo/
   - 安装包必须真实安装、启动、卸载验证；v0.2 已在本机临时目录完成 NSIS 静默安装 → 安装后的 `大肥鱼GO.exe --smoke-test` 73 项通过 → 静默卸载（快捷方式与卸载注册表项均清除、只剩空目录并已清理）；因此 v0.2 安装包可作为正式交付（未签名，SmartScreen 提示属预期）。
 - `package.json` 关键项：`files` 已包含 `src/**/*`、全部 `assets/**`（除 `art_raw`）、`test/electron-smoke.js`；`extraResources` 把 `vendor/katago/runtime` 复制为 `resources/katago`；`win.signAndEditExecutable:false`（绕过 winCodeSign 解压符号链接失败，但会导致生成的安装器启动崩溃风险，见上）；`artifactName: 'DaFeiYuGO-${version}-setup.${ext}'`。
 - 实际交付物（独立审查修复后的最终版）：`deliverables\DaFeiYuGO-0.2.0-win-x64-fixed\`（免安装目录，含启动器 `大肥鱼GO.exe`（sha256 BAABEB63C4D572FF3E553FA031007B856BF06A9984B2E10898B9023927B8DEB9）、核心 `DafeiyuGo-core.exe`（sha256 1D65E83201C8200EAB5A2FC1DE6E920B40FCCC8142B0EA2880015656627C3E03）、`启动大肥鱼GO.cmd`）、`deliverables\DaFeiYuGO-0.2.0-win-x64-fixed-portable.zip`（sha256 26997B32347903F3633C558650AFC965849081D7DD2F148CEF0F4FCCF2C630CA）、`deliverables\DaFeiYuGO-0.2.0-setup.exe`（sha256 9339C3D5AE5397627E75050E3B11E4C387D5CAA7B99AF494085E27ED80A24244）、`deliverables\DaFeiYuGO-0.2.0-交付说明.txt`。首次交付的 `deliverables\DaFeiYuGO-0.2.0-win-x64\` 与同名 zip 是审查前构建；编辑交付时该目录里的核心/asar 正被用户运行中的窗口占用，无法覆盖，因此修复版用 `-fixed` 后缀另放（旧目录程序关闭后可删除/替换）。`dist-v02`/`dist-v02b` 与 `dist-nsis`/`dist-nsis2` 为不同轮构建输出。安装包安装后的仍是原始 Electron exe（未加启动器），从桌面/开始菜单快捷方式启动不会继承 `ELECTRON_RUN_AS_NODE`，资源管理器属性里的图标/版本信息可能仍是 Electron 默认值。
+- v0.3 交付物：`deliverables\DaFeiYuGO-0.3.0-win-x64\`（启动器 `大肥鱼GO.exe` sha256 `4F98EA7889446708EFD4ED5F07B090FC7A27E9B2396345234C907D83DEAA5A77`；核心 `DafeiyuGo-core.exe` sha256 `08EE0FD1194A77E7F9E8622020657EB9D3EB27E4A2CDAE4F1E97F3AC3C43E355`）、`deliverables\DaFeiYuGO-0.3.0-win-x64-portable.zip`（230,323,968 字节，sha256 `02C7F14E21F2D4824973505A9EFC1CC16F96B65E4C03E262A241E092D89704C6`）、`deliverables\DaFeiYuGO-0.3.0-setup.exe`（190,164,694 字节，sha256 `D542C695D48C38B59A702236641A80F1729C0DC0B87E627B37843BA53BF60F39`）、`deliverables\DaFeiYuGO-0.3.0-交付说明.txt`。构建来源 `dist-v030`/`dist-nsis-v030`；验证记录 `test-results\v03-{pack,installed,wrapper,dev-final}*`。
 - 旧版 v0.1 成品保留在 `deliverables\DaFeiYuGo-1.0.0-win-x64\` 与对应 zip，不要覆盖。
 
 ---

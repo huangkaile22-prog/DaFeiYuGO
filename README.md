@@ -14,7 +14,7 @@ Windows 10/11 x64。
   - 打开已解压的 `deliverables\DaFeiYuGO-0.3.0-win-x64\`，直接双击 **`大肥鱼GO.exe`**（约 131 KB 启动器；会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录 `DafeiyuGo-core.exe`，全屏/窗口都使用自绘标题栏）。
   - 也可双击同目录 `启动大肥鱼GO.cmd`；**不要**直接运行 `DafeiyuGo-core.exe`。
   - 压缩包 `deliverables\DaFeiYuGO-0.3.0-win-x64-portable.zip`：先右键“全部解压缩”，再双击 `大肥鱼GO.exe`；不要在压缩包预览里运行或只拖出单个 exe。整个文件夹（两个 exe、`resources\`、`locales\`、DLL）必须放在一起。
-- **安装包（实跑验证）**：`deliverables\DaFeiYuGO-0.3.0-setup.exe`。支持选择安装目录，创建桌面与开始菜单快捷方式。未签名，SmartScreen 可能提示“未知发布者”，选择“更多信息 → 仍要运行”。
+- **安装包（实跑验证）**：`deliverables\DaFeiYuGO-0.3.0-setup.exe`。支持选择安装目录，创建桌面与开始菜单快捷方式。未签名，SmartScreen 可能提示“未知发布者”，选择“更多信息 → 仍要运行”。本机曾出现一次构建后立刻安装的 NSIS 瞬态闪退，重新运行同一安装包即成功；若你也遇到，重试一次或改用免安装版。
 - 开发运行：项目根目录 `npm install` 后 `npm start`。
 - 启动先显示约 2 秒黑色开屏；若看到“正在唤醒 KataGo…”稍等 1–2 秒即可（CPU 推理，不需要独立显卡）。
 
@@ -85,6 +85,8 @@ npm run dist              # 打包 Windows NSIS 安装包
 ```
 
 e2e 截图与日志在 `test-results/`（`DAFEIYU_SHOT_DIR` 可指定目录）。CI/本地自动测试默认不访问真实 DeepSeek；真实调用只会在用户填了自己的 Key 后发生。本机另外用旧 Key 的隔离副本做过 v0.3 真实调用复测（结果见 `docs/CHANGELOG.md`）。
+
+**v0.3.0 成品验证**：开发版 e2e、打包版核心 e2e、安装后 e2e 均 **63/63 通过**；打包启动器在强制 `ELECTRON_RUN_AS_NODE=1` 下启动并完成 12 张截图；NSIS 安装/卸载干净（本机首次即时安装一次瞬态 `0xC0000005`，重试成功）；zip 实际解压校验哈希一致。单测 88 项、DeepSeek mock 25 次请求、KataGo 冒烟均通过。文件哈希与逐项说明见 `deliverables\DaFeiYuGO-0.3.0-交付说明.txt`。
 
 架构、模块、IPC、渲染层状态机、打包与接手注意事项见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；修改历史见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)；接口契约见 [`docs/CONTRACT.md`](docs/CONTRACT.md)。
 

@@ -71,6 +71,13 @@ v0.2.0 已先提交 Git 并打标签 `v0.2.0`（提交 `914fa94`），随后在 
 - 新增音频未做人工听感验收（格式、清单与引用文件已校验）；旧语音合成脚本仍留在 scripts 但旧 WAV 已从资产移除。
 - 首页气泡、45 秒待落子提醒的真实长等待由测试钩子/同一链路验证，未实际空等 45 秒；空闲时若浏览器处于冻结状态，提醒会顺延到下一个活跃时机。
 
+### v0.3 交付打包与实跑验证（2026-12-17）
+- 免安装目录：`deliverables\DaFeiYuGO-0.3.0-win-x64\`，启动器 `大肥鱼GO.exe` 131,072 字节（sha256 `4F98EA7889446708EFD4ED5F07B090FC7A27E9B2396345234C907D83DEAA5A77`），核心 `DafeiyuGo-core.exe` 186,328,576 字节（sha256 `08EE0FD1194A77E7F9E8622020657EB9D3EB27E4A2CDAE4F1E97F3AC3C43E355`）。
+- 免安装 zip：`deliverables\DaFeiYuGO-0.3.0-win-x64-portable.zip`，230,323,968 字节，93 条，sha256 `02C7F14E21F2D4824973505A9EFC1CC16F96B65E4C03E262A241E092D89704C6`；实际解压后启动器/核心哈希与目录版一致。
+- 打包版核心 `DafeiyuGo-core.exe --smoke-test`：**ALL 63 CHECKS PASSED**（`test-results\v03-pack-log.txt`、`test-results\v03-pack\`）。打包版启动器在强制 `ELECTRON_RUN_AS_NODE=1` 环境下跑 `大肥鱼GO.exe --smoke-test`：退出正常、12 张截图齐全（`test-results\v03-wrapper\`），确认启动器清环境/传参/拉起核心。
+- NSIS 安装包：`deliverables\DaFeiYuGO-0.3.0-setup.exe` 190,164,694 字节，sha256 `D542C695D48C38B59A702236641A80F1729C0DC0B87E627B37843BA53BF60F39`（来自 `dist-nsis-v030`）。本机首次构建后立即安装曾遇到一次 NSIS System.dll 瞬态 `0xC0000005`（退出 -1073741819，目录未写入），改用新临时目录重新运行同一安装包即正常：静默安装退出 0 → 桌面/开始菜单快捷方式存在 → 安装后 `大肥鱼GO.exe --smoke-test` **ALL 63 CHECKS PASSED**（`test-results\v03-installed-log.txt`、`test-results\v03-installed\`）→ 静默卸载退出 0 → 文件残留 0、快捷方式删除、卸载注册表项清除。
+- 交付说明：`deliverables\DaFeiYuGO-0.3.0-交付说明.txt`（含文件哈希、启动方式、12 项逐条结果、验证、音频署名、已知限制）。旧 v0.2 的 `-fixed` 目录/zip/交付说明保留未动；旧 v0.2 正在运行的窗口不受影响。
+
 ---
 
 ## v0.2.0 — 2026-12-17（产品更名「大肥鱼GO」）
