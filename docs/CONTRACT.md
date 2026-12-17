@@ -387,3 +387,36 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 ## 16. e2e / 验收 v0.2
 
 - 冒烟/独立验收至少覆盖：开屏→标题（版本/QQ）；不出现海边字样；形态仅标题可选、对局中隐藏；5 难度可选；猜先流程（单/双→结果→开局执色正确）；让子（两种方向、让 2 子、贴 0.5、初始黑子在盘、白方先行/AI 先行正确）；开场白多样化（无 API 时两次不同随机/或 DeepSeek 时 source=deepseek 且包含 opening 语境）；对局中点击形势判断/局势判断出结果（非空中文/百分比）；设置中供应商区可获取模型列表（可用本地 mock 或无 Key 错误路径）、主题选择（至少 5 Sabaki + classic）、窗口模式/分辨率设置（窗口/全屏/无边框、分辨率落盘，重建带 resume）；音效/语音开关与文件可加载；完整历史/棋盘/提子 payload 传给后端（单元测试可断言 prompt 含棋盘、全部手数、提子信息；用 mock DeepSeek 或直接测 dialogue.js）；新的文本求悔棋/悔棋等原功能回归；打包后免安装版可启动并跑通关键流程。
+
+## 17. v0.3 契约增补（用户 12 条需求，2026-12-17）
+
+> 基线：v0.2.0 Git tag `914fa94`；本版本在 `v0.3-dev` 分支。版本号 0.3.0。旧字段/接口保持兼容。
+
+### 17.1 主进程窗口
+- `BrowserWindow` 恒 `frame:false`（window / frameless 视觉一致）；`fullscreen` 模式用 `fullscreen:true` / `win.setFullScreen`。`window:apply` 立即生效、不再重建窗口：fullscreen → `setFullScreen(true)`；其他 → `setFullScreen(false)` + `setContentSize(w,h)`（如最大化先还原）；返回 `{ok:true, recreated:false}`。
+- 自绘标题栏由渲染层负责（38px，`-webkit-app-region: drag`；窗口控制按钮 `no-drag`）；全屏时隐藏；主进程仍用 `window:minimize / window:toggle-maximize / window:close` IPC。
+
+### 17.2 渲染层新增 DOM/状态（供测试与其他成员）
+- 标题：`#app-titlebar`（`[data-logo]`、`#window-controls`），`#title-landing`（`#btn-landing-play`、`#btn-landing-settings`、`#btn-landing-exit`），`#title-setup`（`#btn-setup-back` + 原设置表单），`.title-footer-v03`（`#title-version`、QQ、规则），`#title-bubble`（默认 `hidden`；`#title-speech`），`#title-character-img`（可点击/键盘）。
+- 对局：`#btn-menu`（三横线）打开 `#game-menu`（`#game-menu-meta`、`#menu-difficulty [data-menu-difficulty=relaxed|casual|friendly|serious|master]`、`#menu-settings`、`#menu-resign`、`#menu-discard-exit`、`#menu-save-exit`、`#menu-close`）。`#board-ownership` 归属点覆盖层（`.ownership-dot--b/--w`）。旧 `.game-topbar/#btn-newgame/#btn-back/#btn-resign/#emotion-label` 等已移除。
+- `window.__dafeiyu.getState()` 追加：`titleView`、`titleEmotion`、`titleBubbleVisible`、`gameMenuOpen`、`idleArmed`、`ownership`、`ownershipDots`、`appTitlebarVisible`、`titlebarCustom`、`reactionInFlight`。测试钩子：`setTitleBubbleMs(ms)`（100–10000，默认 3600）、`triggerIdleNudge()`（仅 `idleAllowed()` 时走同一 `fireReaction` 链路）。
+- 新设置/状态字段：无新增 storage 字段；难度中途修改复用 `difficulty` 并 `saveSettings({difficulty})` + `scheduleSave()`。
+
+### 17.3 DialogueService v0.3
+- `EVENTS` 追加 `idle_nudge`。reaction 返回结构不变；`idle_nudge` 恒 `wantsUndo=false`、`allowUndoRequest` 无效。
+- `reaction` 提示词/后置校验：当本次 reaction 内没有玩家发言时，模型不得声称“被玩家夸/玩家说过…”或索要夸奖（违规 → 改用本地台词并返回 `error`）。`recentLines` 仅用于避免重复，不得当作玩家行为。
+- `chat` 提示词明确玩家=人类、大肥鱼=AI 及执色；pending 语义固定：
+  - `ai_request`：大肥鱼请求玩家允许大肥鱼悔棋；玩家答应= `accept_ai_undo`，玩家拒绝=`decline_ai_undo`。
+  - `player_request`：玩家请求大肥鱼允许玩家悔棋；大肥鱼可 `accept_player_undo` / `decline_player_undo` / `hold_player_request`。
+  - `pending=null`：`decision=none`，除玩家提出悔棋且 `canPlayerUndo=true`；`canPlayerUndo=false` 时必须拒绝但不得状态越权（渲染层仍二次校验）。
+- 本地意图 `threatWarning`（吃/提/断/围/征/杀/紧气/收气 + 目标）：回复应直面威胁，不问“你打算下哪里”；本地/提示词/兜底/知识块不得出现“海边/海边棋室/海景棋室”。
+- `reaction` 的 `maxTokens`：`idle_nudge` 为 260，其余 180；`chat` 260。
+
+### 17.4 音频资产
+- `assets/sounds/manifest.json`：`effects` 10 键（含 `uiOption: "ui-option.wav"`）；`voices` 8 类，映射为用户提供录音：`greeting=[voice-happy-giggle.wav]`、`happy=[voice-happy-laugh.wav,voice-happy-giggle.wav]`、`smirk=[voice-happy-giggle.wav,voice-happy-laugh.wav]`、`coquettish=[voice-surprised-soft.wav,voice-sad-choke.wav]`、`surprised=[voice-surprised-short.wav,voice-surprised-soft.wav]`、`pout=[voice-sad-sob.wav,voice-sad-choke.wav]`、`thinking=[voice-surprised-soft.wav]`、`holding=[voice-happy-giggle.wav]`。
+- 旧 16 个 SAPI `voice-*.wav` 删除；来源/许可 `assets/sounds/ATTRIBUTION-v0.3.md`（効果音ラボ、Pocket Sound），**任何再分发须保留署名与链接，不得单独提供原音素材**。
+
+### 17.5 验收要点（v0.3 e2e）
+- 起始页文字按钮、底部信息、不可选中、旧右上设置/顶栏消失；点击大肥鱼缩小/回弹/表情变化/气泡自动隐藏；设置子页与返回；自绘标题栏及窗口控制。
+- 对局：全屏背景（cover/无 blur）、角色无框且放大、左上三横线、无旧顶栏/表情文字/底部认输；落子与 AI；形势判断归属点（含关闭清除、ownership 长度 81）与局势判断；聊天无海边/无被夸/威胁回应；idle_nudge；菜单改难度落盘/继续/认输确认/保存退出→继续上局/不保存退出清档。
+- 音频清单（10 effects + 8 voices）；无 renderer console error；打包免安装版与安装包各实跑一遍。v0.3 开发版 e2e = 63 项（`test/electron-smoke.js` 已重写）。

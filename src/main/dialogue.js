@@ -1936,7 +1936,7 @@ class DialogueService {
           : p;
       const user = buildReactionUserPrompt(promptPayload, p.eligible, noTease);
       const call = await this._callModel(system, user, {
-        maxTokens: 180,
+        maxTokens: p.event === 'idle_nudge' ? 260 : 180,
         temperature: p.form === 'q' ? 0.95 : 0.85
       });
 

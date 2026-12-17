@@ -1,8 +1,30 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：v0.2.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」）
+> 版本：v0.3.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 基线 `v0.2.0` = `914fa94`，v0.3 在 `v0.3-dev` 分支）
 > 更新：2026-12-17
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
+
+## 0. v0.3 改版速查（接手先读）
+
+以下是最新结构，详细 v0.2 模块说明仍见后文；冲突处以本节为准。
+
+- **版本 / 分支**：`package.json` 0.3.0；v0.2.0 已提交并打标签（`914fa94`），随后 `v0.3-dev` 依次提交音频、台词、界面三轮改动。Git 不跟踪 `node_modules/`、`dist*/`、`deliverables/`、`test-results/`、`assets/art_raw/`、`vendor/katago/{downloads,engine,model}/`、`vendor/themes-src/`；`vendor/katago/runtime/` 与核心 `assets/` 已跟踪。
+- **主进程无边框**：`main.js` 的 `BrowserWindow` 恒定 `frame:false`（window 与 frameless 视觉一致），全屏仅 `setFullScreen`；`window:apply` 不再重建窗口（只切全屏/恢复尺寸）。窗口顶部必须留出自绘标题栏 38px（`.app-titlebar`，`-webkit-app-region: drag`；全屏 `body.is-fullscreen` 时隐藏）；`.screen` 绝对定位 `top: var(--titlebar-h)`。
+- **首页**：`#screen-title` 含 `#title-landing`（默认：`.title-hero` + 文字按钮 `#btn-landing-play / #btn-landing-settings / #btn-landing-exit`）与 `#title-setup`（设置子页，`#btn-setup-back` 返回；内部沿用原 `#opt-size/#opt-difficulty/#opt-color/#opt-handicap/#opt-form/#btn-start/#btn-continue`）。`state.titleView`（landing|setup）+ `renderTitleView()` 控制；旧 `.title-topbar`、HUD、`#btn-form-toggle`、`#btn-settings` 已从 HTML 删除，`renderHud()` 对这些节点均为 null-safe。底部固定 `.title-footer-v03`（`#title-version`、QQ、规则），不再有旧的 `.title-foot`。首页/标题栏/菜单均 `user-select:none`。
+- **首页点击大肥鱼**：`#title-character-img` 可聚焦可点击；`state.titleEmotion` 随机变化（`TITLE_EMOTIONS`），`TITLE_LINES` 12 条随机不重复；CSS `.is-pressed` 缩小、`.is-bouncing` 回弹；`#title-bubble` 默认 `hidden`，`showTitleBubble()` 显示并在 `titleBubbleMs`（默认 3600ms）后淡出、280ms 后隐藏；`hideTitleBubble()` 清计时器。测试钩子 `window.__dafeiyu.setTitleBubbleMs(ms)` 可缩短自动隐藏时间。
+- **对局页**：旧 `.game-topbar`、`#btn-newgame`、`#btn-back`、`#btn-settings`、`#btn-form-toggle`、HUD、`#emotion-label`、`#btn-resign` 已移除；左上只有 `#btn-menu`（三横线，`.board-head-left` 内）。`#game-menu` 是黑底开屏风格全屏层；按钮 `#menu-settings / #menu-resign / #menu-save-exit / #menu-discard-exit / #menu-close`，难度 `#menu-difficulty [data-menu-difficulty]`。函数：`openGameMenu / closeGameMenu / renderGameMenu / changeGameDifficulty / exitGameFromMenu(save)`；`exitGameFromMenu(true)` 先 `invalidateAsync()` 再 `flushSave()`，随后 `state.game=null; switchScreen('title')`；`false` 则 `api.clearGame()` 且 `state.savedGame=null`。`changeGameDifficulty` 立即改 `state.difficulty`、调用 `api.saveSettings({difficulty})`、`scheduleSave()`，AI 下一手直接用新难度。
+- **全屏背景 + 融入式角色**：`#game-bg` 覆盖整屏（`.game-bg` filter 轻微提亮、无 blur）；`#stage-bg/.stage-wash/.stage-grain` 已从 HTML 移除；`.character-stage` 无边框/圆角/背景/阴影、`overflow:visible`；`.character-wrap` 外扩，`.character-img` 108%×112% 底部对齐；`.speech-bubble` 圆角+小尾巴，聊天面板半透明。更多样式在 `styles.css` 末尾“v0.3 修订”块（旧规则保留但被覆盖）。
+- **归属点（形势判断）**：`requestAnalysis('position')` 传 `includeOwnership:true`；`res.ownership` 长度 size²，**正数=黑方归属、负数=白方归属，索引 y*size+x**（已用真实引擎探针确认）；`state.ownership` 保存最近一次数组；`renderOwnership(ownership,g)` 只在空点 `|v|>=0.18` 生成 `.ownership-dot--b/--w`（透明度 0.26+strength*0.68，直径 0.34 cell），`#board-ownership` z-index 2 位于网格/标签/棋子之下；`hideAnalysis()` 和 `clearOwnership()` 清空。`state.analysis={type,blackLead,ownership:boolean}`。`getState().ownership/ownershipDots` 可测。
+- **待落子提醒**：`IDLE_NUDGE_MS=45000`；`idleAllowed()` 要求对局屏、未终局、轮到玩家、非 AI 思考/聊天忙/统计/判断/菜单/设置/反应在途；`scheduleIdleReminder()` 在 `renderAllGame()`、`closeSettings()`、`closeGameMenu()` 等时机安排；`clearIdleReminder()` 在 `invalidateAsync()`、`switchScreen()`、`openGameMenu()`、`fireReaction()` 前等调用；触发时 `fireReaction({event:'idle_nudge',allowUndoRequest:false},{historyLen})`。测试钩子 `window.__dafeiyu.triggerIdleNudge()` 走同一链路；`getState().idleArmed`。
+- **台词 v0.3**：`EVENTS` 增加 `idle_nudge`；`dialogue.js` 新增后置校验（无玩家夸奖时禁止“被夸/索夸”），chat 提示词写入身份/执色与 pending 语义表，历史仅作参考；本地聊天含 `threatWarning` 分支；`GO_KNOWLEDGE`/人设/兜底/提示词均无“海边”并明确禁止。真实 DeepSeek 复测：6 类调用成功、无海边/无被夸/身份正确；`idle_nudge` 两次实测均回退（截断/空内容，maxTokens 已 180→260），稳定由本地多句兜底。
+- **音频 v0.3**：`assets/sounds/manifest.json` effects 10 键（新增 `uiOption`，`playEffect('uiOption')` 用于选项/菜单/首页按钮），voices 8 类指向用户提供的 8 条反应 WAV；真实落子声 `stone-source.wav` 复制/派生 `stone-black.wav/stone-white.wav`；旧 16 条 SAPI `voice-*.wav` 删除；来源/许可见 `ATTRIBUTION-v0.3.md`。`check-assets.py` 已同步。
+- **测试**：`node --test test/unit` 88 pass；`node test/deepseek-mock.js` PASS；`node test/katago-smoke.js` PASS；`node scripts/run-electron.js --smoke-test` v0.3 **63/63 PASS**（`test-results/v03-dev*`）。`test/electron-smoke.js` 已整体重写为 v0.3 流程（旧 v0.2 测试在 git 历史中）。
+- **v0.3 接手坑**：
+  1. `#app-titlebar` 在开屏完成前保持 `hidden`（`state.appReady` 控制），别在 splash 阶段提前显示。
+  2. `.title-character` 需要 `pointer-events:auto` 才能穿透 `.title-figure` 的 `pointer-events:none`。
+  3. 无边框后要保留 `show`/最大化/最小化/关闭与 `body.is-fullscreen` 的布局切换；`toast` 目前置于自绘标题栏中央（`top:7px,z-index:700`）。
+  4. ownership 的正负与索引不要猜，用 `test-results/probe-ownership.js` 的方法探测（脚本是临时产物可删）。
+  5. 旧 v0.2 交付目录可能被正在运行的旧窗口占用；v0.3 产物请用新的 `DaFeiYuGO-0.3.0-*` 名称/目录，别去删旧运行目录。
 
 ---
 
@@ -67,10 +89,10 @@ DafeiyuGo/
 │  └─ sounds/                  manifest.json + 9 个 WAV 音效 + 16 个语音 WAV
 ├─ vendor/katago/runtime/      katago.exe、model.txt.gz、analysis.cfg、DLL
 ├─ test/
-│  ├─ unit/                    83 项后端 / 规则 / 提示词单测（含“不含海边旧称”回归）
+│  ├─ unit/                    88 项后端 / 规则 / 提示词单测（v0.3 含自然台词/身份/空闲提醒/海边回归）
 │  ├─ katago-smoke.js          真实 KataGo 冒烟
 │  ├─ deepseek-mock.js         本地 mock HTTP 验证 DeepSeek 客户端与状态机
-│  └─ electron-smoke.js        v0.2 真实 Electron e2e（73 项）
+│  └─ electron-smoke.js        v0.3 真实 Electron e2e（63 项，覆盖新首页/菜单/归属点/新音频）
 ├─ test-results/               测试日志、截图、验收产物（不打包）
 └─ deliverables/               已验证成品（免安装目录 + zip；安装包见交付说明）
 ```
@@ -328,11 +350,11 @@ DafeiyuGo/
 
 ---
 
-## 7. 测试与已验证结果（截至 v0.2.0 交付前）
+## 7. 测试与已验证结果（v0.2 基础；v0.3 最新结果见本节末与 §0）
 
 | 命令 | 结果 | 说明 |
 |---|---|---|
-| `node --test test/unit` | **83 pass / 0 fail** | 规则引擎、KataGo 封装逻辑、Storage、DeepSeek client、Dialogue 状态机/提示词、v0.2 新字段、玩家可见文案不含“海边”旧称 |
+| `node --test test/unit`（v0.3） | **88 pass / 0 fail** | 含 v0.3 `backend-dialogue-v03.test.js`：自然台词、身份/悔棋方向、threatWarning、idle_nudge、无海边 |
 | `node test/katago-smoke.js` | PASS | 真实 KataGo 启动 / 分析 / 5 档难度 / initialStones / avoidMoves / 13 路 / 重启 |
 | `node test/deepseek-mock.js` | PASS | 25 次本地 mock 请求，覆盖完整 v0.2 提示词、错误回退、状态机校正 |
 | `node scripts/run-electron.js --smoke-test` | **ALL 73 CHECKS PASSED** | 开屏 → 标题 → 形态切换 → 设置/无 Key 获取模型提示/主题与背景/保存 → 9 路对局 → 落子/AI 应手 → 贴图棋盘网格显示 → 判断 → 聊天求悔棋 → 悔棋成功 → 刷新继续 → 对局中形态锁定 → 让子 → 猜先 → 回标题；详见 `test-results/v02-dev3-log.txt` 与 `test-results/v02-dev3/` 截图 |
@@ -342,6 +364,8 @@ DafeiyuGo/
 | 独立验收 | 73/73（开发版与打包版各一次） | 项目审查独立验收，见 `test-results/review-v02*`；指出 2 处“海边”残留（P1）、引擎失败后卡死（P2）、旧 `deepseek-chat` 迁移（P2）、toast 遮挡/残留（P3）等，均已在 `-fixed` 构建中修复 |
 | 审查修复版 e2e | **ALL 73 CHECKS PASSED** | 修复版免安装目录 `DafeiYuGo-core.exe --smoke-test`（`test-results/v02-fixed-log.txt`） |
 | 审查修复版安装包 | 安装成功 → 安装后 e2e **73/73** → 卸载成功 | `test-results/v02-fixed-installed-log.txt`；setup 位于 `deliverables\DaFeiYuGO-0.2.0-setup.exe` |
+| v0.3 开发版 e2e | **ALL 63 CHECKS PASSED** | `test-results/v03-dev-log.txt` 与 `test-results/v03-dev/` 截图；覆盖 §0 所列新界面与交互 |
+| v0.3 真实 DeepSeek | 6 类 prompt 调用 `source=deepseek`；idle_nudge 两次回退本地 | 隔离 Key 副本、不打印 Key；回复无海边/无凭空被夸/身份方向正确 |
 
 未验证 / 已知限制：
 

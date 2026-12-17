@@ -5,6 +5,74 @@
 
 ---
 
+## v0.3.0 — 2026-12-17（自然台词、全屏融入式界面、对局菜单与新音频）
+
+v0.2.0 已先提交 Git 并打标签 `v0.2.0`（提交 `914fa94`），随后在 `v0.3-dev` 分支完成本版本。用户 12 条需求逐项落地：
+
+### 1) 台词自然化：不再无端“被夸”、不再每句索要夸奖
+- `dialogue.js`：reaction/chat 提示词与本地兜底加入“事实边界”——只有玩家明确说过/夸过才算，`recentLines` 仅用于避免重复，不得当作玩家行为；新增后置校验（`PRAISE_CLAIM` / `PRAISE_REQUEST` 检测），模型凭空声称被夸或索要夸奖时自动改用本地台词。
+- 本地兜底与提示词删除“快夸我/先夸我一句”式表达；ai_good 本地台词改为自然自评；玩家主动夸奖时只道谢，不继续索要。悔棋协商中的“先哄一哄”仍保留（属于玩家主动请求悔棋时的条件，不是每句索夸）。
+
+### 2) 听得懂吃子威胁 + 太久没落子的提醒
+- `chat` 优先回应玩家最新一句；本地意图 `analyzePlayerMessage` 新增 `threatWarning`（吃/提/断/围/征/杀/紧气/收气 + 目标），回复结合棋盘/威胁，不再问“你打算下哪里”；提示词要求威胁/提子时直面回应。
+- 新增 reaction 事件 `idle_nudge`：`EVENTS`、本地分形态/难度多句、提示词、mock 全支持；该事件 `wantsUndo` 恒 false。
+- 渲染层 `idleAllowed()` / `scheduleIdleReminder()` / `clearIdleReminder()`：轮到玩家 45 秒无操作时触发 `idle_nudge` 反应（toast/短音 + 气泡/聊天），玩家操作、AI 思考、聊天、分析、菜单、设置、终局时暂停/重置；`getState().idleArmed` 可测。
+
+### 3) 对局背景全屏 + 大肥鱼融入背景
+- `.game-bg` 不再模糊/压暗重滤，`.game-veil` 改为轻遮罩，整屏显示棋室背景；`#stage-bg` 等局部小背景从 DOM 移除。
+- `.character-stage` 去边框/圆角/底色/阴影/裁剪；`.character-wrap` 扩到 `-16px/-18px`，立绘宽 108% / 高 112% 自底部对齐；气泡改为圆角「对话气泡」并加尾巴；状态切换有轻微入场动画。
+
+### 4) 形势判断显示占领范围
+- `requestAnalysis('position')` 向 KataGo 传 `includeOwnership:true`（后端 `analyze` 原本已支持 `ownership/ownershipStdev` 透传）。
+- 新增 `#board-ownership` 覆盖层与 `.ownership-dot--b/--w`：只在空交叉点画小圆点（黑=黑方归属、白=白方归属），透明度与大小随 `|ownership|` 变化，不遮棋子；关闭判断/新落子/悔棋/新局时自动清除。已用真实引擎探针确认 ownership 为黑方视角（正=黑，行序 y*size+x）。
+
+### 5) 对局菜单：左上三横线 + 黑底开屏式全屏层
+- 删除对局旧顶栏（新对局/引擎/DeepSeek/设置）与棋盘上的认输按钮；左上 `#btn-menu`（三条横线）打开 `#game-menu`：黑底、logo、巨大水印、渐入动画（开屏风格）。
+- 菜单含：设置（打开设置弹窗）、认输（沿用二次确认弹窗）、中途修改难度（5 档，立即生效并写设置/存档，下一手起按新难度走）、不保存退出（清档回起始页，继续上局禁用）、保存退出（存档回起始页，可继续上局）、继续对局（关闭）。Esc 可关闭。
+
+### 6) 首页起始页 + 对局设置子页
+- 起始页默认只显示大标题与文字按钮「与大肥鱼对局 / 设置 / 退出」；「与大肥鱼对局」进入 `#title-setup` 子页（原开局帖，含 9/13/19 路、5 档难度、执色/猜先/让子、形态、开始/继续）；左上返回按钮回起始页。
+- 去掉右上角设置与整条旧标题顶栏；版本/测试版本/作者QQ/规则信息移到底部 `.title-footer-v03` 并居中；版本号升为 0.3.0（package/lock/开屏/关于）。
+
+### 7) 首页点击大肥鱼互动
+- 默认不显示气泡；点击 `#title-character-img`：按下 `is-pressed` 缩小、松开 `is-bouncing` 回弹，随机切换 7 种表情与 12 条本地短句（`TITLE_LINES`），显示圆角气泡 3.6 秒后自动淡出隐藏；支持键盘 Enter/Space；点击音效 `uiOption` + 对应语音。
+- 首页与菜单文字全部 `user-select:none`（含标题、按钮、页脚），满足“鼠标拖动不能选中”。
+
+### 8) 新音效与语音
+- 接入用户素材（C:\...\goniang\音效）：8 个少女反应 WAV（惊讶×2、高兴×2、伤心×2、害怕×2）映射为 8 类语音（greeting/happy/smirk/coquettish/surprised/pout/thinking/holding），1 个真实围棋落子声用于黑白子；**弃用旧 SAPI 合成女声**并移除旧 16 个 `voice-*.wav`。
+- 重新合成清脆音效：`ui-option.wav`（新增，选项点击）、更短促的 `ui-click.wav`、`capture.wav`、`ui-open.wav`、`undo.wav`、`notify.wav`、`win.wav`、`lose.wav`；`manifest.json` effects 10 键、voices 8 类。脚本 `scripts/prepare-audio-v03.py`，说明/署名在 `assets/sounds/README.md`、`ATTRIBUTION-v0.3.md`（効果音ラボ、Pocket Sound）；`scripts/check-assets.py` 同步适配。
+
+### 9) 首页文本不可选中
+- `.screen-title, .screen-title *` 与 `.app-titlebar`、`.game-menu` 禁用选择；聊天记录/输入框不受影响。
+
+### 10) 去掉 Windows 原生顶栏，自绘标题栏
+- 主进程 `win.frame` 恒为 `false`（window/frameless 一致）；全屏仍走 fullscreen。`window:apply` 不再重建窗口，按需切全屏/设内容尺寸。
+- 顶部固定 `#app-titlebar`（38px，`-webkit-app-region: drag`）：左 logo+大肥鱼GO，中淡色“手谈与闲话”，右自绘最小化/最大化/关闭；`body.is-fullscreen` 时隐藏。所有 `.screen` 从标题栏下方铺满；Toast 移到标题栏中央空白处。
+
+### 11) 去“海边”残留 + 分清谁悔棋
+- `dialogue.js` 全部本地台词、人设、知识块、chat 提示词不再含“海边/海景棋室”等旧称，并明文禁止模型提及；重启后真实 DeepSeek 复测确认回复只称“棋室”。
+- chat 提示词写明：玩家=人类、大肥鱼=AI 及各自执色；`pending='ai_request'` 是**大肥鱼请求玩家允许大肥鱼悔棋**（玩家才有权 accept/decline），`pending='player_request'` 是**玩家请求大肥鱼允许玩家悔棋**（大肥鱼决定，可 accept/decline/hold）。本地状态机方向不变；mock 与真实复测均校验了两种请求下的决策方向。
+- 真实 DeepSeek（旧 Key 隔离副本，不打印 Key）v0.3 复测：greeting / 无玩家夸奖时的 player_good / “你是谁” / “我要提你的子了” / 玩家允许大肥鱼悔棋 / 玩家求悔棋并夸她 等 6 类均 `source=deepseek`，无“海边”、无凭空被夸、无索夸；方向语义正确（如 `ai_request` 下玩家答应 → `accept_ai_undo`，`player_request` 下玩家哄夸 → `accept_player_undo`）。`idle_nudge` 两次真实复测均回退（先 JSON 截断、后返回空内容；已把该事件 `maxTokens` 180→260），最终由本地 idle_nudge 多句台词兜底，提醒功能与自然度不受影响。
+
+### 12) 右上角表情文字移除
+- `#emotion-label` 从 DOM 删除，立绘仍随情绪变化；`.stage-top` 只保留角色名。
+
+### v0.3 测试与验证
+- `node --test test/unit`：**88 pass / 0 fail**（新增 `backend-dialogue-v03.test.js` 等）。
+- `node test/deepseek-mock.js`：PASS（25 次请求，提示词/状态机/v0.3 断言）。
+- `node test/katago-smoke.js`：PASS。
+- 重写 `test/electron-smoke.js` 为 v0.3 流程，开发版实跑：**ALL 63 CHECKS PASSED**（`test-results/v03-dev-log.txt`，截图 `test-results/v03-dev/`）：开屏→起始页/页脚/不可选中/自绘标题栏→点击大肥鱼气泡/表情/自动消失→设置→对局设置子页与返回→对局全屏背景/无框角色/三横线→落子与 AI→归属点与清除→聊天不含海边/不说教/威胁回应→idle_nudge→菜单改难度/设置/认输/保存退出/继续/不保存退出→音频清单→无 renderer console error。
+- 真实 DeepSeek v0.3 提示词复测（隔离 Key 副本）：结果见上；`GO_KNOWLEDGE`、全部本地兜底与提示词无“海边”。
+
+### v0.3 已知限制 / 未验证
+- 无边框自绘标题栏的拖动/双击最大化依赖 Chromium drag region；未做真实鼠标拖拽/缩放 e2e；窗口最大化/最小化/关闭按钮已绑定原有 IPC。
+- 全屏模式会隐藏自绘标题栏，需通过对局菜单或首页「设置」切回窗口模式；未做全屏实机 e2e。
+- 归属小点为 KataGo ownership 的 UI 估计（阈值 0.18），仅画空点；不是正式地盘确认；关闭判断面板会同时清除小点。
+- 新增音频未做人工听感验收（格式、清单与引用文件已校验）；旧语音合成脚本仍留在 scripts 但旧 WAV 已从资产移除。
+- 首页气泡、45 秒待落子提醒的真实长等待由测试钩子/同一链路验证，未实际空等 45 秒；空闲时若浏览器处于冻结状态，提醒会顺延到下一个活跃时机。
+
+---
+
 ## v0.2.0 — 2026-12-17（产品更名「大肥鱼GO」）
 
 本次版本按用户 9 项需求 + 临时背景需求完成整轮改版与重建。以下按主题记录「改了什么 / 涉及文件 / 验证」。
