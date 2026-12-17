@@ -1,0 +1,86 @@
+{
+  "themes": [
+    {
+      "id": "classic",
+      "name": "经典木纹",
+      "author": "大肥鱼GO",
+      "license": "项目素材",
+      "kind": "svg",
+      "boards": {
+        "9": "../../assets/art/08_棋具/05_9路棋盘.svg",
+        "13": "../../assets/art/08_棋具/06_13路棋盘.svg",
+        "19": "../../assets/art/08_棋具/07_19路棋盘.svg"
+      },
+      "blackStone": "../../assets/art/08_棋具/01_黑子.png",
+      "whiteStone": "../../assets/art/08_棋具/02_白子.png",
+      "lineColor": "#3a2a1a",
+      "backgroundColor": "#e6b877",
+      "source": ""
+    },
+    {
+      "id": "woodstone",
+      "name": "木与石",
+      "author": "geovens",
+      "license": "免费使用并署名作者",
+      "kind": "texture",
+      "board": "../../assets/themes/woodstone/board.png",
+      "blackStone": "../../assets/themes/woodstone/black.png",
+      "whiteStone": "../../assets/themes/woodstone/white.png",
+      "lineColor": "#955908",
+      "backgroundColor": "#d1ae84",
+      "source": "https://github.com/geovens/Sabaki-Theme"
+    },
+    {
+      "id": "cartoon",
+      "name": "卡通",
+      "author": "geovens",
+      "license": "免费使用并署名作者",
+      "kind": "texture",
+      "board": "../../assets/themes/cartoon/board.png",
+      "blackStone": "../../assets/themes/cartoon/black.png",
+      "whiteStone": "../../assets/themes/cartoon/white.png",
+      "lineColor": "#795616",
+      "backgroundColor": "#d1ae84",
+      "source": "https://github.com/geovens/Sabaki-Theme"
+    },
+    {
+      "id": "subdued",
+      "name": "素木",
+      "author": "Fohristiwhirl",
+      "license": "MIT",
+      "kind": "texture",
+      "board": "../../assets/themes/subdued/board.png",
+      "blackStone": "../../assets/themes/subdued/black.png",
+      "whiteStone": "../../assets/themes/subdued/white.png",
+      "lineColor": "#2e2e2e",
+      "backgroundColor": "#d2ac76",
+      "source": "https://github.com/fohristiwhirl/sabaki_subdued_theme_40"
+    },
+    {
+      "id": "baduktv",
+      "name": "转播棋盘",
+      "author": "upsided",
+      "license": "MIT",
+      "kind": "texture",
+      "board": "../../assets/themes/baduktv/board.png",
+      "blackStone": "../../assets/themes/baduktv/black.png",
+      "whiteStone": "../../assets/themes/baduktv/white.png",
+      "lineColor": "#3c392f",
+      "backgroundColor": "#c3ac6e",
+      "source": "https://github.com/upsided/Upsided-Sabaki-Themes"
+    },
+    {
+      "id": "happy-stones",
+      "name": "欢乐玻璃子",
+      "author": "upsided",
+      "license": "MIT",
+      "kind": "texture",
+      "board": "../../assets/themes/happy-stones/board.png",
+      "blackStone": "../../assets/themes/happy-stones/black.png",
+      "whiteStone": "../../assets/themes/happy-stones/white.png",
+      "lineColor": "#6b4201",
+      "backgroundColor": "#e9ba62",
+      "source": "https://github.com/upsided/Upsided-Sabaki-Themes"
+    }
+  ]
+}

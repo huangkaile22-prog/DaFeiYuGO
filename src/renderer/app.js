@@ -1,0 +1,1496 @@
+/*! 大肥鱼GO v0.2 渲染进程（经典脚本，无外网依赖） */
+(function () {
+  'use strict';
+
+  const GoGame = window.DafeiyuGoRules && window.DafeiyuGoRules.GoGame;
+  const ART_BASE = '../../assets/art/';
+  const SOUND_BASE = '../../assets/sounds/';
+  const BG_BASE = '../../assets/backgrounds/';
+  const LOGO_SRC = '../../assets/icons/logo-face.png';
+  const KEY_PAGE = 'https://platform.deepseek.com/api_keys';
+  const FORM_DIR = { q: '02_Q版', mature: '03_成熟版' };
+  const FORM_LABEL = { q: 'Q版', mature: '成熟版' };
+  const EMOTIONS = {
+    welcome: { label: '迎接', file: '01_迎接.png' },
+    happy: { label: '高兴', file: '02_高兴.png' },
+    smirk: { label: '偷笑', file: '03_偷笑.png' },
+    coquettish: { label: '撒娇', file: '04_撒娇.png' },
+    thinking: { label: '思考', file: '05_思考.png' },
+    surprised: { label: '惊讶', file: '06_惊讶.png' },
+    pout: { label: '鼓脸', file: '07_鼓脸.png' },
+    holding: { label: '执子', file: '08_执子.png' },
+  };
+  const EMOTION_FALLBACK = { player_good: 'surprised', player_blunder: 'smirk', ai_good: 'happy', ai_blunder: 'coquettish', player_pass: 'thinking', greeting: 'welcome', game_end: 'happy' };
+  const DIFFICULTY = {
+    relaxed: { label: '摸鱼', hint: '摸鱼：爱吃子、容易漏看后续，口气松散，适合边聊边下。' },
+    casual: { label: '陪练', hint: '陪练：会留一点机会，偶有随手，气氛轻松。' },
+    friendly: { label: '棋友', hint: '棋友：肯联络也敢战斗，有来有回。' },
+    serious: { label: '认真', hint: '认真：收起玩笑，计算更稳。' },
+    master: { label: '全力', hint: '全力：锋芒毕露，不留情面。' },
+  };
+  const HANDICAP_POINTS = {
+    9: [[6, 2], [2, 6], [6, 6], [2, 2], [4, 4]],
+    13: [[9, 3], [3, 9], [9, 9], [3, 3], [6, 6]],
+    19: [[15, 3], [3, 15], [15, 15], [3, 3], [9, 9]],
+  };
+  const DEFAULT_THEME = {
+    id: 'classic', name: '经典木纹', author: '大肥鱼GO', kind: 'svg',
+    boards: { 9: '../../assets/art/08_棋具/05_9路棋盘.svg', 13: '../../assets/art/08_棋具/06_13路棋盘.svg', 19: '../../assets/art/08_棋具/07_19路棋盘.svg' },
+    blackStone: '../../assets/art/08_棋具/01_黑子.png', whiteStone: '../../assets/art/08_棋具/02_白子.png',
+    lineColor: '#3a2a1a', backgroundColor: '#e6b877',
+  };
+  const DEFAULT_BACKGROUNDS = [{ id: 'golden-bay', name: '金色海湾', file: BG_BASE + 'golden-bay.png' }];
+  const LOCAL_GREETING = {
+    normal: ['来啦？棋盘刚摆好，坐吧。', '今天想怎么下？我可是等了你好一会儿。', '棋子都听话，就看你敢不敢先落子了。'],
+    nigiri: ['猜先猜先！我抓了一把白子——可不许偷看。', '先说好，猜错了可不许耍赖哦。', '手伸出来，猜猜我掌心里是单还是双？'],
+    handicap: ['好吧，这几颗子先摆上。可别以为我会因此手下留情。', '让子归让子，棋盘上我可不认输。', '摆好了。白先——该不会还要我让你先喝口茶吧？'],
+    mature: ['坐吧，今天想认真下一盘，还是专门来逗我的？', '棋子已经摆好了，慢慢来。', '茶还热着。猜先、让子，还是直接开始？'],
+  };
+
+  const state = {
+    api: null,
+    info: { version: '0.2.0' },
+    manifests: { themes: null, backgrounds: null, sounds: null },
+    themes: [], backgrounds: [], sounds: null,
+    screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
+    form: 'q', difficulty: 'relaxed', boardSize: 9, colorMode: 'B',
+    handicapGiver: 'ai', handicapCount: 2, theme: 'classic', background: 'golden-bay',
+    windowMode: 'window', resolution: '1360x860', sound: true, voice: true,
+    provider: 'deepseek', apiBase: 'https://api.deepseek.com', deepseekModel: 'deepseek-flash',
+    hasApiKey: false, apiKeyMasked: '', apiKeyEncrypted: false,
+    engine: { ready: false, status: 'idle', message: '正在准备棋盘…', backend: '', model: '' },
+    game: null, gameId: 0, playerColor: 'B', aiColor: 'W', opening: null, handicap: null,
+    pending: null, undoRequestsLeft: 2, aiUndoAskedMoves: [], aiUndoAvoidMoves: [],
+    chatLog: [], recentLines: [], speech: '……', emotion: 'welcome', lastGreeting: '',
+    chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
+    result: null, resultLine: '', resultEngine: false,
+    analysis: null, analysisBusy: false, lastEval: null, preEval: null, moveEvalBefore: null,
+    savedGame: null, apiSource: 'fallback',
+    settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
+    aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0,
+  };
+  const el = {};
+  let saveTimer = null;
+  let toastTimer = null;
+  let clickBusy = false;
+  let audioLast = {};
+  let lastResultReactionSeq = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const qs = (sel, root) => (root || document).querySelector(sel);
+  const qsa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n, d) => { const x = Number(n); return Number.isFinite(x) ? x.toFixed(d == null ? 1 : d) : '—'; };
+  const pct = (n) => Math.max(0, Math.min(100, Math.round(Number(n) * 100)));
+  const colorName = (c) => (c === 'B' ? '黑' : '白');
+  const other = (c) => (c === 'B' ? 'W' : 'B');
+  const randInt = (n) => { try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; } catch { return Math.floor(Math.random() * n); } };
+  const setText = (node, text) => { if (node && node.textContent !== String(text)) node.textContent = String(text); };
+  const setHidden = (node, hidden) => { if (node) { node.hidden = !!hidden; if (node.classList && node.getAttribute('aria-hidden') !== null) node.setAttribute('aria-hidden', hidden ? 'true' : 'false'); } };
+
+  function hexToRgba(hex, a) {
+    const h = String(hex || '#3a2a1a').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.padEnd(6, '0').slice(0, 6);
+    const n = parseInt(full, 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  // ------------------------------------------------------------------ 素材图片
+  function setArtImage(img, src) {
+    if (!img) return;
+    img.classList.remove('art-loaded', 'art-missing');
+    img.onload = function () { img.classList.add('art-loaded'); img.classList.remove('art-missing'); const st = img.closest('.character-stage'); if (st) st.classList.remove('img-failed'); };
+    img.onerror = function () {
+      img.classList.add('art-missing');
+      const stage = img.closest('.character-stage'); if (stage) stage.classList.add('img-failed');
+      const tstage = img.closest('.title-stage'); if (tstage) tstage.classList.add('img-failed');
+    };
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) img.classList.add('art-loaded');
+  }
+  function setPlainImage(img, src) { if (img) img.src = src; }
+  function themeById(id) { return state.themes.find((t) => t.id === id) || state.themes[0] || DEFAULT_THEME; }
+  function backgroundById(id) { return state.backgrounds.find((b) => b.id === id) || state.backgrounds[0] || DEFAULT_BACKGROUNDS[0]; }
+  function applyBackground() {
+    const bg = backgroundById(state.background);
+    setPlainImage($('title-bg'), bg.file);
+    setPlainImage($('game-bg'), bg.file);
+    setPlainImage($('stage-bg'), bg.file);
+  }
+  function initStaticImages() {
+    qsa('img[data-logo]').forEach((img) => { img.src = LOGO_SRC; });
+    applyBackground();
+    renderTitleCharacter();
+  }
+  function renderTitleCharacter() {
+    const img = $('title-character-img'); if (!img) return;
+    const src = ART_BASE + FORM_DIR[state.form] + '/01_迎接.png';
+    if (img.dataset.currentSrc !== src) { img.dataset.currentSrc = src; setArtImage(img, src); }
+  }
+
+  // ------------------------------------------------------------------ 声音
+  function playAudio(file, isVoice) {
+    if (!state.sound) return;
+    if (isVoice && !state.voice) return;
+    try {
+      const a = new Audio(file);
+      a.volume = isVoice ? 0.55 : 0.5;
+      const p = a.play(); if (p && p.catch) p.catch(() => {});
+    } catch (e) { /* 忽略音频错误 */ }
+  }
+  function playEffect(key) {
+    const f = state.sounds && state.sounds.effects && state.sounds.effects[key];
+    if (f) playAudio(SOUND_BASE + f, false);
+  }
+  function playVoice(emotion) {
+    if (!state.sound || !state.voice) return;
+    const key = emotion === 'welcome' ? 'greeting' : emotion;
+    const list = state.sounds && state.sounds.voices && state.sounds.voices[key];
+    if (!list || !list.length) return;
+    let pick = list[randInt(list.length)];
+    if (list.length > 1 && pick === audioLast[key]) pick = list[(list.indexOf(pick) + 1) % list.length];
+    audioLast[key] = pick;
+    playAudio(SOUND_BASE + pick, true);
+  }
+  function playStoneSound(color, captures) {
+    playEffect(color === 'B' ? 'stoneBlack' : 'stoneWhite');
+    if (captures > 0) setTimeout(() => playEffect('capture'), 80);
+  }
+
+  function showToast(msg, tone) {
+    const t = $('toast'); if (!t) return;
+    t.textContent = String(msg == null ? '' : msg);
+    t.dataset.tone = tone || '';
+    t.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('is-visible'), 2800);
+  }
+  function hideToast() {
+    clearTimeout(toastTimer); toastTimer = null;
+    const t = $('toast'); if (t) t.classList.remove('is-visible');
+  }
+
+  // ------------------------------------------------------------------ 状态/设置
+  function applySettingsToState(s) {
+    if (!s || typeof s !== 'object') return;
+    state.settings = s;
+    state.form = s.form === 'mature' ? 'mature' : 'q';
+    state.difficulty = DIFFICULTY[s.difficulty] ? s.difficulty : 'relaxed';
+    state.boardSize = [9, 13, 19].includes(Number(s.boardSize)) ? Number(s.boardSize) : 9;
+    state.colorMode = ['B', 'W', 'nigiri', 'handicap'].includes(s.colorMode) ? s.colorMode : 'B';
+    state.handicapGiver = s.handicapGiver === 'player' ? 'player' : 'ai';
+    state.handicapCount = [2, 3, 4, 5].includes(Number(s.handicapCount)) ? Number(s.handicapCount) : 2;
+    state.theme = typeof s.theme === 'string' ? s.theme : 'classic';
+    state.background = typeof s.background === 'string' ? s.background : 'golden-bay';
+    state.windowMode = ['window', 'fullscreen', 'frameless'].includes(s.windowMode) ? s.windowMode : 'window';
+    state.resolution = ['1360x860', '1280x720', '1600x900', '1920x1080'].includes(s.resolution) ? s.resolution : '1360x860';
+    state.sound = s.sound !== false;
+    state.voice = s.voice !== false;
+    state.provider = s.provider === 'custom' ? 'custom' : 'deepseek';
+    state.apiBase = typeof s.apiBase === 'string' && s.apiBase ? s.apiBase : 'https://api.deepseek.com';
+    state.deepseekModel = typeof s.deepseekModel === 'string' && s.deepseekModel ? s.deepseekModel : 'deepseek-flash';
+    state.hasApiKey = !!s.hasApiKey;
+    state.apiKeyMasked = typeof s.apiKeyMasked === 'string' ? s.apiKeyMasked : '';
+    state.apiKeyEncrypted = !!s.apiKeyEncrypted;
+  }
+
+  function renderHud() {
+    const ready = !!(state.engine && state.engine.ready);
+    const engText = ready ? '引擎已就绪' : (state.engine && state.engine.status === 'error' ? '引擎不可用' : '引擎准备中');
+    setText($('engine-pill-text'), engText);
+    const pill = $('engine-pill'); if (pill) { pill.dataset.state = ready ? 'ready' : (state.engine && state.engine.status === 'error' ? 'error' : 'starting'); pill.classList.toggle('is-on', ready); pill.classList.toggle('is-off', !ready); pill.classList.remove('is-error'); }
+    const apiPill = $('api-pill'); if (apiPill) apiPill.classList.toggle('is-on', state.hasApiKey); if (apiPill) apiPill.classList.toggle('is-off', !state.hasApiKey);
+    setText($('api-pill-text'), state.hasApiKey ? (state.apiSource === 'deepseek' ? 'DeepSeek 已连接' : 'DeepSeek 已配置') : '本地台词');
+    const chatSource = $('chat-source'); if (chatSource) { chatSource.textContent = state.hasApiKey ? (state.apiSource === 'deepseek' ? 'DeepSeek 台词' : 'DeepSeek 已配置 · 本地兜底') : '本地台词模式'; }
+    const apiStatus = $('api-status');
+    if (apiStatus) {
+      apiStatus.textContent = state.hasApiKey ? ('已配置 · ' + (state.apiKeyMasked || '••••')) : '未配置 · 使用本地台词';
+      apiStatus.classList.toggle('is-on', state.hasApiKey); apiStatus.classList.toggle('is-off', !state.hasApiKey);
+    }
+    renderEngineInfo();
+  }
+  function renderEngineInfo() {
+    const title = $('engine-info-title'); const msg = $('engine-info-msg'); const box = $('engine-info');
+    if (!title) return;
+    const ready = !!(state.engine && state.engine.ready);
+    title.textContent = ready ? 'KataGo 已就绪' : (state.engine && state.engine.status === 'error' ? 'KataGo 不可用' : '引擎准备中');
+    msg.textContent = state.engine && state.engine.message ? state.engine.message : (ready ? '本地引擎运行中' : '正在唤醒 KataGo…');
+    if (box) { box.classList.toggle('is-ready', ready); box.classList.toggle('is-error', !!(state.engine && state.engine.status === 'error')); }
+  }
+  function applyWindowChrome() {
+    document.body.classList.toggle('frameless', state.windowMode === 'frameless');
+    const wc = $('window-controls'); if (wc) wc.hidden = state.windowMode !== 'frameless';
+  }
+
+  // ------------------------------------------------------------------ 屏幕切换
+  function switchScreen(name) {
+    hideToast();
+    state.screen = name;
+    const title = $('screen-title'); const game = $('screen-game');
+    if (title) title.hidden = name !== 'title';
+    if (game) game.hidden = name !== 'game';
+    const slot = name === 'title' ? $('title-hud-slot') : $('game-hud-slot');
+    const cluster = $('hud-cluster');
+    if (slot && cluster && cluster.parentNode !== slot) slot.appendChild(cluster);
+    const formBtn = $('btn-form-toggle'); if (formBtn) formBtn.hidden = name !== 'title';
+    applyWindowChrome();
+    if (name === 'title') { renderTitle(); }
+    renderHud();
+  }
+
+  // ------------------------------------------------------------------ 标题页
+  function renderTitle() {
+    qsa('#opt-size [data-size]').forEach((b) => { const on = Number(b.dataset.size) === state.boardSize; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-difficulty [data-difficulty]').forEach((b) => { const on = b.dataset.difficulty === state.difficulty; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-color [data-color]').forEach((b) => { const on = b.dataset.color === state.colorMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-form [data-form]').forEach((b) => { const on = b.dataset.form === state.form; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-handicap [data-giver]').forEach((b) => { const on = b.dataset.giver === state.handicapGiver; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-handicap [data-handicap-count]').forEach((b) => { const on = Number(b.dataset.handicapCount) === state.handicapCount; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    setHidden($('opt-handicap'), state.colorMode !== 'handicap');
+    setText($('form-toggle-text'), FORM_LABEL[state.form] || 'Q版');
+    const hint = DIFFICULTY[state.difficulty] || DIFFICULTY.relaxed;
+    let hintText = hint.hint;
+    if (state.colorMode === 'handicap') hintText = (state.handicapGiver === 'player' ? '你让大肥鱼 ' : '大肥鱼让你 ') + state.handicapCount + ' 子：受让方执黑先摆子，白方先行，贴 0.5 目。';
+    else if (state.colorMode === 'nigiri') hintText = '猜先：大肥鱼抓一把白子，你猜单双；猜对者执黑先行。';
+    setText($('option-hint'), hintText);
+    const cont = $('btn-continue'); if (cont) { const has = !!state.savedGame; cont.disabled = !has; setText($('continue-meta'), has ? ('上次 · ' + ((state.savedGame.game && state.savedGame.game.size) || 9) + ' 路 · ' + (((state.savedGame.game && state.savedGame.game.history) || []).length) + ' 手') : '暂无存档'); }
+    const tv = $('title-version'); if (tv) tv.textContent = 'v' + state.info.version + ' · 测试版本';
+    const av = $('about-version'); if (av) av.textContent = 'v' + state.info.version + ' · 测试版本';
+    const sv = $('splash-version'); if (sv) sv.textContent = 'v' + state.info.version + ' · 测试版本 · 作者QQ：2985039856';
+    setText($('btn-start-text'), state.colorMode === 'nigiri' ? '猜先开局' : state.colorMode === 'handicap' ? '让子开局' : '开始对局');
+    applyBackground();
+    renderTitleCharacter();
+    renderHud();
+  }
+
+  function persistTitlePrefs() {
+    if (!state.api) return;
+    const patch = { boardSize: state.boardSize, difficulty: state.difficulty, form: state.form, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount };
+    state.api.saveSettings(patch).then((s) => { if (s) state.settings = s; }).catch(() => {});
+  }
+  function toggleForm() {
+    if (state.screen !== 'title') return;
+    state.form = state.form === 'q' ? 'mature' : 'q';
+    renderTitle(); persistTitlePrefs(); renderHud();
+  }
+  function bindTitleOptions() {
+    qsa('#opt-size [data-size]').forEach((b) => b.addEventListener('click', () => { state.boardSize = Number(b.dataset.size); playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-difficulty [data-difficulty]').forEach((b) => b.addEventListener('click', () => { if (!DIFFICULTY[b.dataset.difficulty]) return; state.difficulty = b.dataset.difficulty; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-color [data-color]').forEach((b) => b.addEventListener('click', () => { state.colorMode = b.dataset.color; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-form [data-form]').forEach((b) => b.addEventListener('click', () => { if (state.screen !== 'title') return; state.form = b.dataset.form === 'mature' ? 'mature' : 'q'; renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-handicap [data-giver]').forEach((b) => b.addEventListener('click', () => { state.handicapGiver = b.dataset.giver === 'player' ? 'player' : 'ai'; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-handicap [data-handicap-count]').forEach((b) => b.addEventListener('click', () => { const n = Number(b.dataset.handicapCount); if ([2, 3, 4, 5].includes(n)) state.handicapCount = n; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
+  }
+
+  // ------------------------------------------------------------------ 猜先弹窗
+  let nigiriState = null;
+  function openNigiriModal() {
+    nigiriState = { guess: null, count: null, correct: null, done: false };
+    const modal = $('nigiri-modal'); if (!modal) return;
+    modal.hidden = false; modal.setAttribute('aria-hidden', 'false');
+    setHidden($('nigiri-guess-actions'), false); setHidden($('nigiri-confirm-actions'), true);
+    const bowl = $('nigiri-bowl'); if (bowl) bowl.classList.remove('is-open');
+    setText($('nigiri-count'), '白子还未揭晓'); setText($('nigiri-result'), '');
+    const stones = $('nigiri-stones'); if (stones) stones.innerHTML = '';
+    playEffect('uiOpen');
+  }
+  function closeNigiriModal() { const m = $('nigiri-modal'); if (m) { m.hidden = true; m.setAttribute('aria-hidden', 'true'); } nigiriState = null; }
+  function onGuess(guess) {
+    if (!nigiriState || nigiriState.done) return;
+    const count = 1 + randInt(9);
+    const isOdd = count % 2 === 1;
+    const correct = (guess === 'odd' && isOdd) || (guess === 'even' && !isOdd);
+    nigiriState = { guess: guess, count: count, correct: correct, done: true };
+    const bowl = $('nigiri-bowl'); if (bowl) bowl.classList.add('is-open');
+    const stones = $('nigiri-stones'); if (stones) { stones.innerHTML = ''; for (let i = 0; i < count; i++) { const s = document.createElement('span'); s.className = 'nigiri-stone'; stones.appendChild(s); } }
+    setText($('nigiri-count'), '揭开一看：' + count + ' 颗白子——' + (isOdd ? '单数' : '双数') + '。');
+    const text = (correct ? '你猜对了！' : '你猜错了，大肥鱼猜对了。') + (correct ? '你执黑先行。' : '大肥鱼执黑先行，你执白后手。');
+    setText($('nigiri-result'), text);
+    setHidden($('nigiri-guess-actions'), true); setHidden($('nigiri-confirm-actions'), false);
+    playEffect(correct ? 'notify' : 'uiClick');
+  }
+  function startFromNigiri() {
+    if (!nigiriState || !nigiriState.done) return;
+    const st = nigiriState; closeNigiriModal();
+    const playerColor = st.correct ? 'B' : 'W';
+    beginGame(makeConfig({ colorMode: 'nigiri', playerColor: playerColor, opening: { mode: 'nigiri', guess: st.guess, drawCount: st.count, guessedCorrect: st.correct } }));
+  }
+
+  // ------------------------------------------------------------------ 对局初始化
+  function invalidateAsync() {
+    state.aiMoveSeq++; state.chatSeq++; state.reactionSeq++;
+    state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  }
+  function makeConfig(overrides) {
+    const o = overrides || {};
+    const opt = {
+      size: state.boardSize, difficulty: state.difficulty, form: state.form,
+      colorMode: o.colorMode || state.colorMode,
+      playerColor: o.playerColor || (state.colorMode === 'W' ? 'W' : 'B'),
+      opening: o.opening || { mode: 'normal' },
+      handicap: null, initialStones: [], komi: 7.5,
+    };
+    if (opt.colorMode === 'handicap') {
+      const giver = state.handicapGiver; const receiver = giver === 'player' ? 'ai' : 'player';
+      const count = state.handicapCount;
+      opt.playerColor = receiver === 'player' ? 'B' : 'W';
+      opt.aiColor = other(opt.playerColor);
+      opt.komi = 0.5;
+      opt.initialStones = HANDICAP_POINTS[opt.size].slice(0, count).map(([x, y]) => ({ color: 'B', x: x, y: y }));
+      opt.handicap = { giver: giver, receiver: receiver, count: count };
+      opt.opening = o.opening || { mode: 'handicap', handicap: { giver: giver, receiver: receiver, count: count } };
+    } else {
+      opt.aiColor = other(opt.playerColor);
+    }
+    return opt;
+  }
+  function newGameFromCurrentSettings() {
+    if (state.colorMode === 'nigiri' && (!state.game || state.result)) { openNigiriModal(); return; }
+    if (state.colorMode === 'nigiri') { openNigiriModal(); return; }
+    const cfg = makeConfig({});
+    beginGame(cfg);
+  }
+  function beginGame(cfg) {
+    if (!GoGame) { showToast('规则引擎未加载', 'error'); return; }
+    invalidateAsync();
+    state.gameId++;
+    const g = new GoGame({ size: cfg.size, komi: cfg.komi, rules: 'chinese', initialStones: cfg.initialStones || [] });
+    state.game = g; state.playerColor = cfg.playerColor; state.aiColor = cfg.aiColor;
+    state.boardSize = cfg.size; state.difficulty = cfg.difficulty; state.form = cfg.form;
+    state.colorMode = cfg.colorMode; state.opening = cfg.opening; state.handicap = cfg.handicap;
+    state.pending = null; state.undoRequestsLeft = 2; state.aiUndoAskedMoves = []; state.aiUndoAvoidMoves = [];
+    state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
+    state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
+    state.analysis = null; state.analysisBusy = false; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
+    state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
+    state.savedGame = null; state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
+    closeOverlays(); hideResultOverlay(); hideAnalysis();
+    switchScreen('game');
+    buildBoard(); renderGameChrome(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping();
+    requestGreeting();
+    scheduleSave();
+    if (g.turn === state.aiColor) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 260);
+    else schedulePreEval();
+  }
+  function closeOverlays() {
+    closeNigiriModal();
+    setHidden($('resign-modal'), true);
+    setHidden($('settings-modal'), true);
+    state.settingsOpen = false;
+  }
+  function continueGame() {
+    const saved = state.savedGame;
+    if (!saved || !saved.game || !GoGame) { showToast('没有可以继续的存档', 'warn'); return; }
+    let g;
+    try { g = GoGame.fromJSON(saved.game); } catch (e) { showToast('存档读取失败', 'error'); return; }
+    invalidateAsync();
+    state.gameId++;
+    state.game = g; state.boardSize = g.size;
+    state.playerColor = saved.playerColor === 'W' ? 'W' : 'B';
+    state.aiColor = saved.aiColor === 'B' || saved.aiColor === 'W' ? saved.aiColor : other(state.playerColor);
+    state.difficulty = DIFFICULTY[saved.difficulty] ? saved.difficulty : state.difficulty;
+    state.form = saved.form === 'mature' ? 'mature' : 'q';
+    state.colorMode = ['B', 'W', 'nigiri', 'handicap'].includes(saved.colorMode) ? saved.colorMode : (saved.game.initialStones && saved.game.initialStones.length ? 'handicap' : 'B');
+    state.opening = saved.opening || (state.colorMode === 'handicap' ? { mode: 'handicap', handicap: null } : { mode: 'normal' });
+    state.handicap = saved.handicap || null;
+    state.chatLog = Array.isArray(saved.chatLog) ? saved.chatLog.filter((m) => m && typeof m.text === 'string').map((m) => ({ role: ['player', 'ai', 'system'].includes(m.role) ? m.role : 'ai', text: m.text })) : [];
+    state.pending = ['ai_request', 'player_request'].includes(saved.pending) ? saved.pending : null;
+    state.undoRequestsLeft = Number.isInteger(saved.undoRequestsLeft) ? saved.undoRequestsLeft : 2;
+    state.aiUndoAskedMoves = Array.isArray(saved.aiUndoAskedMoves) ? saved.aiUndoAskedMoves : [];
+    state.aiUndoAvoidMoves = [];
+    state.emotion = EMOTIONS[saved.emotion] ? saved.emotion : 'holding';
+    state.speech = typeof saved.speech === 'string' && saved.speech ? saved.speech : '……';
+    state.recentLines = Array.isArray(saved.recentLines) ? saved.recentLines.slice(-5) : [];
+    state.lastGreeting = typeof saved.lastGreeting === 'string' ? saved.lastGreeting : '';
+    state.result = null; state.resultLine = ''; state.analysis = null; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
+    state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.analysisBusy = false;
+    state.apiSource = state.hasApiKey ? 'deepseek' : 'fallback';
+    switchScreen('game');
+    buildBoard(); renderGameChrome(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping();
+    if (g.turn === state.aiColor && !g.result) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 200);
+    else schedulePreEval();
+    showToast('已继续上次的棋局', 'ok');
+  }
+
+  // ------------------------------------------------------------------ 棋盘渲染
+  function hoshiPoints(size) {
+    const pts = [];
+    const low = size === 9 ? 2 : 3, high = size - 1 - low, mid = Math.floor(size / 2);
+    const corners = [[low, low], [high, low], [low, high], [high, high]];
+    corners.forEach((p) => pts.push(p));
+    if (size === 9) { pts.push([mid, mid]); }
+    else { pts.push([mid, low], [mid, high], [low, mid], [high, mid], [mid, mid]); }
+    return pts;
+  }
+  function buildGrid(theme, size) {
+    const svg = $('board-grid'); if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const NS = 'http://www.w3.org/2000/svg';
+    const unit = 1000 / (size + 1);
+    const start = unit, end = 1000 - unit;
+    const color = theme.lineColor || '#3a2a1a';
+    for (let i = 0; i < size; i++) {
+      const p = unit * (i + 1);
+      const h = document.createElementNS(NS, 'line'); h.setAttribute('x1', start); h.setAttribute('x2', end); h.setAttribute('y1', p); h.setAttribute('y2', p);
+      h.setAttribute('stroke', color); h.setAttribute('stroke-width', size >= 19 ? 1.7 : size >= 13 ? 2 : 2.4); h.setAttribute('stroke-opacity', '0.9');
+      svg.appendChild(h);
+      const v = document.createElementNS(NS, 'line'); v.setAttribute('y1', start); v.setAttribute('y2', end); v.setAttribute('x1', p); v.setAttribute('x2', p);
+      v.setAttribute('stroke', color); v.setAttribute('stroke-width', size >= 19 ? 1.7 : size >= 13 ? 2 : 2.4); v.setAttribute('stroke-opacity', '0.9');
+      svg.appendChild(v);
+    }
+    hoshiPoints(size).forEach(([hx, hy]) => {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', unit * (hx + 1)); c.setAttribute('cy', unit * (hy + 1)); c.setAttribute('r', size >= 19 ? 6.5 : 7.5); c.setAttribute('fill', color);
+      svg.appendChild(c);
+    });
+  }
+  function buildBoard() {
+    const g = state.game; if (!g) return;
+    const size = g.size; const theme = themeById(state.theme);
+    const board = $('board'); if (!board) return;
+    board.dataset.size = String(size);
+    board.style.setProperty('--coord-start', (100 / (size + 1)) + '%');
+    board.style.setProperty('--cell', (100 / (size + 1)) + '%');
+    board.style.setProperty('--coord-color', hexToRgba(theme.lineColor || '#3a2a1a', 0.78));
+    board.style.setProperty('--board-bg', theme.backgroundColor || '#d9a45f');
+    board.style.setProperty('--stone-b-url', 'url("' + theme.blackStone + '")');
+    board.style.setProperty('--stone-w-url', 'url("' + theme.whiteStone + '")');
+    const wood = $('board-wood'); const grid = $('board-grid');
+    if (theme.kind === 'svg') {
+      const src = (theme.boards && (theme.boards[String(size)] || theme.boards[size])) || DEFAULT_THEME.boards[String(size)];
+      setPlainImage(wood, src); if (grid) grid.setAttribute('hidden', '');
+    } else {
+      setPlainImage(wood, theme.board); if (grid) grid.removeAttribute('hidden'); buildGrid(theme, size);
+    }
+    // labels
+    const labels = $('board-labels'); labels.innerHTML = '';
+    const cols = 'ABCDEFGHJKLMNOPQRST'.slice(0, size);
+    for (let i = 0; i < size; i++) {
+      const c = document.createElement('span'); c.className = 'coord coord--col'; c.textContent = cols[i];
+      c.style.left = ((i + 1) / (size + 1) * 100) + '%'; labels.appendChild(c);
+    }
+    for (let y = 0; y < size; y++) {
+      const r = document.createElement('span'); r.className = 'coord coord--row'; r.textContent = String(size - y);
+      r.style.top = ((y + 1) / (size + 1) * 100) + '%'; labels.appendChild(r);
+    }
+    // points
+    const pts = $('board-points'); pts.innerHTML = '';
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'point'; b.dataset.x = String(x); b.dataset.y = String(y);
+        b.setAttribute('aria-label', cols[x] + (size - y));
+        b.style.left = ((x + 1) / (size + 1) * 100) + '%';
+        b.style.top = ((y + 1) / (size + 1) * 100) + '%';
+        const ghost = document.createElement('span'); ghost.className = 'ghost'; b.appendChild(ghost);
+        const mark = document.createElement('span'); mark.className = 'last-marker'; b.appendChild(mark);
+        b.addEventListener('click', () => handlePointClick(x, y));
+        b.addEventListener('mouseenter', () => onPointHover(x, y, b, true));
+        b.addEventListener('mouseleave', () => onPointHover(x, y, b, false));
+        b.addEventListener('focus', () => onPointHover(x, y, b, true));
+        b.addEventListener('blur', () => onPointHover(x, y, b, false));
+        pts.appendChild(b);
+      }
+    }
+    updateBoard();
+  }
+  function canPlayerAct() {
+    const g = state.game;
+    return !!(g && state.screen === 'game' && !g.result && !state.aiThinking && !state.result && g.turn === state.playerColor && !state.counting);
+  }
+  function onPointHover(x, y, b, enter) {
+    const g = state.game; if (!g) return;
+    b.classList.remove('is-hover-legal', 'is-hover-illegal');
+    if (!enter || !canPlayerAct()) return;
+    if (g.board[y][x] !== 0) return;
+    if (g.whyIllegal(x, y) == null) b.classList.add('is-hover-legal'); else b.classList.add('is-hover-illegal');
+  }
+  function updateBoard() {
+    const g = state.game; const board = $('board'); const pts = $('board-points');
+    if (!g || !board || !pts) return;
+    const theme = themeById(state.theme);
+    const locked = !canPlayerAct();
+    board.classList.toggle('locked', locked);
+    board.dataset.hover = locked ? '' : state.playerColor;
+    const last = g.history.length ? g.history[g.history.length - 1] : null;
+    const lastX = last && last.move !== 'pass' ? last.x : null, lastY = last && last.move !== 'pass' ? last.y : null;
+    qsa('.point', pts).forEach((b) => {
+      const x = Number(b.dataset.x), y = Number(b.dataset.y);
+      const v = g.board[y][x];
+      b.classList.remove('is-hover-legal', 'is-hover-illegal');
+      b.classList.toggle('last-move', lastX === x && lastY === y);
+      b.classList.toggle('has-stone', v !== 0);
+      if (v) b.dataset.stone = v === 1 ? 'B' : 'W'; else b.removeAttribute('data-stone');
+      let img = qs('img.stone', b);
+      if (v) {
+        const src = v === 1 ? theme.blackStone : theme.whiteStone;
+        if (!img) { img = document.createElement('img'); img.className = 'stone'; img.alt = ''; img.draggable = false; b.appendChild(img); }
+        if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+      } else if (img) img.remove();
+    });
+  }
+
+  // ------------------------------------------------------------------ 对局界面
+  function renderTurnStatus() {
+    const g = state.game; if (!g) return;
+    const dot = $('turn-dot'); const st = $('turn-status');
+    let text; let cls = 'turn-dot';
+    if (g.result || state.result) { text = '本局终了'; }
+    else if (state.counting) { text = '正在数子……'; cls += ' is-thinking'; }
+    else if (state.aiThinking) { text = '大肥鱼正在想……'; cls += ' is-thinking'; }
+    else if (g.turn === state.playerColor) { text = '轮到你落子 · 执' + colorName(state.playerColor); cls += ' is-you'; }
+    else { text = '轮到大肥鱼落子'; cls += ' is-ai'; }
+    if (st) st.textContent = text; if (dot) dot.className = cls;
+  }
+  function renderGameChrome() {
+    const g = state.game; if (!g) return;
+    updateBoard(); renderTurnStatus();
+    const theme = themeById(state.theme);
+    setText($('meta-size'), g.size + ' 路');
+    if (state.handicap && state.colorMode === 'handicap') setText($('meta-komi'), '让 ' + state.handicap.count + ' 子 · 贴 0.5 目');
+    else setText($('meta-komi'), '黑贴 ' + (Number.isInteger(g.komi) ? g.komi : 7.5) + ' 目');
+    setText($('me-color-label'), '执' + colorName(state.playerColor) + ' · ' + (state.playerColor === 'B' ? '先行' : '后手'));
+    setText($('ai-color-label'), '执' + colorName(state.aiColor) + ' · ' + (state.aiColor === 'B' ? '先行' : '后手'));
+    setText($('captures-me'), String((g.captures && g.captures[state.playerColor]) || 0));
+    setText($('captures-ai'), String((g.captures && g.captures[state.aiColor]) || 0));
+    const me = $('me-stone-img'); if (me) me.src = state.playerColor === 'B' ? '../../assets/art/08_棋具/01_黑子.png' : '../../assets/art/08_棋具/02_白子.png';
+    const ai = $('ai-avatar-img'); if (ai) ai.src = ART_BASE + FORM_DIR[state.form] + '/' + EMOTIONS[state.emotion].file;
+    const pcMe = $('player-card-me'); if (pcMe) pcMe.classList.toggle('is-turn', !g.result && !state.aiThinking && g.turn === state.playerColor);
+    const pcAi = $('player-card-ai'); if (pcAi) pcAi.classList.toggle('is-turn', !g.result && g.turn === state.aiColor);
+    const passBtn = $('btn-pass'); const resignBtn = $('btn-resign');
+    if (passBtn) passBtn.disabled = !canPlayerAct();
+    if (resignBtn) resignBtn.disabled = !g || !!g.result || state.aiThinking || state.counting;
+    const pos = $('btn-position'); const sit = $('btn-situation');
+    const aDisabled = !g || !!g.result || state.aiThinking || state.analysisBusy || state.counting;
+    if (pos) pos.disabled = aDisabled; if (sit) sit.disabled = aDisabled;
+    setText($('btn-position-text'), state.analysisBusy && state.analysisType === 'position' ? '判断中…' : '形势判断');
+    setText($('btn-situation-text'), state.analysisBusy && state.analysisType === 'situation' ? '判断中…' : '局势判断');
+    // character + speech
+    renderCharacter(); renderSpeech(); renderTyping(); renderComposer(); renderQuickReplies(); renderHud();
+  }
+  function renderCharacter() {
+    const g = state.game; if (!g) return;
+    const img = $('character-img'); if (img) { const src = ART_BASE + FORM_DIR[state.form] + '/' + EMOTIONS[state.emotion].file; if (img.dataset.currentSrc !== src) { img.dataset.currentSrc = src; setArtImage(img, src); } }
+    setText($('emotion-label'), EMOTIONS[state.emotion] ? EMOTIONS[state.emotion].label : '迎接');
+    const stage = $('character-stage'); if (stage) stage.dataset.emotion = state.emotion;
+    const ai = $('ai-avatar-img'); if (ai) ai.src = ART_BASE + FORM_DIR[state.form] + '/' + EMOTIONS[state.emotion].file;
+  }
+  function typingVisible() { return !!(state.game && !state.result && (state.aiThinking || state.chatBusy || state.reactionInFlight > 0 || state.counting)); }
+  function renderSpeech() { setText($('speech-text'), state.speech || '……'); }
+  function renderTyping() {
+    const box = $('typing'); if (!box) return;
+    const show = typingVisible(); box.hidden = !show;
+    if (show) setText($('typing-text'), state.aiThinking ? '大肥鱼正在想……' : state.counting ? '大肥鱼正在数子……' : '大肥鱼正在琢磨……');
+  }
+  function renderComposer() {
+    const input = $('chat-input'); const btn = $('btn-send'); if (!input || !btn) return;
+    const g = state.game;
+    const locked = !g || state.screen !== 'game' || !!state.result || state.aiThinking || state.chatBusy || state.counting;
+    input.disabled = locked; btn.disabled = locked;
+    let ph = '和大肥鱼说点什么…';
+    if (g && g.result || state.result) ph = '本局已经结束啦';
+    else if (state.aiThinking) ph = '大肥鱼正在想这手棋……';
+    else if (state.chatBusy) ph = '大肥鱼正在琢磨你的话……';
+    else if (state.pending === 'ai_request') ph = '答复她：好呀 / 不行…';
+    else if (state.pending === 'player_request') ph = '再哄哄她，或者说“算了”…';
+    if (input.placeholder !== ph) input.placeholder = ph;
+  }
+  function renderQuickReplies() {
+    const box = $('quick-replies'); if (!box) return;
+    box.innerHTML = '';
+    if (!state.game || state.result || state.aiThinking || state.chatBusy || state.screen !== 'game') return;
+    let items = [];
+    if (state.pending === 'ai_request') items = ['好呀，重下吧', '不行，自己救'];
+    else if (state.pending === 'player_request') items = ['大肥鱼最可爱了，拜托嘛～', '算了，不悔了'];
+    items.forEach((t) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = t;
+      b.addEventListener('click', () => { playEffect('uiClick'); sendChatText(t, true); });
+      box.appendChild(b);
+    });
+  }
+  function pushChatEntry(role, text) {
+    const t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    const msg = { role: ['player', 'ai', 'system'].includes(role) ? role : 'ai', text: t.slice(0, 400) };
+    state.chatLog.push(msg);
+    if (state.chatLog.length > 60) state.chatLog = state.chatLog.slice(-60);
+    appendChatNode(msg);
+    if (msg.role === 'ai') addRecent(t);
+  }
+  function appendChatNode(msg) {
+    const log = $('chat-log'); if (!log) return;
+    const empty = qs('.chat-empty', log); if (empty) empty.remove();
+    const node = document.createElement('div'); node.className = 'chat-msg chat-msg--' + msg.role;
+    if (msg.role !== 'system') {
+      const name = document.createElement('span'); name.className = 'chat-name'; name.textContent = msg.role === 'ai' ? '大肥鱼' : '你'; node.appendChild(name);
+    }
+    const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = msg.text; node.appendChild(bubble);
+    log.appendChild(node);
+    log.scrollTop = log.scrollHeight;
+  }
+  function renderChatLog() {
+    const log = $('chat-log'); if (!log) return;
+    log.innerHTML = '';
+    if (!state.chatLog.length) {
+      const p = document.createElement('p'); p.className = 'chat-empty'; p.textContent = '还没开口呢……和她说点什么吧。'; log.appendChild(p); return;
+    }
+    state.chatLog.forEach((m) => appendChatNode(m));
+    log.scrollTop = log.scrollHeight;
+  }
+  function addRecent(line) {
+    const t = String(line || '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!t) return;
+    if (state.recentLines[state.recentLines.length - 1] !== t) state.recentLines.push(t);
+    if (state.recentLines.length > 5) state.recentLines = state.recentLines.slice(-5);
+  }
+
+  // ------------------------------------------------------------------ 棋谱/评估辅助
+  function posKey(g) { return state.gameId + ':' + g.history.length + ':' + (g.turn || ''); }
+  function perspective(root, expectedSide) {
+    const cp = root && root.currentPlayer ? root.currentPlayer : expectedSide;
+    const wr = Number(root && root.winrate), sl = Number(root && root.scoreLead);
+    if (cp === expectedSide) return { winrate: wr, lead: sl };
+    return { winrate: 1 - wr, lead: -sl };
+  }
+  function readableMoves(limit) {
+    const g = state.game; if (!g) return [];
+    return g.history.slice(-(limit || 6)).map((h) => (h.color === 'B' ? '黑' : '白') + ' ' + (h.move === 'pass' ? '停一手' : h.move));
+  }
+  function buildPosition() {
+    const g = state.game; if (!g) return null;
+    const size = g.size;
+    const boardRows = g.board.map((row) => row.map((v) => (v === 1 ? 'X' : v === 2 ? 'O' : '.')).join(''));
+    const moves = g.history.map((h, i) => ({ n: i + 1, color: h.color, move: h.move, captures: (h.captured || []).map(([cx, cy]) => GoGame.coordsToGtp(cx, cy, size)) }));
+    const lastH = g.history[g.history.length - 1];
+    let lastCapture = null;
+    if (lastH && lastH.captured && lastH.captured.length) {
+      lastCapture = { byColor: lastH.color, by: lastH.color === state.playerColor ? 'player' : 'ai', count: lastH.captured.length, stones: lastH.captured.map(([cx, cy]) => GoGame.coordsToGtp(cx, cy, size)) };
+    }
+    return {
+      rules: 'chinese', komi: g.komi, size, boardRows, moves,
+      captures: { black: g.captures.B || 0, white: g.captures.W || 0, player: g.captures[state.playerColor] || 0, ai: g.captures[state.aiColor] || 0 },
+      lastMove: lastH ? { color: lastH.color, move: lastH.move, captures: lastCapture ? lastCapture.stones : [], wasPass: lastH.move === 'pass', byPlayer: lastH.color === state.playerColor } : null,
+      lastCapture,
+      initialStones: g.initialStonesGtp ? g.initialStonesGtp() : [],
+    };
+  }
+  function evalPayload() {
+    if (!state.lastEval) return undefined;
+    const out = {};
+    if (Number.isFinite(state.lastEval.blackWinrate)) out.blackWinrate = Math.round(state.lastEval.blackWinrate * 1000) / 1000;
+    if (Number.isFinite(state.lastEval.blackLead)) out.blackLead = Math.round(state.lastEval.blackLead * 10) / 10;
+    return Object.keys(out).length ? out : undefined;
+  }
+  function updateLastEvalFromRoot(root, expectedSide) {
+    if (!root) return;
+    const cp = root.currentPlayer || expectedSide;
+    const bw = cp === 'B' ? Number(root.winrate) : 1 - Number(root.winrate);
+    const bl = cp === 'B' ? Number(root.scoreLead) : -Number(root.scoreLead);
+    if (Number.isFinite(bw) && Number.isFinite(bl)) state.lastEval = { blackWinrate: bw, blackLead: bl };
+  }
+  function classifyPlayerDelta(dLead, dWr) {
+    if (dLead <= -5 || dWr <= -0.12) return 'blunder';
+    if (dLead <= -2 || dWr <= -0.05) return 'mistake';
+    if (dLead >= 2.5 || dWr >= 0.06) return 'good';
+    return 'normal';
+  }
+  function classifyAI(moveLoss, winrateLoss, selected) {
+    const ml = Number(moveLoss) || 0, mw = Number(winrateLoss) || 0;
+    if (ml >= 5 || mw >= 0.12) return 'blunder';
+    if (ml >= 2 || mw >= 0.05) return 'mistake';
+    if (selected && ml <= 0.8 && mw <= 0.03) return 'good';
+    return 'normal';
+  }
+  function playAudioForEmotion(emotion) { playVoice(emotion); }
+
+  async function requestPreEval() {
+    const g = state.game; if (!g || g.result || !state.api) return;
+    const gid = state.gameId; const key = posKey(g); const movesLen = g.history.length;
+    try {
+      const res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 40 });
+      if (!res || !res.ok || state.game !== g || state.gameId !== gid || g.history.length !== movesLen || g.result) return;
+      const pp = perspective(res.root, state.playerColor);
+      state.preEval = { key: key, winrate: pp.winrate, lead: pp.lead };
+      updateLastEvalFromRoot(res.root, state.playerColor);
+    } catch (e) { /* 预评估失败不影响下棋 */ }
+  }
+  function schedulePreEval() { requestPreEval(); }
+  async function ensurePlayerPreEval(g, gid) {
+    const key = posKey(g);
+    if (state.preEval && state.preEval.key === key) return state.preEval;
+    try {
+      const res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 40 });
+      if (!res || !res.ok || state.game !== g || state.gameId !== gid || g.result) return null;
+      const pp = perspective(res.root, state.playerColor);
+      const pe = { key: key, winrate: pp.winrate, lead: pp.lead };
+      state.preEval = pe; return pe;
+    } catch (e) { return null; }
+  }
+
+  // ------------------------------------------------------------------ 玩家落子 / AI 走棋
+  async function handlePointClick(x, y) {
+    const g = state.game;
+    if (!g) return;
+    if (!canPlayerAct()) { if (state.chatBusy) return; if (state.aiThinking) return; return; }
+    if (clickBusy) return;
+    const why = g.whyIllegal(x, y);
+    if (why) { showToast(why, 'warn'); return; }
+    clickBusy = true;
+    const gid = state.gameId; const before = await ensurePlayerPreEval(g, gid);
+    clickBusy = false;
+    if (state.game !== g || state.gameId !== gid || g.turn !== state.playerColor || !canPlayerAct()) { updateBoard(); return; }
+    const res = g.play(x, y);
+    if (!res.ok) { showToast(res.message || '这里不能落子', 'warn'); updateBoard(); return; }
+    state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis();
+    state.moveEvalBefore = before ? { winrate: before.winrate, lead: before.lead } : null; state.preEval = null;
+    playStoneSound(res.color, res.captured.length);
+    pushChatSystemIfPendingIgnored(false);
+    renderAllGame(); scheduleSave();
+    await scheduleAIMove();
+  }
+  function pushChatSystemIfPendingIgnored() { /* 悔棋请求被直接落子忽略，不额外刷屏 */ }
+
+  // 引擎失败兜底：随机选一个合法的非自杀落点，避免对局卡在 AI 回合。
+  function fallbackAIMove(g) {
+    const choices = [];
+    for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size; x++) {
+      if (g.board[y][x] === 0 && g.legal(x, y)) choices.push([x, y]);
+    }
+    if (!choices.length) return { move: 'pass', x: null, y: null };
+    const [x, y] = choices[randInt(choices.length)];
+    return { move: GoGame.coordsToGtp(x, y, g.size), x: x, y: y };
+  }
+
+  async function scheduleAIMove() {
+    const g = state.game;
+    if (!g || g.result || g.turn !== state.aiColor || !state.api) return;
+    const gid = state.gameId; const seq = ++state.aiMoveSeq;
+    const historyLen = g.history.length;
+    const avoid = state.aiUndoAvoidMoves.slice(); state.aiUndoAvoidMoves = [];
+    const lastH = g.history[g.history.length - 1];
+    const allowPass = !!(lastH && lastH.color === state.playerColor && lastH.move === 'pass');
+    const before = state.moveEvalBefore; state.moveEvalBefore = null;
+    state.aiThinking = true; state.pending = null; state.analysis = null; hideAnalysis();
+    renderAllGame();
+    let res = null;
+    try {
+      res = await state.api.getMove({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, difficulty: state.difficulty, avoidMoves: avoid, allowPass: allowPass });
+    } catch (e) { res = null; }
+    if (state.game !== g || state.gameId !== gid || seq !== state.aiMoveSeq || g.result) return;
+    state.aiThinking = false;
+    if (!res || !res.ok) {
+      // 引擎失败不再让对局卡死：随手下一手合法棋（或停一手），继续对局。
+      const fb = fallbackAIMove(g);
+      showToast('引擎暂时没有回应，大肥鱼先随手应了一手。', 'warn');
+      res = { ok: true, move: fb.move, selected: null, analysis: null, moveLoss: 0, winrateLoss: 0, fallback: true };
+    }
+    const aiRoot = res.analysis && res.analysis.root ? res.analysis.root : null;
+    let playerQuality = 'normal';
+    if (before && aiRoot) {
+      const aiPersp = perspective(aiRoot, state.aiColor);
+      const playerAfter = { winrate: 1 - aiPersp.winrate, lead: -aiPersp.lead };
+      playerQuality = classifyPlayerDelta(playerAfter.lead - before.lead, playerAfter.winrate - before.winrate);
+    }
+    let aiQuality = classifyAI(res.moveLoss, res.winrateLoss, res.selected);
+    if (res.move === 'pass') aiQuality = classifyAI(res.moveLoss, res.winrateLoss, null);
+    if (aiRoot) {
+      updateLastEvalFromRoot(aiRoot, state.aiColor);
+      const b = perspective(aiRoot, 'B'); state.lastEval = { blackWinrate: b.winrate, blackLead: b.lead };
+    }
+    let applied;
+    if (res.move === 'pass') applied = g.pass();
+    else { const xy = GoGame.gtpToCoords(res.move, g.size); applied = xy ? g.play(xy.x, xy.y) : { ok: false, message: '引擎返回了无法识别的着法' }; }
+    if (!applied.ok) {
+      // 引擎返回非法着法时同样兜底，保证轮到玩家时能继续。
+      const fb = fallbackAIMove(g);
+      applied = fb.move === 'pass' ? g.pass() : g.play(fb.x, fb.y);
+      if (applied.ok) { aiQuality = 'normal'; playerQuality = 'normal'; showToast('引擎返回的着法无法落盘，已由大肥鱼随手补了一手。', 'warn'); }
+      if (!applied.ok) { renderAllGame(); showToast('这一手没能落盘，请点「新对局」重开。', 'error'); scheduleSave(); return; }
+    }
+    state.pending = null; state.analysis = null; hideAnalysis();
+    playStoneSound(state.aiColor, applied.captured ? applied.captured.length : 0);
+    const afterLen = g.history.length;
+    renderAllGame(); scheduleSave();
+    if (g.result) { await finishGame(); return; }
+    schedulePreEval();
+    if (aiQuality === 'blunder' || aiQuality === 'mistake' || aiQuality === 'good') {
+      const lastAI = g.history[g.history.length - 1]; const undoKey = afterLen + ':' + (lastAI ? lastAI.move : 'pass');
+      const allowUndo = (aiQuality === 'blunder' || aiQuality === 'mistake') && state.undoRequestsLeft > 0 && !state.aiUndoAskedMoves.includes(undoKey);
+      fireReaction({ event: aiQuality === 'good' ? 'ai_good' : 'ai_blunder', quality: aiQuality, allowUndoRequest: allowUndo, undoKey: undoKey }, { historyLen: afterLen });
+    } else if (playerQuality !== 'normal') {
+      fireReaction({ event: playerQuality === 'good' ? 'player_good' : 'player_blunder', quality: playerQuality, allowUndoRequest: false }, { historyLen: afterLen });
+    }
+  }
+
+  function localReactionFallback(event) {
+    const pool = event === 'player_blunder' ? ['嘿嘿……这手我可就不客气地收下啦。', '这一步是不是走神啦？我可看见咯。']
+      : event === 'player_good' ? ['咦？这一手有点东西，再让我看一眼。', '好手！我刚刚还真没料到。']
+      : event === 'ai_blunder' ? ['哎呀，这手走急了……', '等等，刚才那颗子能不能当没看见呀？']
+      : event === 'ai_good' ? ['这手我可是认真想过的。', '先别急着夸我，后面还长着呢。']
+      : ['……嗯，我听着呢。'];
+    const line = pool[randInt(pool.length)];
+    return { emotion: EMOTION_FALLBACK[event] || 'thinking', line: line };
+  }
+  async function requestGreeting() {
+    const g = state.game; if (!g || !state.api || typeof state.api.reaction !== 'function') return;
+    const seq = ++state.reactionSeq; const gid = state.gameId;
+    const payload = buildReactionPayload({ event: 'greeting', allowUndoRequest: false });
+    state.reactionInFlight++; renderTyping();
+    let res = null;
+    try { res = await state.api.reaction(payload); } catch (e) { res = null; }
+    state.reactionInFlight = Math.max(0, state.reactionInFlight - 1);
+    if (state.game !== g || state.gameId !== gid || state.screen !== 'game' || seq !== state.reactionSeq) { renderTyping(); return; }
+    let line = res && typeof res.line === 'string' ? res.line.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+    let emo = res && EMOTIONS[res.emotion] ? res.emotion : 'welcome';
+    let source = res && res.source === 'deepseek' ? 'deepseek' : 'fallback';
+    if (!line) {
+      const mode = state.opening && state.opening.mode || 'normal';
+      const pool = state.form === 'mature' ? LOCAL_GREETING.mature : (LOCAL_GREETING[mode] || LOCAL_GREETING.normal);
+      line = pool[randInt(pool.length)]; emo = mode === 'handicap' || mode === 'nigiri' ? 'holding' : 'welcome';
+    }
+    state.lastGreeting = line; state.apiSource = source;
+    pushChatEntry('ai', line); state.speech = line; state.emotion = emo;
+    playVoice(emo); renderAllGame(); scheduleSave();
+  }
+  function buildReactionPayload(choice) {
+    const g = state.game;
+    const payload = {
+      event: choice.event, form: state.form, difficulty: state.difficulty,
+      boardSize: g ? g.size : state.boardSize, moveNumber: g ? g.moveNumber : 0,
+      playerColor: state.playerColor, aiColor: state.aiColor,
+      allowUndoRequest: choice.event === 'ai_blunder' ? !!choice.allowUndoRequest : false,
+      undoRequestsLeft: state.undoRequestsLeft,
+      lastMoves: readableMoves(6), recentLines: state.recentLines.slice(-5),
+    };
+    if (choice.quality) payload.quality = choice.quality;
+    if (g) payload.position = buildPosition();
+    const ev = evalPayload(); if (ev) payload.evaluation = ev;
+    if (choice.event === 'greeting') payload.opening = state.opening || { mode: 'normal' };
+    return payload;
+  }
+  async function fireReaction(choice, ctx) {
+    const g = state.game; if (!g || !state.api || typeof state.api.reaction !== 'function') {
+      const fb = localReactionFallback(choice.event);
+      pushChatEntry('ai', fb.line); state.speech = fb.line; state.emotion = fb.emotion; renderAllGame(); return;
+    }
+    const seq = ++state.reactionSeq; const gid = state.gameId;
+    const payload = buildReactionPayload(choice);
+    state.reactionInFlight++; renderTyping();
+    let res = null;
+    try { res = await state.api.reaction(payload); } catch (e) { res = null; }
+    state.reactionInFlight = Math.max(0, state.reactionInFlight - 1);
+    if (state.game !== g || state.gameId !== gid || state.screen !== 'game') { renderTyping(); return; }
+    if (seq !== state.reactionSeq) { renderTyping(); return; }
+    let line = res && typeof res.line === 'string' ? res.line.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+    let emo = res && EMOTIONS[res.emotion] ? res.emotion : (EMOTION_FALLBACK[choice.event] || 'thinking');
+    let source = res && res.source === 'deepseek' ? 'deepseek' : 'fallback';
+    if (!line) { const fb = localReactionFallback(choice.event); line = fb.line; emo = fb.emotion; }
+    state.apiSource = source;
+    pushChatEntry('ai', line); state.speech = line; state.emotion = emo;
+    playVoice(emo);
+    if (choice.event === 'ai_blunder' && res && res.wantsUndo === true && payload.allowUndoRequest === true) {
+      const historyLen = ctx && typeof ctx.historyLen === 'number' ? ctx.historyLen : g.history.length;
+      const unchanged = state.game === g && state.gameId === gid && g.history.length === historyLen && !state.aiThinking && !g.result && !state.result && state.pending === null && g.turn === state.playerColor;
+      if (unchanged) {
+        state.pending = 'ai_request'; state.undoRequestsLeft = Math.max(0, state.undoRequestsLeft - 1);
+        if (choice.undoKey && !state.aiUndoAskedMoves.includes(choice.undoKey)) state.aiUndoAskedMoves.push(choice.undoKey);
+        showToast('大肥鱼想悔棋——在下方回复她吧。', 'info'); playEffect('notify'); scheduleSave();
+      }
+    }
+    renderAllGame();
+  }
+
+  // ------------------------------------------------------------------ 停一手 / 认输 / 终局
+  async function handlePass() {
+    const g = state.game; if (!canPlayerAct()) return;
+    const gid = state.gameId;
+    g.pass(); state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis(); state.preEval = null;
+    renderAllGame(); scheduleSave();
+    fireReaction({ event: 'player_pass', allowUndoRequest: false }, { historyLen: g.history.length });
+    if (g.result) { await finishGame(); return; }
+    if (g.turn === state.aiColor) await scheduleAIMove();
+    else schedulePreEval();
+  }
+  async function finishGame() {
+    const g = state.game; if (!g || !g.result) return;
+    invalidateAsync(); state.aiThinking = false; state.chatBusy = false; state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis();
+    state.result = g.result;
+    let usedEngine = false;
+    if (g.result.reason === 'two_pass' && state.api && !g.result.engine) {
+      try {
+        state.counting = true; renderTurnStatus(); renderTyping();
+        const res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 80 });
+        if (res && res.ok && res.root && state.game === g) {
+          const cp = res.root.currentPlayer || g.turn;
+          const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
+          const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
+          if (Number.isFinite(blackLead)) {
+            const ls = g.localScore(); const baseDiff = ls.blackScore - ls.whiteScore; const delta = blackLead - baseDiff;
+            const blackScore = Math.round((ls.blackScore + delta / 2) * 10) / 10;
+            const whiteScore = Math.round((ls.whiteScore - delta / 2) * 10) / 10;
+            const winner = blackLead > 0 ? 'B' : blackLead < 0 ? 'W' : 'draw';
+            g.setFinalResult({ winner: winner, reason: 'two_pass', margin: Math.round(Math.abs(blackLead) * 10) / 10, blackScore: blackScore, whiteScore: whiteScore, engine: true });
+            state.result = g.result; usedEngine = true; state.resultEngine = true;
+            if (Number.isFinite(blackWinrate)) state.lastEval = { blackWinrate: blackWinrate, blackLead: blackLead };
+          }
+        }
+      } catch (e) { /* 回退本地计分 */ }
+      state.counting = false;
+    }
+    usedEngine = !!(g.result && g.result.engine);
+    state.resultEngine = usedEngine;
+    state.savedGame = null;
+    try { if (state.api) await state.api.clearGame(); } catch (e) {}
+    showResultOverlay();
+    renderAllGame();
+    playEffect(state.result.winner === state.playerColor ? 'win' : 'lose');
+    fireEndReaction();
+  }
+  async function fireEndReaction() {
+    const g = state.game; if (!g) return;
+    const seq = ++lastResultReactionSeq;
+    const winner = state.result.winner;
+    const outcome = winner === 'draw' ? 'draw' : (winner === state.playerColor ? 'player' : 'ai');
+    const payload = {
+      event: 'game_end', form: state.form, difficulty: state.difficulty, boardSize: g.size, moveNumber: g.moveNumber,
+      playerColor: state.playerColor, aiColor: state.aiColor, allowUndoRequest: false, undoRequestsLeft: state.undoRequestsLeft,
+      lastMoves: readableMoves(6), recentLines: state.recentLines.slice(-5), position: buildPosition(),
+      evaluation: evalPayload(), result: { winner: outcome, margin: state.result.margin, reason: state.result.reason },
+    };
+    const typing = $('result-typing'); if (typing) typing.hidden = false;
+    let res = null;
+    try { res = state.api && typeof state.api.reaction === 'function' ? await state.api.reaction(payload) : null; } catch (e) { res = null; }
+    if (state.game !== g || seq !== lastResultReactionSeq) return;
+    if (typing) typing.hidden = true;
+    let line = res && typeof res.line === 'string' && res.line.trim() ? res.line.trim().slice(0, 120) : '';
+    let emo = res && EMOTIONS[res.emotion] ? res.emotion : (outcome === 'player' ? 'pout' : 'happy');
+    if (!line) line = outcome === 'player' ? '这局是你赢啦。下一盘我可要认真了。' : outcome === 'draw' ? '平分秋色？再来一盘分个高下。' : '承让啦，这盘我记下了。';
+    state.resultLine = line; state.apiSource = res && res.source === 'deepseek' ? 'deepseek' : 'fallback';
+    setText($('result-line-text'), line);
+    if (state.result.winner === state.playerColor) state.emotion = emo; else state.emotion = emo;
+    state.speech = line; playVoice(emo);
+  }
+
+  function showResultOverlay() {
+    const r = state.result; const overlay = $('result-overlay'); if (!r || !overlay) return;
+    const g = state.game;
+    const winner = r.winner; const isDraw = winner === 'draw'; const playerWin = winner === state.playerColor;
+    const card = qs('.result-card', overlay);
+    if (card) { card.classList.toggle('is-win', playerWin); card.classList.toggle('is-lose', !playerWin && !isDraw); }
+    setText($('result-title'), isDraw ? '和棋' : (colorName(winner) + '胜' + (r.margin != null ? ' ' + fmt(r.margin) + ' 目' : '')));
+    setText($('result-eyebrow'), isDraw ? '这局下成了平手' : (playerWin ? '这一局，你赢了' : '这一局，大肥鱼赢了'));
+    let sub = '';
+    if (r.reason === 'resign') sub = (winner === state.playerColor ? '大肥鱼认输了' : '你认输了');
+    else sub = '双方连续停一手，终局数子';
+    setText($('result-sub'), sub);
+    let blackScore = r.blackScore, whiteScore = r.whiteScore;
+    if (blackScore == null || whiteScore == null) { const ls = g.localScore(); blackScore = ls.blackScore; whiteScore = ls.whiteScore; }
+    setText($('result-black'), '约 ' + fmt(blackScore) + ' 目');
+    setText($('result-white'), '约 ' + fmt(whiteScore) + ' 目');
+    setText($('result-note'), '含贴目 ' + g.komi + ' 目 · ' + (state.resultEngine ? '引擎判断' : '本地估算'));
+    setText($('result-line-text'), '……');
+    const typing = $('result-typing'); if (typing) typing.hidden = false;
+    overlay.hidden = false;
+  }
+  function hideResultOverlay() { const o = $('result-overlay'); if (o) o.hidden = true; }
+
+  function handleResign() {
+    const g = state.game; if (!g || g.result || state.aiThinking) return;
+    setHidden($('resign-modal'), false);
+  }
+  async function confirmResign() {
+    const g = state.game; if (!g || g.result) return;
+    setHidden($('resign-modal'), true);
+    g.resign(state.playerColor);
+    await finishGame();
+  }
+  function renderAllGame() {
+    if (!state.game) return;
+    renderGameChrome();
+    renderCharacter(); renderSpeech(); renderTyping(); renderComposer(); renderQuickReplies(); renderHud();
+  }
+
+  // ------------------------------------------------------------------ 形势/局势判断
+  function hideAnalysis() { const p = $('analysis-panel'); if (p) p.hidden = true; }
+  function clearAnalysisPanel() { hideAnalysis(); state.analysis = null; state.analysisBusy = false; state.analysisType = null; renderGameChrome(); }
+  async function requestAnalysis(type) {
+    const g = state.game; if (!g || g.result || state.aiThinking || state.analysisBusy || state.counting || !state.api) return;
+    const gid = state.gameId; const len = g.history.length;
+    state.analysisBusy = true; state.analysisType = type;
+    const panel = $('analysis-panel'); if (panel) { panel.hidden = false; }
+    setText($('analysis-title'), type === 'position' ? '形势判断' : '局势判断');
+    setText($('analysis-body'), '正在判断…'); setText($('analysis-note'), 'KataGo 正在看这盘棋……');
+    renderGameChrome();
+    let res = null;
+    try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120 }); } catch (e) { res = null; }
+    if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result) return;
+    state.analysisBusy = false;
+    if (!res || !res.ok || !res.root) {
+      setText($('analysis-body'), '暂时判断不了：' + ((res && res.error) || '引擎没有回应'));
+      setText($('analysis-note'), '可以稍后再试一次。'); state.analysis = null; renderGameChrome(); return;
+    }
+    const cp = res.root.currentPlayer || g.turn;
+    const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
+    const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
+    state.lastEval = { blackWinrate: blackWinrate, blackLead: blackLead };
+    if (type === 'position') {
+      const leadText = blackLead >= 0 ? ('黑棋领先约 ' + fmt(blackLead) + ' 目') : ('白棋领先约 ' + fmt(-blackLead) + ' 目');
+      setText($('analysis-title'), '形势判断');
+      setText($('analysis-body'), leadText);
+      setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 已计贴目 ' + g.komi + ' 目（估算，仅供参考）');
+      state.analysis = { type: 'position', blackLead: Math.round(blackLead * 10) / 10 };
+    } else {
+      const b = pct(blackWinrate); const w = 100 - b; const aiW = state.aiColor === 'B' ? b : w;
+      setText($('analysis-title'), '局势判断');
+      setText($('analysis-body'), '黑棋胜率 ' + b + '% · 白棋胜率 ' + w + '%（大肥鱼 ' + aiW + '%）');
+      setText($('analysis-note'), 'KataGo 胜率判断 · ' + g.size + ' 路（估算，仅供参考）');
+      state.analysis = { type: 'situation', blackWinrate: Math.round(blackWinrate * 1000) / 1000 };
+    }
+    playEffect('uiClick');
+    renderGameChrome();
+  }
+
+  // ------------------------------------------------------------------ 聊天与悔棋
+  function canPlayerUndo() {
+    const g = state.game;
+    if (!g || g.result || state.result || state.aiThinking) return false;
+    if (g.turn !== state.playerColor) return false;
+    return g.history.some((h) => h.color === state.playerColor);
+  }
+  function localChatFallback(text, ctx) {
+    const msg = String(text || ''); const accept = /(好呀|好的|好吧|行|可以|答应|同意|准了|重下|悔吧|没问题|依你)/.test(msg);
+    const refuse = /(不行|不要|不好|拒绝|不答应|不悔|自己救|不干|没门|不许)/.test(msg);
+    const praise = /(可爱|最好了|漂亮|厉害|拜托|求你|求求|夸夸|喜欢|爱你|嘛)/.test(msg);
+    const cancel = /(算了|不悔了|继续下|继续|没事)/.test(msg);
+    const R = (emotion, reply, decision) => ({ ok: true, source: 'fallback', emotion: emotion, reply: reply, decision: decision });
+    if (ctx.pending === 'ai_request') {
+      if (accept && !refuse) return R('happy', '说好了可不许反悔——那我重新下一手咯！', 'accept_ai_undo');
+      if (refuse) return R('pout', '哼，那我自己救！你看着吧。', 'decline_ai_undo');
+      return R('thinking', '所以……刚才那手，能不能让我重下呀？', 'none');
+    }
+    if (ctx.pending === 'player_request') {
+      if (cancel) return R('pout', '好嘛，不悔就不悔，我们继续下。', 'decline_player_undo');
+      if ((accept || praise) && ctx.canUndo) return R('happy', '这还差不多……好啦，棋盘退回去，我们重新来。', 'accept_player_undo');
+      return R('coquettish', '再夸我一句嘛，就一句——我考虑考虑。', 'hold_player_request');
+    }
+    if (/(悔棋|悔一步|重下|拿回|悔一?手|退回)/.test(msg)) {
+      if (!ctx.canUndo) return R('thinking', '现在可悔不了哦，得等你下过一手、而且轮到你的时候才行。', 'none');
+      return R('coquettish', '想悔棋呀？先夸我一句听听，我心情好了就考虑。', 'hold_player_request');
+    }
+    if (praise) return R('happy', '嘿嘿，再夸一遍——刚刚那句我可没听够！', 'none');
+    if (cancel) return R('thinking', '嗯嗯，那就继续下吧，我等着你的下一手。', 'none');
+    return R('happy', '我在听呢。棋盘上可别走神，我可不会手下留情哦。', 'none');
+  }
+  function legalDecisionForContext(decision, pending, canUndo) {
+    if (pending === 'ai_request') return ['accept_ai_undo', 'decline_ai_undo', 'none'].includes(decision) ? decision : 'none';
+    if (pending === 'player_request') {
+      if (decision === 'accept_player_undo' && !canUndo) return 'decline_player_undo';
+      return ['accept_player_undo', 'decline_player_undo', 'hold_player_request'].includes(decision) ? decision : 'hold_player_request';
+    }
+    if (decision === 'accept_player_undo' && !canUndo) return 'none';
+    return ['none', 'accept_player_undo', 'decline_player_undo', 'hold_player_request'].includes(decision) ? decision : 'none';
+  }
+  function undoAiAndReplay(lastMove) {
+    const g = state.game; if (!g) return;
+    const r = g.undo(1);
+    if (!r.ok) { state.pending = null; renderAllGame(); return; }
+    state.pending = null; state.preEval = null; state.moveEvalBefore = null; state.analysis = null; hideAnalysis();
+    state.aiUndoAvoidMoves = lastMove && lastMove !== 'pass' ? [lastMove] : [];
+    pushChatEntry('system', '棋盘退回一手，大肥鱼重新想想。');
+    playEffect('undo'); renderAllGame(); scheduleSave();
+    if (g.turn === state.aiColor) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 300);
+    else schedulePreEval();
+  }
+  function applyPlayerUndo() {
+    const g = state.game; if (!g || !g.history.length) { state.pending = null; renderAllGame(); return; }
+    const last = g.history[g.history.length - 1];
+    let count = 1;
+    if (last.color === state.aiColor && g.history.length >= 2) count = 2;
+    const r = g.undo(count);
+    if (!r.ok) { state.pending = null; renderAllGame(); return; }
+    state.pending = null; state.preEval = null; state.moveEvalBefore = null; state.analysis = null; hideAnalysis(); state.result = null; state.resultEngine = false;
+    pushChatEntry('system', count === 2 ? '棋盘退了两手，轮到你重新落子。' : '棋盘退回一手，轮到你重新落子。');
+    playEffect('undo'); renderAllGame(); scheduleSave();
+    if (g.turn === state.playerColor) schedulePreEval();
+  }
+  async function sendChatText(text, fromChip) {
+    const msg = String(text == null ? '' : text).trim().slice(0, 400);
+    const g = state.game; if (!msg || !g || state.screen !== 'game' || state.result || state.chatBusy || state.aiThinking) return;
+    const canUndo = canPlayerUndo();
+    const historySnapshot = g.history.length; const turnSnapshot = g.turn; const gid = state.gameId;
+    const chatHistory = state.chatLog.slice(-20).map((m) => ({ role: m.role === 'player' || m.role === 'ai' ? m.role : 'system', text: m.text }));
+    const pending = state.pending;
+    const payload = {
+      message: msg, form: state.form, difficulty: state.difficulty, boardSize: g.size,
+      playerColor: state.playerColor, aiColor: state.aiColor, moveNumber: g.moveNumber,
+      pending: pending, canPlayerUndo: canUndo, undoRequestsLeft: state.undoRequestsLeft,
+      lastMoves: readableMoves(6), chatHistory: chatHistory, position: buildPosition(),
+      evaluation: evalPayload() || undefined, result: null,
+      opening: pending === null && !g.history.length ? state.opening : undefined,
+    };
+    const seq = ++state.chatSeq;
+    state.chatBusy = true;
+    pushChatEntry('player', msg);
+    renderAllGame();
+    let res = null;
+    try { res = await state.api.chat(payload); } catch (e) { res = null; }
+    if (seq !== state.chatSeq || state.game !== g || state.gameId !== gid) return;
+    state.chatBusy = false;
+    let reply = '', emotion = 'happy', decision = 'none', source = 'fallback';
+    if (res && typeof res === 'object') {
+      if (res.emotion && EMOTIONS[res.emotion]) emotion = res.emotion;
+      if (typeof res.reply === 'string' && res.reply.trim()) reply = res.reply.replace(/\s+/g, ' ').trim().slice(0, 220);
+      if (typeof res.decision === 'string') decision = res.decision;
+      source = res.source === 'deepseek' ? 'deepseek' : 'fallback';
+    } else {
+      const fb = localChatFallback(msg, { pending: pending, canUndo: canUndo }); reply = fb.reply; emotion = fb.emotion; decision = fb.decision;
+    }
+    if (!reply) { const fb = localChatFallback(msg, { pending: pending, canUndo: canUndo }); reply = fb.reply; if (!res) { emotion = fb.emotion; decision = fb.decision; } }
+    const validDecision = legalDecisionForContext(decision, pending, canUndo);
+    state.apiSource = source;
+    pushChatEntry('ai', reply);
+    state.speech = reply; state.emotion = emotion; state.pending = pending; // decision applied below only if board unchanged
+    playVoice(emotion);
+    const unchanged = g.history.length === historySnapshot && g.turn === turnSnapshot && state.gameId === gid;
+    if (unchanged) {
+      if (validDecision === 'accept_ai_undo' && pending === 'ai_request') {
+        const last = g.history[g.history.length - 1];
+        undoAiAndReplay(last ? last.move : null);
+      } else if (validDecision === 'decline_ai_undo') {
+        state.pending = null;
+      } else if (validDecision === 'accept_player_undo') {
+        applyPlayerUndo();
+      } else if (validDecision === 'decline_player_undo') {
+        state.pending = null;
+      } else if (validDecision === 'hold_player_request') {
+        state.pending = 'player_request';
+      } else {
+        state.pending = pending;
+      }
+    }
+    renderAllGame(); scheduleSave();
+  }
+  function bindChat() {
+    const form = $('composer');
+    if (form) form.addEventListener('submit', (e) => { e.preventDefault(); const input = $('chat-input'); const text = input ? input.value : ''; if (input) input.value = ''; sendChatText(text, false); });
+    qsa('#quick-replies .chip').forEach(() => {});
+  }
+
+  // ------------------------------------------------------------------ 存档
+  function hasProgress() {
+    const g = state.game; if (!g) return false;
+    return g.history.length > 0 || state.chatLog.some((m) => m.role === 'ai' || m.role === 'player');
+  }
+  function buildSnapshot() {
+    const g = state.game; if (!g || g.result) return null;
+    return {
+      version: 2, game: g.toJSON(), form: state.form, difficulty: state.difficulty, boardSize: g.size,
+      colorMode: state.colorMode, playerColor: state.playerColor, aiColor: state.aiColor,
+      opening: state.opening, handicap: state.handicap,
+      chatLog: state.chatLog.slice(-40).map((m) => ({ role: m.role, text: m.text })),
+      pending: state.pending, undoRequestsLeft: state.undoRequestsLeft,
+      aiUndoAskedMoves: state.aiUndoAskedMoves.slice(), aiUndoAvoidMoves: [],
+      emotion: state.emotion, speech: state.speech, recentLines: state.recentLines.slice(-5),
+      lastGreeting: state.lastGreeting, savedAt: Date.now(),
+    };
+  }
+  function scheduleSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = null; flushSave(); }, 260);
+  }
+  async function flushSave() {
+    if (!state.api) return;
+    const snap = buildSnapshot();
+    if (!snap) return;
+    try { const r = await state.api.saveGame(snap); if (r && r.ok !== false) state.savedGame = snap; } catch (e) { /* 忽略存档失败提示 */ }
+  }
+
+  // ------------------------------------------------------------------ 设置弹窗
+  function populateSettingsModal() {
+    const d = state.draft || (state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution });
+    const provider = $('select-provider'); if (provider) provider.value = state.provider;
+    const base = $('input-api-base'); if (base) base.value = state.apiBase;
+    const model = $('input-model'); if (model) model.value = state.deepseekModel;
+    const key = $('input-api-key'); if (key) { key.value = ''; key.type = 'password'; key.placeholder = state.hasApiKey ? ('已保存 ' + (state.apiKeyMasked || '••••') + '（留空不修改）') : 'sk-…（留空表示不修改）'; }
+    const toggle = $('btn-toggle-key'); if (toggle) { toggle.textContent = '显示'; toggle.setAttribute('aria-pressed', 'false'); }
+    const hint = $('provider-hint'); if (hint) hint.textContent = state.provider === 'custom' ? '自定义 OpenAI 兼容接口：填写完整 API 地址（通常以 /v1 结尾）和模型 id；仅支持 https，本机代理可用 localhost。' : '使用 DeepSeek 官方接口：地址默认 https://api.deepseek.com，模型默认 deepseek-flash；可点「获取模型列表」自动填入当前可用模型。';
+    const modelsStatus = $('models-status'); if (modelsStatus) modelsStatus.textContent = '';
+    const list = $('models-list'); if (list) list.innerHTML = '';
+    renderFetchedModels();
+    const sound = $('chk-sound'); if (sound) sound.checked = !!state.sound;
+    const voice = $('chk-voice'); if (voice) voice.checked = !!state.voice;
+    const engTitle = $('engine-info-title'); const engMsg = $('engine-info-msg');
+    if (engTitle) engTitle.textContent = state.engine && state.engine.ready ? 'KataGo 已就绪' : (state.engine && state.engine.status === 'error' ? 'KataGo 不可用' : '引擎准备中');
+    if (engMsg) engMsg.textContent = (state.engine && state.engine.message) || '正在唤醒 KataGo…';
+    const av = $('about-version'); if (av) av.textContent = 'v' + state.info.version + ' · 测试版本';
+    switchSettingsTab(state.settingsTab || 'provider');
+    syncDraftControls();
+    renderApiStatus(); renderHud();
+  }
+  function switchSettingsTab(tab) {
+    state.settingsTab = tab;
+    qsa('[data-settings-tab]').forEach((b) => { const on = b.dataset.settingsTab === tab; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    qsa('[data-settings-panel]').forEach((p) => { p.hidden = p.dataset.settingsPanel !== tab; });
+  }
+  function renderApiStatus() { renderHud(); }
+  function openSettings(tab) {
+    state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution };
+    state.settingsTab = tab || 'provider';
+    state.settingsOpen = true;
+    renderThemeOptions(); renderBackgroundOptions(); populateSettingsModal();
+    const modal = $('settings-modal'); if (modal) { modal.hidden = false; modal.setAttribute('aria-hidden', 'false'); }
+    playEffect('uiOpen');
+  }
+  function closeSettings() {
+    const modal = $('settings-modal'); if (modal) { modal.hidden = true; modal.setAttribute('aria-hidden', 'true'); }
+    state.settingsOpen = false; state.draft = null;
+  }
+  function renderThemeOptions() {
+    const box = $('theme-options'); if (!box) return;
+    const selected = state.draft ? state.draft.theme : state.theme;
+    box.innerHTML = '';
+    state.themes.forEach((t) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'theme-card'; b.dataset.theme = t.id; b.setAttribute('aria-pressed', t.id === selected ? 'true' : 'false');
+      const boardSrc = t.kind === 'svg' ? ((t.boards && (t.boards['9'] || t.boards[9])) || DEFAULT_THEME.boards['9']) : t.board;
+      b.innerHTML = '<span class="theme-thumb"><img class="theme-thumb-board" src="' + esc(boardSrc) + '" alt=""><img class="theme-thumb-stone theme-thumb-stone--b" src="' + esc(t.blackStone) + '" alt=""><img class="theme-thumb-stone theme-thumb-stone--w" src="' + esc(t.whiteStone) + '" alt=""></span>' +
+        '<span class="theme-meta"><strong>' + esc(t.name || t.id) + '</strong><small>' + esc(t.author || '') + '</small></span>';
+      b.addEventListener('click', () => { if (state.draft) state.draft.theme = t.id; renderThemeOptions(); playEffect('uiClick'); });
+      box.appendChild(b);
+    });
+  }
+  function renderBackgroundOptions() {
+    const box = $('background-options'); if (!box) return;
+    const selected = state.draft ? state.draft.background : state.background;
+    box.innerHTML = '';
+    state.backgrounds.forEach((bg) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'bg-card'; b.dataset.background = bg.id; b.setAttribute('aria-pressed', bg.id === selected ? 'true' : 'false');
+      b.innerHTML = '<span class="bg-thumb"><img src="' + esc(bg.file) + '" alt=""></span><span class="bg-name">' + esc(bg.name || bg.id) + '</span>';
+      b.addEventListener('click', () => { if (state.draft) state.draft.background = bg.id; renderBackgroundOptions(); playEffect('uiClick'); });
+      box.appendChild(b);
+    });
+  }
+  function renderFetchedModels() {
+    const list = $('models-list'); const dl = $('model-datalist'); if (!list || !dl) return;
+    list.innerHTML = ''; dl.innerHTML = '';
+    state.fetchedModels.forEach((id) => {
+      const o = document.createElement('option'); o.value = id; dl.appendChild(o);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'model-option'; b.dataset.model = id; b.textContent = id;
+      const input = $('input-model'); if (input && input.value === id) b.classList.add('is-active');
+      b.addEventListener('click', () => { const inp = $('input-model'); if (inp) inp.value = id; qsa('.model-option', list).forEach((x) => x.classList.toggle('is-active', x === b)); });
+      list.appendChild(b);
+    });
+  }
+  function isAllowedBase(url) {
+    try { const u = new URL(url); if (u.protocol === 'https:') return true; if (u.protocol === 'http:') return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(u.hostname); return false; } catch (e) { return false; }
+  }
+  async function fetchModelsFromModal() {
+    const btn = $('btn-fetch-models'); const text = $('btn-fetch-models-text'); const status = $('models-status');
+    if (btn && btn.disabled) return;
+    const baseInput = $('input-api-base'); const keyInput = $('input-api-key');
+    const apiBase = baseInput && baseInput.value.trim() ? baseInput.value.trim() : state.apiBase;
+    const typedKey = keyInput && keyInput.value.trim() ? keyInput.value.trim() : '';
+    if (!isAllowedBase(apiBase)) { if (status) status.textContent = 'API 地址无效：仅支持 https，或本机 http://localhost / 127.0.0.1。'; return; }
+    if (btn) btn.disabled = true; if (text) text.textContent = '正在获取…'; if (status) status.textContent = '正在请求模型列表…';
+    try {
+      const res = await state.api.listModels({ apiBase: apiBase, apiKey: typedKey || undefined });
+      if (!res || !res.ok) { if (status) status.textContent = (res && res.error) || '获取模型列表失败'; return; }
+      state.fetchedModels = Array.isArray(res.models) ? res.models : [];
+      renderFetchedModels();
+      if (status) status.textContent = state.fetchedModels.length ? ('获取到 ' + state.fetchedModels.length + ' 个模型，点一下即可填入') : '模型列表为空';
+    } catch (e) { if (status) status.textContent = '获取模型列表失败：' + (e && e.message || '未知错误'); }
+    finally { if (btn) btn.disabled = false; if (text) text.textContent = '获取模型列表'; }
+  }
+  async function saveSettingsFromModal() {
+    if (!state.api) return;
+    const provider = ($('select-provider') || {}).value || 'deepseek';
+    const baseInput = $('input-api-base'); const base = baseInput ? baseInput.value.trim() : '';
+    const modelInput = $('input-model'); const model = modelInput ? modelInput.value.trim() : '';
+    const keyInput = $('input-api-key'); const keyVal = keyInput ? keyInput.value.trim() : '';
+    const fb = $('settings-feedback');
+    const setFb = (msg, ok) => { if (fb) { fb.textContent = msg; fb.classList.toggle('is-ok', !!ok); fb.classList.toggle('is-error', !ok); } };
+    if (!base) { setFb('请填写 API 地址。', false); return; }
+    if (!isAllowedBase(base)) { setFb('API 地址仅支持 https；本机代理可用 http://localhost 或 http://127.0.0.1。', false); return; }
+    if (!model) { setFb('请填写模型名称（例如 deepseek-flash）。', false); return; }
+    const d = state.draft || { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution };
+    const sound = $('chk-sound') ? $('chk-sound').checked : state.sound;
+    const voice = $('chk-voice') ? $('chk-voice').checked : state.voice;
+    const resInput = $('select-resolution'); const resolution = d.resolution || (resInput ? resInput.value : state.resolution);
+    const oldWindowMode = state.windowMode, oldResolution = state.resolution;
+    const patch = { provider: provider, apiBase: base, deepseekModel: model, theme: d.theme || state.theme, background: d.background || state.background, windowMode: d.windowMode || state.windowMode, resolution: resolution, sound: sound, voice: voice };
+    if (keyVal) patch.apiKey = keyVal;
+    const btn = $('btn-save-settings'); if (btn) btn.disabled = true;
+    try {
+      const updated = await state.api.saveSettings(patch);
+      if (!updated) { setFb('保存失败，请稍后再试。', false); return; }
+      const prevGame = state.game; const prevResult = state.result;
+      applySettingsToState(updated);
+      state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
+      if (state.game) { renderBoardWithTheme(); } else { applyBackground(); renderTitleCharacter(); }
+      applyBackground(); applyWindowChrome(); renderHud();
+      const windowChanged = updated.windowMode !== oldWindowMode || updated.resolution !== oldResolution;
+      setFb('设置已保存。', true); showToast('设置已保存', 'ok');
+      if (keyInput) keyInput.value = '';
+      if (state.game && !state.result) await flushSave();
+      if (windowChanged) {
+        try { const r = await state.api.applyWindowSettings(); if (r && r.recreated) return; } catch (e) {}
+      }
+      closeSettings();
+    } catch (e) { setFb('保存失败：' + (e && e.message || '未知错误'), false); }
+    finally { if (btn) btn.disabled = false; }
+  }
+  function renderBoardWithTheme() {
+    if (state.game) { buildBoard(); renderGameChrome(); } 
+  }
+  async function clearKeyFromModal() {
+    if (!state.api) return;
+    try {
+      const updated = await state.api.saveSettings({ clearApiKey: true });
+      if (updated) { applySettingsToState(updated); state.apiSource = 'fallback'; }
+      const keyInput = $('input-api-key'); if (keyInput) { keyInput.value = ''; keyInput.type = 'password'; keyInput.placeholder = 'sk-…（留空表示不修改）'; }
+      const fb = $('settings-feedback'); if (fb) { fb.textContent = '已清除保存的 API Key。'; fb.classList.add('is-ok'); fb.classList.remove('is-error'); }
+      const stateEl = $('api-status'); if (stateEl) { stateEl.textContent = '未配置 · 使用本地台词'; stateEl.classList.remove('is-on'); stateEl.classList.add('is-off'); }
+      renderHud(); showToast('已清除 API Key', 'ok');
+    } catch (e) { const fb = $('settings-feedback'); if (fb) { fb.textContent = '清除失败。'; fb.classList.add('is-error'); } }
+  }
+  function bindSettingsEvents() {
+    qsa('[data-settings-tab]').forEach((b) => b.addEventListener('click', () => { switchSettingsTab(b.dataset.settingsTab); playEffect('uiClick'); }));
+    const toggleKey = $('btn-toggle-key'); if (toggleKey) toggleKey.addEventListener('click', () => { const inp = $('input-api-key'); if (!inp) return; const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; toggleKey.textContent = show ? '隐藏' : '显示'; toggleKey.setAttribute('aria-pressed', show ? 'true' : 'false'); });
+    const fetchBtn = $('btn-fetch-models'); if (fetchBtn) fetchBtn.addEventListener('click', fetchModelsFromModal);
+    const saveBtn = $('btn-save-settings'); if (saveBtn) saveBtn.addEventListener('click', saveSettingsFromModal);
+    const clearBtn = $('btn-clear-key'); if (clearBtn) clearBtn.addEventListener('click', clearKeyFromModal);
+    const closeBtn = $('btn-close-settings'); if (closeBtn) closeBtn.addEventListener('click', () => { closeSettings(); playEffect('uiClick'); });
+    const providerSel = $('select-provider'); if (providerSel) providerSel.addEventListener('change', () => { const hint = $('provider-hint'); if (hint) hint.textContent = providerSel.value === 'custom' ? '自定义 OpenAI 兼容接口：填写完整 API 地址（通常以 /v1 结尾）和模型 id；仅支持 https，本机代理可用 localhost。' : '使用 DeepSeek 官方接口：地址默认 https://api.deepseek.com，模型默认 deepseek-flash；可点「获取模型列表」自动填入当前可用模型。'; });
+    qsa('#opt-window-mode [data-mode]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution }; state.draft.windowMode = b.dataset.mode; qsa('#opt-window-mode [data-mode]').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.classList.toggle('is-active', on); }); playEffect('uiClick'); }));
+    const resSel = $('select-resolution'); if (resSel) resSel.addEventListener('change', () => { if (!state.draft) state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution }; state.draft.resolution = resSel.value; });
+    const getKey = $('btn-get-key'); if (getKey) getKey.addEventListener('click', () => state.api.openExternal(KEY_PAGE).then((r) => { if (!r || !r.ok) showToast((r && r.error) || '无法打开浏览器', 'warn'); }).catch(() => {}));
+    const getKey2 = $('btn-get-key-about'); if (getKey2) getKey2.addEventListener('click', () => state.api.openExternal(KEY_PAGE).catch(() => {}));
+    const modal = $('settings-modal'); if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) closeSettings(); });
+  }
+  function syncDraftControls() {
+    const d = state.draft || { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution };
+    qsa('#opt-window-mode [data-mode]').forEach((b) => { const on = b.dataset.mode === d.windowMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    const res = $('select-resolution'); if (res) res.value = d.resolution;
+  }
+
+  // ------------------------------------------------------------------ 全局事件 / 启动
+  function bindGlobalEvents() {
+    const start = $('btn-start'); if (start) start.addEventListener('click', () => { playEffect('uiClick'); if (state.colorMode === 'nigiri') openNigiriModal(); else beginGame(makeConfig({})); });
+    const cont = $('btn-continue'); if (cont) cont.addEventListener('click', () => { playEffect('uiClick'); continueGame(); });
+    const setBtn = $('btn-settings'); if (setBtn) setBtn.addEventListener('click', () => openSettings('provider'));
+    const formBtn = $('btn-form-toggle'); if (formBtn) formBtn.addEventListener('click', toggleForm);
+    bindTitleOptions();
+    bindSettingsEvents();
+    bindChat();
+    const guessOdd = $('btn-guess-odd'); if (guessOdd) guessOdd.addEventListener('click', () => onGuess('odd'));
+    const guessEven = $('btn-guess-even'); if (guessEven) guessEven.addEventListener('click', () => onGuess('even'));
+    const nStart = $('btn-nigiri-start'); if (nStart) nStart.addEventListener('click', startFromNigiri);
+    const nCancel = $('btn-nigiri-cancel'); if (nCancel) nCancel.addEventListener('click', closeNigiriModal);
+    const nClose = $('btn-nigiri-close'); if (nClose) nClose.addEventListener('click', closeNigiriModal);
+    const back = $('btn-back'); if (back) back.addEventListener('click', async () => { playEffect('uiClick'); await flushSave(); hideResultOverlay(); switchScreen('title'); });
+    const newGame = $('btn-newgame'); if (newGame) newGame.addEventListener('click', () => { playEffect('uiClick'); newGameFromCurrentSettings(); });
+    const passBtn = $('btn-pass'); if (passBtn) passBtn.addEventListener('click', () => { playEffect('uiClick'); handlePass(); });
+    const resignBtn = $('btn-resign'); if (resignBtn) resignBtn.addEventListener('click', handleResign);
+    const cancelResign = $('btn-cancel-resign'); if (cancelResign) cancelResign.addEventListener('click', () => setHidden($('resign-modal'), true));
+    const confirmResign = $('btn-confirm-resign'); if (confirmResign) confirmResign.addEventListener('click', confirmResign);
+    const posBtn = $('btn-position'); if (posBtn) posBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('position'); });
+    const sitBtn = $('btn-situation'); if (sitBtn) sitBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('situation'); });
+    const closeAnalysis = $('btn-analysis-close'); if (closeAnalysis) closeAnalysis.addEventListener('click', () => { hideAnalysis(); });
+    const again = $('btn-again'); if (again) again.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); newGameFromCurrentSettings(); });
+    const home = $('btn-result-home'); if (home) home.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); renderTitle(); });
+    const minBtn = $('win-min'); if (minBtn) minBtn.addEventListener('click', () => state.api && state.api.minimizeWindow());
+    const maxBtn = $('win-max'); if (maxBtn) maxBtn.addEventListener('click', () => state.api && state.api.toggleMaximizeWindow());
+    const closeWin = $('win-close'); if (closeWin) closeWin.addEventListener('click', () => state.api && state.api.closeWindow());
+    const splash = $('screen-splash'); if (splash) splash.addEventListener('click', () => { if (state.booted) finishSplashNow(); });
+    const retry = $('btn-splash-retry'); if (retry) retry.addEventListener('click', (e) => { e.stopPropagation(); startBoot(); });
+    const chatInput = $('chat-input'); if (chatInput) chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const text = chatInput.value; chatInput.value = ''; sendChatText(text, false); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (state.settingsOpen) closeSettings(); else if (!$('nigiri-modal').hidden) closeNigiriModal(); else if (!$('resign-modal').hidden) setHidden($('resign-modal'), true); } });
+  }
+
+  let bootPromise = null;
+  function showSplashError(msg) {
+    const err = $('splash-error'); const retry = $('btn-splash-retry'); const status = $('splash-status');
+    if (status) status.textContent = '';
+    if (err) { err.hidden = false; err.textContent = msg; }
+    if (retry) retry.hidden = false;
+  }
+  function finishSplashNow() {
+    if (state.splashLeaving) return;
+    state.splashLeaving = true;
+    const s = $('screen-splash'); if (s) s.classList.add('is-leaving');
+    setTimeout(() => { if (s) s.hidden = true; afterSplash(); }, 440);
+  }
+  function afterSplash() {
+    const resume = new URLSearchParams(location.search).get('resume') === '1';
+    if (resume && state.savedGame) { continueGame(); if (state.screen !== 'game') { switchScreen('title'); renderTitle(); } }
+    else { switchScreen('title'); renderTitle(); }
+  }
+  async function startBoot() {
+    if (bootPromise) return bootPromise;
+    const api = window.dafeiyu; state.api = api;
+    const err = $('splash-error'); const retry = $('btn-splash-retry'); const status = $('splash-status');
+    if (err) err.hidden = true; if (retry) retry.hidden = true;
+    if (status) status.textContent = '正在摆好棋盘与棋子…';
+    if (!api) { showSplashError('无法连接本地服务（window.dafeiyu 不可用）。'); return; }
+    state.bootStartedAt = Date.now();
+    bootPromise = (async () => {
+      try {
+        const [info, settings, saved, manifests] = await Promise.all([
+          api.getInfo().catch(() => null),
+          api.getSettings().catch(() => null),
+          api.loadGame().catch(() => null),
+          api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
+        ]);
+        if (info) { state.info = { version: info.version || '0.2.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+        if (settings) applySettingsToState(settings); else applySettingsToState({});
+        state.savedGame = saved || null;
+        if (manifests) {
+          state.manifests = manifests;
+          state.themes = manifests.themes && Array.isArray(manifests.themes.themes) && manifests.themes.themes.length ? manifests.themes.themes : [DEFAULT_THEME];
+          state.backgrounds = manifests.backgrounds && Array.isArray(manifests.backgrounds.backgrounds) && manifests.backgrounds.backgrounds.length ? manifests.backgrounds.backgrounds : DEFAULT_BACKGROUNDS;
+          state.sounds = manifests.sounds || null;
+        } else { state.themes = [DEFAULT_THEME]; state.backgrounds = DEFAULT_BACKGROUNDS; state.sounds = null; }
+        if (!state.themes.some((t) => t.id === state.theme)) state.theme = state.themes[0].id;
+        if (!state.backgrounds.some((b) => b.id === state.background)) state.background = state.backgrounds[0].id;
+        applyWindowChrome(); initStaticImages(); applyBackground(); renderTitleCharacter(); renderTitle(); renderHud();
+        if (api.onEngineStatus) api.onEngineStatus((s) => { if (s && typeof s === 'object') { state.engine = Object.assign(state.engine, s); renderHud(); } });
+        state.booted = true;
+        if (status) status.textContent = '';
+        const remain = Math.max(0, 1900 - (Date.now() - state.bootStartedAt));
+        if (remain > 0) await sleep(remain);
+        finishSplashNow();
+      } catch (e) {
+        showSplashError('启动时出了点问题：' + (e && e.message || e));
+        bootPromise = null;
+      }
+    })();
+    return bootPromise;
+  }
+
+  function exposeDebugApi() {
+    window.__dafeiyu = {
+      getState: function () {
+        const g = state.game;
+        return {
+          screen: state.screen, gameId: state.gameId, form: state.form, difficulty: state.difficulty,
+          colorMode: state.colorMode, theme: state.theme, background: state.background, windowMode: state.windowMode,
+          pending: state.pending, turn: g ? g.turn : null, moveNumber: g ? g.moveNumber : 0,
+          historyLength: g ? g.history.length : 0, aiThinking: state.aiThinking, chatBusy: state.chatBusy,
+          chatLog: state.chatLog.map((m) => ({ role: m.role, text: m.text })), result: state.result || null,
+          analysis: state.analysis || null, lastGreeting: state.lastGreeting || '', hasApiKey: state.hasApiKey,
+          apiSource: state.apiSource, engineReady: !!(state.engine && state.engine.ready), playerColor: state.playerColor,
+          aiColor: state.aiColor, chatBusy: state.chatBusy,
+        };
+      },
+      getGameSnapshot: function () { return state.game ? state.game.toJSON() : null; },
+    };
+  }
+
+  function init() {
+    exposeDebugApi();
+    bindGlobalEvents();
+    startBoot();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

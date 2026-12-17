@@ -1,0 +1,19 @@
+Wood Stone / Cartoon — Sabaki Theme
+Author: geovens (Geovens)
+Source: https://github.com/geovens/Sabaki-Theme
+
+License / attribution requirement
+---------------------------------
+The upstream repository (vendor/themes-src/geovens/Sabaki-Theme-master/readme.md) does not
+ship a formal LICENSE file. Its author states:
+
+    "Feel free to use these artworks in your own Go/Weiqi/Baduk app as long as you credit me."
+
+即：可用于其它围棋/五子棋/围棋应用，但必须署名作者 geovens。
+
+Attribution for 大肥鱼GO:
+    棋盘与棋子素材来自 geovens 的 Sabaki Theme（Wood Stone / Cartoon）
+    作者：geovens
+    来源：https://github.com/geovens/Sabaki-Theme
+
+Modifications by 大肥鱼GO: board upscaled to 1024×1024; stones resampled to 256×256.

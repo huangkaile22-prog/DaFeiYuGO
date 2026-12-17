@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-*/
+logs/
+*.log
+.DS_Store
+Thumbs.db
+deliverables/
+test-results/
+vendor/katago/downloads/
+vendor/katago/engine/
+vendor/katago/model/
+vendor/themes-src/
+assets/art_raw/

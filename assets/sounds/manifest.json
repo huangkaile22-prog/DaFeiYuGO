@@ -1,0 +1,47 @@
+{
+  "effects": {
+    "stoneBlack": "stone-black.wav",
+    "stoneWhite": "stone-white.wav",
+    "capture": "capture.wav",
+    "uiClick": "ui-click.wav",
+    "uiOpen": "ui-open.wav",
+    "undo": "undo.wav",
+    "notify": "notify.wav",
+    "win": "win.wav",
+    "lose": "lose.wav"
+  },
+  "voices": {
+    "greeting": [
+      "voice-greeting-1.wav",
+      "voice-greeting-2.wav"
+    ],
+    "happy": [
+      "voice-happy-1.wav",
+      "voice-happy-2.wav"
+    ],
+    "smirk": [
+      "voice-smirk-1.wav",
+      "voice-smirk-2.wav"
+    ],
+    "coquettish": [
+      "voice-coquettish-1.wav",
+      "voice-coquettish-2.wav"
+    ],
+    "surprised": [
+      "voice-surprised-1.wav",
+      "voice-surprised-2.wav"
+    ],
+    "pout": [
+      "voice-pout-1.wav",
+      "voice-pout-2.wav"
+    ],
+    "thinking": [
+      "voice-thinking-1.wav",
+      "voice-thinking-2.wav"
+    ],
+    "holding": [
+      "voice-holding-1.wav",
+      "voice-holding-2.wav"
+    ]
+  }
+}

@@ -1,0 +1,389 @@
+# 大肥鱼围棋 — 团队开发契约（v1）
+
+项目目录：`C:\Users\29850\Desktop\goniang\DafeiyuGo`
+产品名：**大肥鱼围棋**（海边棋室 · 会聊天会撒娇的围棋娘）
+
+## 1. 角色与目标
+
+用户要一个可安装、可双击运行的 Electron 桌面应用：
+- 玩家与「大肥鱼」下围棋（KataGo 负责棋力与判断）。
+- 每步棋按好坏触发大肥鱼的反应与台词（好棋惊讶/夸奖，玩家失误偷笑，自己失误惊讶→撒娇，可能提出悔棋）。
+- 玩家可以在聊天框用文字和大肥鱼说话、夸她、撒娇、请求悔棋；大肥鱼根据上下文答应、拒绝或让玩家再哄哄她。
+- DeepSeek 使用**用户自己填写的 API Key**（OpenAI 兼容接口，默认 `https://api.deepseek.com`，模型 `deepseek-flash`）。Key 只保存在本机主进程，绝不进入渲染进程、日志或项目文件。
+- 没有 API Key 或网络失败时，用内置本地台词与本地悔棋判定兜底，游戏仍可完整游玩。
+- 最终打包为 Windows Electron 应用（NSIS 安装包 + 可运行目录）。
+
+原始美术素材：`assets/art_raw/大肥鱼_设计与美术/`（`simple任务执行员` 负责清洗输出到 `assets/art/`）。
+KataGo 运行时：`vendor/katago/runtime/`（`katago.exe`、DLL、`model.txt.gz`、`analysis.cfg`）。
+
+## 2. 目录与文件归属
+
+```
+DafeiyuGo/
+  package.json               主管
+  README.md                  主管
+  docs/CONTRACT.md           主管
+  assets/art/**              simple任务执行员（清洗后的 UI 素材）
+  assets/icons/icon.ico|png  simple任务执行员
+  vendor/katago/runtime/**   主管（katago.exe, *.dll, model.txt.gz, analysis.cfg）
+  src/main/main.js           主管（Electron 主进程、窗口、IPC、装配）
+  src/main/preload.js        主管（contextBridge）
+  src/main/go-engine.js      后端工程师（UMD：Node 与浏览器共用）
+  src/main/katago.js         后端工程师（KataGo 子进程管理）
+  src/main/deepseek.js       后端工程师（DeepSeek HTTP 客户端）
+  src/main/dialogue.js       后端工程师（人设提示词 + 反应/聊天 + 本地兜底）
+  src/main/storage.js        后端工程师（设置、Key 加密存储、棋局存档）
+  src/renderer/index.html    前端设计师
+  src/renderer/styles.css    前端设计师
+  src/renderer/app.js        前端设计师（经典脚本，非 ES module）
+  test/**                    各人自测；项目审查独立补充验收
+```
+
+所有人在同一目录工作，**只改自己归属的文件**，不要覆盖他人文件；需要改契约时先告知主管。
+Node 24 / npm 11 / Electron 32.3.3（已缓存）。不要引入需要联网的运行时资源（字体、CDN、外链脚本一律禁止）；所有资源本地化。
+前端可用素材目录（清洗后）：`assets/art/01_原始人设/` … `assets/art/09_原始图集/`，文件名与原始一致（见原始目录清单）。
+
+## 3. 通用约定
+
+- 棋盘棋子：`0` 空，`1` 黑，`2` 白；坐标 `(x, y)` 以左上角为 `(0,0)`，`x` 向右、`y` 向下。
+- 颜色：`'B'` 黑、`'W'` 白。`komi = 7.5`，规则 `chinese`（中国规则面积计子，贴 7.5 目；禁自杀、禁全局同形再现，允许停一手）。
+- GTP 坐标：列 `ABCDEFGHJKLMNOPQRST`（无 I），行号从下往上 `1..size`；停一手为 `'pass'`。
+- 情绪键（英文键，UI 映射素材）：
+  `welcome`(迎接) `happy`(高兴) `smirk`(偷笑) `coquettish`(撒娇)
+  `thinking`(思考) `surprised`(惊讶) `pout`(鼓脸) `holding`(执子)
+  文件：Q 版 `02_Q版/0N_*.png`，成熟版 `03_成熟版/0N_*.png`，编号 01..08 对应上述顺序。
+- 形态：`'q'`（Q 版）与 `'mature'`（成熟版）。
+- 难度：`'relaxed'`（摸鱼） / `'friendly'`（棋友） / `'serious'`（认真）。
+- 聊天记录元素：`{role:'player'|'ai'|'system', text:string}`。
+
+## 4. 共享规则引擎 `src/main/go-engine.js`（后端工程师）
+
+必须写成 UMD：Node `require()` 返回 `{ GoGame }`；浏览器 `<script>` 后暴露 `window.DafeiyuGoRules.GoGame`。纯 JS、无依赖、无 Node/Electron API。
+
+```js
+class GoGame {
+  constructor({ size = 9, komi = 7.5, rules = 'chinese' } = {})
+  // 只读使用，不要外部直接改：
+  // board: number[][] (size x size), turn: 'B'|'W',
+  // captures: {B:number, W:number}  // 各方提掉的对方子数
+  // passes: number  // 当前连续停手数
+  // history: Array<{color, move, x, y, captured:[[x,y],...]}>
+  // moveNumber, result: null | {winner:'B'|'W'|'draw', reason:'two_pass'|'resign'|'score', margin?:number, blackScore?:number, whiteScore?:number}
+  legal(x, y) -> boolean
+  whyIllegal(x, y) -> null | string（中文简短原因，如 '这里已经有棋子' '不能自杀' '不能全局同形再现'）
+  play(x, y) -> {ok:true, color, move, captured:[[x,y],...]} | {ok:false, error:'occupied'|'suicide'|'superko'|'game_over'|'out_of_range', message}
+  pass() -> {ok:true, move:'pass'} | {ok:false, error, message}   // 连续两次 pass 设置 result = {winner, reason:'two_pass', margin?（本地计分）}
+  resign(color) -> {ok:true}                                      // 设置 result {winner: 对方, reason:'resign'}
+  setFinalResult(result)                                          // 应用 KataGo 判分结果
+  undo(count = 1) -> {ok:true, undone:...} | {ok:false,error}     // 重放历史，清除 result 与 passes
+  undoTwoForPlayer() / undoOneForAI() 可按需提供；撤销逻辑也可由调用方用 undo 完成
+  gtpMoves() -> [['B','D4'], ...]
+  localScore() -> {blackStones, whiteStones, blackTerritory, whiteTerritory, komi, blackScore, whiteScore, winner, margin}
+                                     // 面积计分兜底：空区仅邻黑/仅邻白算地，双方都邻的中立；不提死子
+  toJSON() -> {size, komi, rules, history:[['B','D4'],...], result}
+  static fromJSON(saved) -> GoGame
+  static coordsToGtp(x, y, size)
+  static gtpToCoords(move, size) -> {x, y} | null（pass 返回 null）
+  static colsFor(size) 等辅助随意
+}
+```
+
+要点：提子后检查自身气（禁自杀）；对**落子**做位置超级劫（全局同形再现）检查，pass 不受该检查限制；`play` 后清空 `passes`；任何非法落子不改变状态/轮次；`undo` 重放保证提子、气、劫记录正确。测试覆盖提子、自杀、打劫/同形、pass 结束、撤销后重建、双 pass 计分、GTP 坐标边界（I 列跳过）。
+
+## 5. 主进程 ↔ 渲染进程 IPC（preload 暴露为 `window.dafeiyu`）
+
+主进程 `main.js`/`preload.js` 由主管实现；后端提供 `katago.js`、`deepseek.js`、`dialogue.js`、`storage.js` 供其装配。下方返回格式是**最终 IPC 返回值**。
+
+| `window.dafeiyu` 方法 | 说明 |
+|---|---|
+| `getInfo()` | → `{version, platform, isPackaged, engine:{ready,status,message,backend,model}, hasApiKey}` |
+| `getSettings()` | → 见下「设置对象」 |
+| `saveSettings(patch)` | patch 可含设置字段、`apiKey`（新 key，空串忽略）、`clearApiKey:true`；→ 更新后的设置对象 |
+| `loadGame()` | → 存档对象或 `null`（主进程只存不解析） |
+| `saveGame(state)` | → `{ok:true}` 或 `{ok:false,error}`（state 为渲染层存档，须可 JSON 序列化） |
+| `clearGame()` | → `{ok:true}` |
+| `engineStatus()` | → `{ready, status:'idle'|'starting'|'ready'|'error'|'restarting', message, backend, model}` |
+| `analyze({boardSize, moves, komi, maxVisits, includeOwnership})` | → `{ok:true, root:{winrate,scoreLead,visits,currentPlayer}, moves:[{move,winrate,scoreLead,visits,prior,order,pv}]}` 或 `{ok:false,error}` |
+| `getMove({boardSize, moves, komi, difficulty, avoidMoves, allowPass})` | → `{ok:true, move:'D4'|'pass', selected, analysis:{root, moves}, moveLoss, winrateLoss}` 或 `{ok:false,error}`。`moveLoss = max(0, root.scoreLead - selected.scoreLead)`（均为轮到走棋方视角），`winrateLoss = max(0, root.winrate - selected.winrate)`；`selected` 可为 null（只可能选择 pass 时）。`avoidMoves` 是本次不可选的 GTP 着法列表。 |
+| `reaction(payload)` | → `{ok:true, source:'deepseek'|'fallback', emotion, line, wantsUndo:boolean, error?:string}` |
+| `chat(payload)` | → `{ok:true, source, emotion, reply, decision, error?:string}` |
+| `onEngineStatus(cb)` | 订阅引擎状态变化 `{ready,status,message,...}`，返回取消订阅函数 |
+| `openExternal(url)` | 仅允许 `https://platform.deepseek.com/...`（外链打开 API Key 页面）；→ `{ok:true}` |
+
+`moves` 入参一律 GTP 着法数组 `[['B','D4'], ...]`，允许 `'pass'`。
+`komi` 缺省 7.5；`boardSize` 9/13/19；`maxVisits` 缺省 60（引擎内部再夹到合理范围）。
+
+### 设置对象（sanitized，不含 Key）
+
+```js
+{
+  difficulty: 'relaxed'|'friendly'|'serious',  // 默认 relaxed
+  form: 'q'|'mature',                          // 默认 q
+  sound: true,
+  boardSize: 9|13|19,                          // 默认 9
+  playerColor: 'B'|'W',                        // 默认 'B'
+deepseekModel: 'deepseek-flash',
+  apiBase: 'https://api.deepseek.com',
+  hasApiKey: false,
+  apiKeyMasked: ''                             // 例如 '••••abcd'，没有则空
+}
+```
+
+### reaction payload
+
+```js
+{
+  event: 'greeting'|'player_good'|'player_blunder'|'ai_good'|'ai_blunder'|'player_pass'|'game_end',
+  form: 'q'|'mature', difficulty, boardSize,
+  moveNumber: number,
+  playerColor: 'B'|'W', aiColor: 'B'|'W',
+  allowUndoRequest: boolean,     // 仅 ai_blunder 且本局还有悔棋请求额度时可为 true
+  undoRequestsLeft: number,
+  quality?: 'good'|'mistake'|'blunder'|'normal',
+  lastMoves?: string[],          // 最近几手人类可读，如 ['黑 D4','白 F5']
+  scoreContext?: { playerLead?: number, aiLead?: number }, // 可选，从各视角的约数
+  result?: { winner:'player'|'ai', margin?: number, reason?: string },
+  recentLines?: string[]         // 大肥鱼最近几句台词，避免重复
+}
+```
+
+返回 `emotion` 必须是第 3 节情绪键之一；`line` 为中文短句（1–60 字）。`wantsUndo` 只有在 `event==='ai_blunder' && allowUndoRequest===true` 时才可能为 true，其余一律 false。
+`game_end` 的 line 要符合胜负（`result.winner`）。无 Key / 请求失败 → 本地台词（`source:'fallback'`，可带 `error`）。
+
+### chat payload
+
+```js
+{
+  message: string,                    // 玩家输入
+  form, difficulty, boardSize,
+  playerColor, aiColor,
+  moveNumber,
+  pending: null | 'ai_request' | 'player_request',
+  canPlayerUndo: boolean,             // 玩家现在请求悔棋在棋局上是否可行
+  undoRequestsLeft: number,
+  lastMoves?: string[],
+  chatHistory: [{role:'player'|'ai'|'system', text}],   // 最近 ≤ 20 条
+  result?: {winner:'player'|'ai', margin?: number, reason?: string} | null
+}
+```
+
+返回 `{ok:true, source, emotion, reply, decision, error?}`，`decision` 只能取：
+- `'none'`：普通聊天 / 未决（pending 保持不变）。
+- `'accept_ai_undo'`：答应**大肥鱼**挂起的悔棋请求（只能当 `pending==='ai_request'`）。
+- `'decline_ai_undo'`：拒绝大肥鱼挂起的请求。
+- `'accept_player_undo'`：答应**玩家**的悔棋请求（仅当 `canPlayerUndo===true` 且 pending 为 `null`/`'player_request'`）。
+- `'decline_player_undo'`：拒绝玩家请求（或玩家说“算了”取消）。
+- `'hold_player_request'`：玩家在求悔棋/哄她，但还没松口；pending 应为/变为 `'player_request'`。
+
+语义规则（后端必须保证，解析模型输出后要按状态机校正）：
+- `pending==='ai_request'` → 只允许 `accept_ai_undo` / `decline_ai_undo` / `none`；`none` 时保持挂起。用户明确接受/拒绝才落 decision。
+- `pending==='player_request'` → 允许 `accept_player_undo` / `decline_player_undo` / `hold_player_request`；`canPlayerUndo===false` 时不得返回 accept。
+- `pending===null` → 普通聊天 `none`；玩家文字求悔棋时：`canPlayerUndo===false` 则只能 `none`（解释不行）；可行时给 accept / decline / hold_player_request。
+- 玩家说“算了/不悔了/继续下”之类 → `decline_player_undo`（挂起为 player_request 时）或对 ai_request 表达拒绝/接受由语义判定。
+- 确保游戏性：玩家请悔棋时大肥鱼不是每次都立刻答应；可以撒娇、提条件、要夸奖（hold），下一次再判定。没 API 时的本地兜底也要实现这套状态机（关键词判定），方便离线试玩与自动化测试。
+
+`chat` 与 `reaction` 的 DeepSeek 调用由后端在 `dialogue.js` 里构造系统提示词与 JSON 输出约束，解析失败/超时/HTTP 错误都回退本地台词并保留 error 字段。DeepSeek 请求不要无限等待（≤ 20s，主进程设置超时）。
+
+## 6. 后端模块另外要求
+
+- `katago.js`：`class KataGoEngine`（EventEmitter），构造接收 `{ runtimeDir, workDir? }`；`workDir` 为可写工作目录（默认 `os.tmpdir()/dafeiyu-katago`，主进程会传入 `app.getPath('userData')/katago`），负责创建目录并以它为 `cwd` 启动子进程，这样配置里的相对 `logDir = logs` 不会写到只读的安装目录；`start()` 启动 `katago.exe analysis -model <runtimeDir>/model.txt.gz -config <runtimeDir>/analysis.cfg`（exe 用 runtimeDir 下路径）；逐行解析 stdout JSON，按 id 匹配 pending；超时/进程退出要 reject 所有 pending 并允许上层重启；stderr 仅记录有限长度日志（不刷屏）；`analyze()` 带 `rules:'chinese'`；`getMove()` 含难度策略（建议 relaxed: maxVisits≈28，在靠前候选中按访问数加权随机；friendly≈60，取 top3 加权；serious≈120，取最优，避免选出离谱/自杀着法，调用方已保证合法）；`avoidMoves` 生效；`allowPass===false` 时排除 pass，允许时保留 pass（仅剩 pass 才选 pass）。`env.DAFEIYU_KATAGO_DIR` 或构造参数可覆盖 runtimeDir 便于测试。给 `logDir` 指到 runtimeDir 下 logs；打包目录可能只读，日志失败不应影响引擎（把 logs 放 `os.tmpdir()` 也可，或主进程传 runtimeDir 的副本；最终主进程会用可写路径）。
+  注意：KataGo 启动固定 1–3 秒；`analysis_example.cfg` 已给出可参考配置，runtime `analysis.cfg` 已调好并通过实测（9x9 100 visits 约 0.5s）。
+- `deepseek.js`：`class DeepSeekClient`，构造 `{ apiKey, baseUrl, model, timeoutMs }`；`chatJSON({system, user, maxTokens, temperature})` → 解析后的对象；Authorization: Bearer；`/chat/completions`；校验 HTTP/JSON；错误信息不得包含 key；可注入 `fetchImpl` 供测试。
+- `storage.js`：`class Store`，构造 `{ dir, safeStorage, appVersion? }`；管理 `settings.json`、`secrets.json`、`savegame.json`；`getSettings()` 返回第 5 节 sanitized 对象（含 hasApiKey/apiKeyMasked）；`saveSettings(patch)` 校验/夹取合法值；`getApiKey()` 返回明文（仅主进程用）；`loadGame()/saveGame(state)/clearGame()`；写入原子（临时文件+rename）并容错损坏 JSON。safeStorage 可用时用 `safeStorage.encryptString` 存 base64，否则明文存储并在设置里能标识（可接受）。永远不要把 key 返回给 renderer，也不要写日志。
+- `dialogue.js`：`class DialogueService`，构造注入 `{ store }`（或函数 `getConfig()`）和可选 `clientFactory`；导出 `reaction(payload)`、`chat(payload)` 为 async，返回第 5 节格式；含人设提示词、输出 JSON schema、状态机校正、本地兜底与情绪/长度清洗。人设来自 `assets/art_raw/大肥鱼_设计与美术/00_大肥鱼设计计划.md` 第 02 节：嘴馋、好胜、爱抓话柄、珍惜认真下出的好棋；被戳穿先嘴硬半句再承认小心思；可以拒绝也懂收住玩笑；Q 版更活泼，成熟版更从容；不让模型编造没给出的棋局细节。返回台词是 JSON，不输出 markdown。
+
+## 7. 渲染进程要求（前端设计师）
+
+- 文件：`index.html`（经典 `<script src="../main/go-engine.js"></script>` 再 `app.js`，不用 ES module/CDN），`styles.css`，`app.js`。只通过 `window.dafeiyu` 访问后端；所有图片/图标用本地 `../../assets/art/...`。
+- 视觉：采用设计计划配色（深海蓝 `#203564`、珍珠白 `#F7F8FC`、香槟金 `#D6AD71`）和素材里的金色海湾背景、棋室、角色表情、界面底板与图标。布局参考「左棋盘、右角色、下方对话」，窗口 1360×860（最小约 1120×720）仍要可读；不遮挡棋盘。角色根据情绪切换 `02_Q版`/`03_成熟版` 表情图，形态可切换。要有加载/引擎未就绪/DeepSeek 未配置/错误/游戏结束等状态。禁止显示空白破图；图片缺失时有优雅兜底。
+- 画面与流程：
+  1. **标题页**：背景 `04_海景棋室/01_金色海湾.png`；标题「大肥鱼」；选项：棋盘 9/13/19 路、难度 摸鱼/棋友/认真、执黑/执白、形态切换；按钮「开始对局」「继续上局」（无存档禁用/隐藏）「设置」；说明「DeepSeek 需要你自己的 API Key，可在设置中填写」；引擎状态药丸（准备中/已就绪/失败）。开始对局时清空旧存档并开新局；执白时 AI 先手。
+  2. **对局页**：顶栏含返回棋室、新对局、形态切换、设置、引擎/API 状态。左侧棋盘用 `08_棋具/05/06/07_*.svg` 作为木纹棋盘，叠加黑/白棋子图（`01_黑子.png`/`02_白子.png`）；鼠标悬停落子预览、最后一手标记、坐标可读可选、提子数、轮次指示。右侧上方大肥鱼角色（半身图，按状态/情绪切换），下方对话框（可用 `07_界面底板/01_对话框.png` 或自绘面板）+ 聊天气泡记录 + 输入框/发送按钮 + 情境快捷回复。操作按钮：停一手（全称）、认输（二次确认）、新对局、返回。AI 思考时显示「大肥鱼正在想……」并锁盘/锁输入；DeepSeek 思考时显示「大肥鱼正在琢磨……」。
+  3. **规则与流程**：用 `GoGame` 做落子/提子/禁着/停一手/认输/终局；玩家点击非法点用 toast 说明原因。玩家落子后调用 `getMove` 让 AI 走棋，再根据前后评估给玩家这手棋和 AI 这手棋定级（见下）。两次停一手或认输终局；终局尽力用 `analyze` 计算最终盘面差（黑方视角）并显示「黑胜 X 目/白胜 X 目」；引擎不可用时退回 `localScore()`。终局后清存档并显示结果层（再来一盘/回到棋室），并触发 `reaction({event:'game_end', result})`。
+  4. **走棋质量**：至少能区分 good / normal / mistake / blunder。建议：`relaxed` 等低访问下用前后评估的分数差与胜率差（例如玩家分数损失 ≥ 5 目或胜率损失 ≥ 12% 记 blunder，≥ 2 目或 ≥ 5% 记 mistake；玩家收益 ≥ 2.5 目或胜率提升 ≥ 6% 记 good），AI 自己这手直接用 `getMove` 返回的 `moveLoss/winrateLoss`（或同标准）定级。若评估失败按 normal 处理，不阻塞下棋。阈值可按体验微调但需一致。
+  5. **反应与文字**：玩家失误（mistake/blunder）→ 情绪先切 `smirk`/`happy`，调用 `reaction({event:'player_blunder', quality,...})`；玩家好棋 → `surprised`，事件 `player_good`；AI 失误（非 normal/good）→ 事件 `ai_blunder`，若本局还有 AI 悔棋额度（默认 2 次，同一手不重复）则传 `allowUndoRequest:true`、`undoRequestsLeft`；AI 好棋 → 事件 `ai_good`。普通棋不调用 DeepSeek（可只切换思考/执子表情）。反应返回的 `emotion/line` 追加到对话记录并更新气泡；若 `wantsUndo` 且棋盘未变、仍是 AI 刚下完那一手 → `pending='ai_request'`，显示快捷回复「好呀，重下吧」「不行，自己救」并允许自由输入。若玩家在回应前直接落子/停一手，则视为不理会，清除挂起。请求返回时若局面已变，丢弃 wantsUndo（台词仍可显示）。加入 `typing` 指示，历史请求用令牌防串台。避免复读：向 `reaction` 传 `recentLines`（最近 5 句）。
+  6. **聊天与悔棋**：输入框常驻，回车发送。调用 `chat` 时把 `pending`、`canPlayerUndo`、`undoRequestsLeft`、最近棋局与最近聊天记录传入。按返回 `decision` 执行：
+     - `accept_ai_undo`：撤销 AI 的最后一手（`undo(1)`），清挂起，回到 AI 回合自动重下（传给 `getMove` 的 `avoidMoves` 包含被撤那手），不能连续无限悔棋（每局 AI 请求上限 2）。
+     - `decline_ai_undo`：清挂起，继续下棋。
+     - `accept_player_undo`：撤销到玩家上一手之前（若 AI 已应手通常 `undo(2)`，若 AI 尚未应手则 `undo(1)`；要按实际历史判断），清挂起，回到玩家落子；显示系统提示「棋盘退回了两手」。
+     - `decline_player_undo`：清挂起，继续。
+     - `hold_player_request`：`pending='player_request'`，显示快捷回复（如「大肥鱼最可爱了，拜托嘛」「算了，不悔了」）。
+     - `none`：仅聊天；挂起保持不变。
+     没有 API Key 或后台回退时也能靠本地兜底台词跑通「玩家文字求悔棋→撒娇/拒绝/答应」与「AI 求悔棋→玩家文字答应/拒绝」。`canPlayerUndo` 的计算：未终局、至少下过一手玩家棋子（含 pass 也可，但需玩家最近有可撤的着法），并且轮到玩家（AI 没在下）；如果 AI 还没应手，则撤 1 手；已应手撤 2 手。AI 悔棋请求挂起时玩家也可以直接落子忽略它。
+7. **设置弹窗**：DeepSeek API Key 输入（password，留空表示不修改，可显示/隐藏、保存、清除，显示 `apiKeyMasked` 与配置状态）、API 地址（默认 `https://api.deepseek.com`）、模型（默认 `deepseek-flash`）、音效开关、引擎状态与「获取 API Key」外链（`window.dafeiyu.openExternal('https://platform.deepseek.com/api_keys')`）。Key 保存后仅显示掩码；绝不在 UI/控制台/页面源码打印明文 Key。保存后刷新状态。提示：Key 仅保存在本机。
+  8. **音效**：用 WebAudio 合成简单的落子/点击/胜负提示音（无外部音频文件），遵守设置开关，首次用户手势后初始化。
+  9. **存档**：每次落子/聊天/形态/选项/挂起变化后调用 `saveGame(snapshot)`（可 300ms 防抖）；存档包含 `game: game.toJSON()`、`form`、`difficulty`、`playerColor`、`boardSize`、`chatLog`（最近 40 条）、`pending`、`undoRequestsLeft`、`aiUndoAskedMoves`（用于同手不重复请求）、`version:1`。恢复时用 `GoGame.fromJSON`。开始新对局/终局后 `clearGame()`。恢复时若是已结束的旧局（一般不会保存）直接回标题。
+- **稳定测试钩子**（供项目审查 e2e）：
+  - 主要元素给出稳定 `id`：`screen-title`、`screen-game`、`btn-start`、`btn-continue`、`btn-settings`、`opt-size`（容器内按钮 `[data-size="9"]` 等）、`opt-difficulty`（`[data-difficulty]`）、`opt-color`（`[data-color]`）、`btn-form-toggle`、`board`、`.point[data-x][data-y]`、`turn-status`、`engine-pill`、`btn-pass`、`btn-resign`、`btn-newgame`、`btn-back`、`character-img`、`speech-text`、`chat-log`、`chat-input`、`btn-send`、`quick-replies`、`typing`、`settings-modal`、`input-api-key`、`input-api-base`、`btn-save-settings`、`btn-close-settings`、`btn-clear-key`、`chk-sound`、`result-overlay`、`result-title`、`btn-again`、`btn-result-home`、`toast`。文字用中文。
+  - 暴露只读调试对象 `window.__dafeiyu`（仅用于测试）：至少含 `getState()`（返回当前屏幕、`form`、`pending`、`turn`、`moveNumber`、`historyLength`、`aiThinking`、`chatLog`、`result` 等可判定字段）与 `getGameSnapshot()`（`game.toJSON()`）。不要暴露 API key。
+- 无 API Key 时聊天框/设置弹窗要有提示，但不强迫配置；离线也要能开始游戏（本地兜底台词）。
+
+## 8. e2e 冒烟脚本（项目审查/主管）
+
+`npm run test:e2e` = `electron . --smoke-test`，主进程加载窗口后调用 `test/electron-smoke.js` 的 `module.exports = async ({ app, win, run, wait, screenshot }) => {...}`，脚本里通过 `win.webContents.executeJavaScript()` 点击 UI、等待引擎响应，至少验证：启动窗口→标题页渲染→开始 9 路对局→AI/玩家交互（执黑先下，AI 应手）→聊天本地兜底与悔棋文本流程→设置弹窗保存/清除（不调用真实 DeepSeek）→存档继续→截图。`--smoke-test` 使用临时 userData 目录(`DAFEIYU_TEST_DIR` 或 `%TEMP%\dafeiyu-go-e2e-*`)避免污染真实用户存档，并禁用真实外网调用（可以打开设置但不要保存真实 key）。主管负责写好该脚本骨架或安排项目审查执行。
+
+## 9. 质量门槛
+
+- `npm test`：规则引擎 + 后端服务单测全过。
+- `npm run test:katago`：真实 KataGo 引擎能启动、分析、给棋（无需 API Key）。
+- `npm run test:deepseek`：本地 mock HTTP 验证 DeepSeek 客户端、JSON 解析、状态机与失败回退。
+- `npm run test:e2e`：真实 Electron 窗口跑通核心流程并截图。
+- `npm run dist`：产出可安装的 Windows 安装包与 win-unpacked 目录；打包后再次启动 exe 验证引擎路径与素材路径正确。
+- 真实 DeepSeek 调用无法在无 Key 环境验证，交付时如实说明；用 mock 与离线兜底覆盖逻辑。
+
+---
+
+# v0.2 增补契约（版本 0.2.0，产品名：大肥鱼GO）
+
+产品名改为 **大肥鱼GO**（window title、标题页、打包 productName、版本 0.2.0）；界面中所有「海边棋室」「海边围棋」「DAFEIYU GO · 海边棋室」等字样全部去掉。作者信息：测试版本，作者QQ：2985039856。
+
+## 10. GoGame 棋盘初始子 / 让子
+
+- 构造函数新增 `initialStones`：`new GoGame({ size, komi, rules, initialStones: [{color:'B', x, y}, ...] })`。`initialStones` 为已在盘上的让子（一般全为黑），不计入 `history` 与 `moveNumber`；设了初始黑子且无历史时 `turn='W'`（白方先行）。`board`、`captures`、`undo`、`localScore`、`toJSON/fromJSON` 都要正确处理；`toJSON()` 增加 `initialStones: [{color,x,y}]`（同时可保留 `history`）。
+- 新增 `initialStonesGtp()` → `[['B','G3'], ...]`；`gtpMoves()` 仍只返回实际落子历史（含 pass）。
+- 让子规则：受让方执黑，开局前在星位预置让子（2–5 子），白方先行，贴目 0.5。让子方向：
+  - `handicapGiver='player'`（我让大肥鱼）：大肥鱼受让执黑，玩家执白先行；AI 为黑。
+  - `handicapGiver='ai'`（大肥鱼让我）：玩家受让执黑，白方（AI）先行。
+  - 星位顺序（`size` 为 9/13/19，先 2 子再加到 5 子）：2 子 = 右上、左下；3 子 = +右下；4 子 = +左上；5 子 = +天元（9 路 (6,2),(2,6),(6,6),(2,2),(4,4)；13 路 (9,3),(3,9),(9,9),(3,3),(6,6)；19 路 (15,3),(3,15),(15,15),(3,3),(9,9)；坐标原点左上）。
+- KataGo 请求支持 `initialStones`（GTP 数组 `[['B','G3'],...]`）：`analyze` 与 `getMove` 的入参都增加可选 `initialStones`，非空时写入请求 JSON 的 `initialStones` 字段；KataGo v1.19 analysis 已实测支持，9 路 2 子示例 `currentPlayer=W`。
+
+## 11. 设置对象 v0.2（在主进程 storage.js 校验/夹取）
+
+在旧字段基础上新增/修改：
+
+```js
+{
+  difficulty: 'relaxed'|'casual'|'friendly'|'serious'|'master', // 摸鱼/陪练/棋友/认真/全力；默认 relaxed
+  form: 'q'|'mature',
+  sound: true,
+  voice: true,                    // 新增：大肥鱼语音开关（与 sound 独立，sound=false 时全静音）
+  boardSize: 9|13|19,
+  playerColor: 'B'|'W',           // 兼容保留：实际执色（默认 B；新对局由 colorMode 解析后更新）
+  colorMode: 'B'|'W'|'nigiri'|'handicap', // 新增，默认 'B'；标题页选择
+  handicapGiver: 'player'|'ai',   // 新增，默认 'ai'（大肥鱼让我）
+  handicapCount: 2|3|4|5,         // 新增，默认 2
+  provider: 'deepseek'|'custom',  // 新增，默认 'deepseek'
+deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾时实测官方 /models 返回 deepseek-flash、deepseek-v4-pro
+  apiBase: 'https://api.deepseek.com',
+  theme: 'classic'|'woodstone'|'cartoon'|'subdued'|'baduktv'|'happy-stones', // 新增，默认 'classic'
+  background: 'golden-bay'|'morning-sails'|'rainy-bay'|'moon-lighthouse'|'quiet-dojo'|'lotus-garden'|'snow-fireplace'|'cloud-cafe', // 新增（用户追加的背景），默认 'golden-bay'
+  windowMode: 'window'|'fullscreen'|'frameless', // 新增，默认 'window'
+  resolution: '1360x860'|'1280x720'|'1600x900'|'1920x1080', // 新增，默认 '1360x860'
+  hasApiKey: false, apiKeyMasked: '',
+  // 可额外保留 apiKeyEncrypted
+}
+```
+
+- `apiBase` 校验：只允许 `https://`；`http://` 仅允许 localhost / 127.0.0.1 / ::1（本地代理）。非法地址忽略保留原值；`deepseek.js` 同样拒绝非本地 http。`provider` 只是界面/标记；请求统一走 OpenAI 兼容接口。
+- 旧设置文件缺少新字段时补默认值；旧 `difficulty` 值继续合法；`theme` 等非法值回退默认。
+- `background` 校验上述 8 个 id，非法回退默认 `golden-bay`；与棋盘主题 `theme` 相互独立（背景是棋室场景，主题是棋盘棋子皮肤）。
+- 主进程 `main.js`：产品名改为 大肥鱼GO 后，首次启动把旧用户数据目录 `%APPDATA%\大肥鱼围棋` 的 `settings.json`/`secrets.json`/`savegame.json` 复制到新目录 `%APPDATA%\大肥鱼GO`（新目录已存在对应文件则不覆盖；smoke 模式用临时目录跳过迁移）。
+
+## 12. 新增 IPC / 扩展数据
+
+- `window.dafeiyu.listModels({ apiBase?, apiKey? })` → `{ok:true, models:string[]}` 或 `{ok:false,error}`。按钮「获取模型列表」调用它；`apiKey` 可传设置框里刚输入但未保存的 Key（空串则用已保存的 Key）；主进程用 `DeepSeekClient.listModels()` 请求 `${apiBase}/models`（Bearer），超时 15s，返回去重后的模型 id（≤200），永不记录/返回 Key。无 Key 或缺 `models` 返回中文错误。
+- `window.dafeiyu.applyWindowSettings()`：按已保存的 windowMode/resolution 应用窗口。主进程规则：fullscreen 用 `setFullScreen(true)`，取消全屏回到窗口并 `setContentSize`；从/向 `frameless` 切换（框架有无变化）需要重建窗口，重建后加载 URL 带 `?resume=1`；renderer 见到 `resume=1` 且存在存档时应自动继续上局。调用前 renderer 必须先保存当前对局（建议 `saveGame` 成功后调用）。返回 `{ok:true}`（重建时旧页面会关闭）。
+- `window.dafeiyu.minimizeWindow()` / `toggleMaximizeWindow()` / `closeWindow()`：无边框窗口的自定义标题栏按钮使用；preload 暴露同名方法，主进程 `ipcMain.handle('window:minimize'|'window:toggle-maximize'|'window:close')`。
+- DeepSeek `ai.reaction` payload 新增（向后兼容，旧字段 `lastMoves`、`quality` 等保留）：
+  - `opening`（仅 greeting）：`{mode:'normal'|'nigiri'|'handicap', guess?:'odd'|'even', drawCount?:1..9, guessedCorrect?:boolean, handicap?:{giver:'player'|'ai', receiver:'player'|'ai', count:number}}`；payload 里 `playerColor`/`aiColor` 已是本局解析后的实际颜色。
+  - `position`（所有事件）：
+    ```js
+    {
+      rules:'chinese', komi, size,
+      boardRows: string[], // size 行，每行 size 个字符，X=黑、O=白、.=空，row0=顶部
+      moves: [{n:1, color:'B'|'W', move:'D4'|'pass', captures:['E5','F5']}], // 全量历史；captures=该手提掉的对方子 GTP 坐标
+      captures: {black:number, white:number, player:number, ai:number}, // 黑/白/玩家/AI 累计提子数
+      lastMove: null | {color:'B'|'W', move:string, captures:string[], wasPass:boolean, byPlayer:boolean},
+      lastCapture: null | {byColor:'B'|'W', by:'player'|'ai', count:number, stones:string[]}, // 最近一手产生的提子
+      initialStones: [['B','G3'], ...]
+    }
+    ```
+  - `evaluation`（可选，有则传）：`{blackWinrate?: number(0..1), blackLead?: number(黑方领先目数，可为负)}`，来自最近一次 KataGo 分析（黑方视角）。
+  - `ai.chat` payload 同样新增 `position`（可选 `evaluation`），旧的 `lastMoves` 等字段保留。
+- `ai.reaction` 的 `greeting`：每次新开一局都必须重新调用（不得复用缓存开场白）；提示词携带 opening 信息，让 DeepSeek 生成与开局方式（普通/猜先结果/让子方向与子数）匹配的开场话；离线兜底也要按 opening 场景给出多种候选并随机/避重选择，**不得只有一句固定台词**。`_noTease` 在 greeting 时重置。
+- DeepSeek 提示词（`dialogue.js`）：
+  - 新增 `GO_KNOWLEDGE`（内置围棋常识 1500–3000 字）：基本规则、气/提子/连接/切断/征子/枷/双打吃/做眼/破眼/死活/劫/双活/先手后手/厚势实空/星位小目三三天元/中国流等常见布局；常见定式名称与基本走法（星位小飞挂、一间低夹、二间高夹、大飞挂、小飞守角、点三三、小目一间低挂等）；9 路常见布局理念；形势判断基础。提示词要求模型用这些知识识别盘面，但**只有当棋谱确实对应时才可点名定式**，不确定就含蓄描述，不编造。
+  - 每次 reaction/chat 的用户提示词都包含：完整棋盘 `boardRows`（带列字母与行号，X=黑/O=白/.=空）、全量落子历史（编号、颜色、坐标、该手提子清单）、累计提子数、最近一手/最近提子、让子初始子（若有）、当前评估（若有）、开局信息（greeting）。必须让模型能引用「你刚才提掉我 N 颗子」等具体事实，并要求若 `lastCapture.by==='ai'`（大肥鱼刚提子）或 `lastCapture.by==='player'`（玩家刚提掉大肥鱼的子）时自然结合事件反应，允许像「哎呀，我这两颗子被你提掉了？等等，我刚才明明算过的……」这样说，但数字只能来自数据。
+  - 诚实规则更新为「只依据给出的完整棋盘、历史、提子、评估说话；可以据此识别定式与提子，但不编造未给出的数字/死子/胜负」。
+  - 5 档难度语气的提示词：relaxed 摸鱼、casual 陪练（会留机会、轻松）、friendly 棋友、serious 认真、master 全力（收起玩笑、锋芒毕露但欣赏好手）。
+  - 其余情绪键、decision 状态机、防重复、`wantsUndo` 约束、长度校验保持不变。
+- `katago.js`：`DIFFICULTY_VISITS` 调整为 5 档：relaxed≈24、casual≈38、friendly≈60、serious≈100、master≈160；各档候选手数/加权策略单调递进（摸鱼 top6 加权随机 → 陪练 top5 → 棋友 top3 → 认真 top2 → 全力最优）；`moveLoss/winrateLoss` 公式不变。
+- 存储/测试同步更新：所有旧测试仍通过，新增 handicap 初始子、5 难度、新设置校验、listModels、greeting 场景、提子/全历史/棋盘提示词的断言。
+
+## 13. 界面 v0.2 要求（前端设计师）
+
+**整体风格**：去掉「AI 味」——不要紫色霓虹、蓝紫渐变堆叠、发光圆角卡片、无意义胶囊标签。改为有编辑感的东方棋室风格：温暖木色/墨色/宣纸底色、克制细线、印刷感标题、少量朱砂红点缀、真实纸张/木纹质感；保留用户素材里的角色与场景。全局字体换成 **霞鹜文楷**（`assets/fonts/LXGWWenKai-Regular.ttf`/`-Bold.ttf`）正文 + **马善政楷体**（`assets/fonts/MaShanZheng-Regular.ttf`）标题/大字（`@font-face` 本地加载，回退到 `KaiTi, STKaiti, Noto Serif SC, serif`）。界面文字全部中文，无「海边棋室/海边围棋」字样，产品名为「大肥鱼GO」。
+
+1. **开屏**：`#screen-splash` 全屏纯黑底、白字。显示「大肥鱼GO」，旁边或左上是小巧的大肥鱼 logo（`assets/icons/logo-face.png`，`#splash-logo`），底部显示 `v0.2.0 · 测试版本 · 作者QQ：2985039856`（`#splash-version`）。启动至少展示约 1.8–2.2 秒（可点击跳过），淡出后进入标题页；应用启动期间一直显示它。
+2. **标题页**：
+   - 品牌「大肥鱼GO」；去掉海边字样；保留开局卡。
+   - 棋盘 9/13/19 路；难度 5 档按钮 `#opt-difficulty [data-difficulty="relaxed|casual|friendly|serious|master"]` 文案 摸鱼/陪练/棋友/认真/全力，提示同步；执色 `#opt-color [data-color="B|W|nigiri|handicap"]`（执黑/执白/猜先/让子）。
+   - 选「让子」时显示 `#opt-handicap`：谁让谁按钮 `[data-giver="player|ai"]`（我让大肥鱼 / 大肥鱼让我）；让子数 `[data-handicap-count="2|3|4|5"]`；说明「受让方执黑先摆子，白方先行，贴 0.5 目」。提示文本按选择动态更新。
+   - 选「猜先」点开始 → 打开 `#nigiri-modal`：第一步「大肥鱼抓了一把白子，猜单还是双？」按钮 `#btn-guess-odd` / `#btn-guess-even`；随后揭示抓子数 1–9 与结果（`#nigiri-result` 文本）：猜对玩家执黑、猜错大肥鱼执黑；按钮 `#btn-nigiri-start`（开始对局）、`#btn-nigiri-cancel`（返回）。不进入对局不显示猜先结果。
+   - 形态选择 `#opt-form [data-form="q|mature"]` 与 HUD 的形态按钮只在标题页可用；进入对局后隐藏/禁用 `#btn-form-toggle`，对局中不得改变形态；读取已有设置。
+   - 「继续上局」「设置」保留；版本号动态显示 0.2。
+3. **对局页**：
+   - `#btn-form-toggle` 在对局页不可见/不可用；HUD 可以只保留状态药丸+设置。
+   - 棋盘主题：读取 `assets/themes/index.json`（见 §14），渲染当前 `settings.theme` 的棋盘与棋子。`classic` 为按棋盘尺寸切换的原始棋盘 SVG（`kind:'svg'`）；其余内置主题 `kind:'texture'`：用主题 `board.png` 作棋盘底图，叠加由前端按尺寸绘制的 SVG 网格线+星位（线色取 manifest 的 `lineColor`，行列几何：边距= `1/(size+1)`，交叉点位置 `(i+1)/(size+1)`，与现有棋盘一致），黑白子使用主题的 `black.png` / `white.png`；落子点 `.point[data-x][data-y]`、悬停预览、最后一手标记、提子数等保留可用。切换主题通过设置保存+刷新生效（或即时生效，自由实现）。
+   - 规则与流程：用 GoGame 支持 `initialStones`；主题/难度/形态均从设置读取。开局解析 `colorMode`：
+     - 让子：`initialStones` 取星位前 N 子（黑），`komi=0.5`，受让方执黑，白方先行；`handicapGiver='ai'` → 玩家执黑、AI 执白先行（AI 首手）；`handicapGiver='player'` → 玩家执白、AI 执黑（玩家先行，AI 已预置黑子）。
+     - 猜先：`nigiri-modal` 结果决定执色；玩家执白时 AI 执黑先行。
+     - 普通：`B`/`W` 直接。
+     - 棋盘元信息按实际显示（让子显示「让 N 子 · 贴 0.5 目」，普通「黑贴 7.5 目」），`#meta-size` 等保留。
+   - 每次新对局（含继续/新对局/再来一盘）都必须重新调用 `reaction({event:'greeting', opening:...})`，传入解析后的 playerColor/aiColor/opening 信息；不得复用上一局缓存问候语。DeepSeek 未配置/失败时由后端兜底给出多样化开场，前端不要再硬编码固定「猜先！不许偷看我手里！」。对局中「新对局」沿用当前设置（含形态），同样重新取开场白。
+   - 走棋/聊天调用 payload 都加上 §12 的 `position`（完整 `moves`/`boardRows`/`captures`/`lastMove`/`lastCapture`/`initialStones`）及可选 `evaluation`；`evaluation` 可由最近一次 KataGo 分析的 rootInfo 换算为黑方视角（`blackWinrate`、`blackLead`），没有就不传。旧 `lastMoves` 保留。
+   - 新增按钮：`#btn-position`「形势判断」、`#btn-situation`「局势判断」。点击后禁用按钮/显示「判断中…」，调用 `window.dafeiyu.analyze({boardSize, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi:g.komi, maxVisits: 120})`；用 rootInfo 换算黑方视角（若 `root.currentPlayer` 或 `g.turn` 为黑则直接用，白则取反/`1-winrate`；以 `g.turn` 为准与引擎一致）：形势判断展示黑/白领先目数（如「黑棋领先约 3.2 目」/「白棋领先约 1.8 目」），局势判断展示黑棋胜率与白棋胜率及大肥鱼胜率（整数百分比）。结果展示在 `#analysis-panel`（含 `#analysis-title`、`#analysis-body`、`#btn-analysis-close`），有 loading/错误态，不影响棋局/聊天/存档；新落子/切换界面时清除结果。测试钩子 `#analysis-panel`、标题与内容文本可读，`window.__dafeiyu.getState().analysis` 可返回最近结果（`{type:'position'|'situation', blackLead?, blackWinrate?}` 或 null）。
+   - 其余对局流程、悔棋、存档、聊天、结束层保留；存档 snapshot 增加 `colorMode`/`handicapGiver`/`handicapCount`/`initialStones` 已在 `game.toJSON()` 里，恢复需正确建立 GoGame（有让子时 `turn='W'` 等）与已解析的 playerColor/aiColor；继续对局不重新问候。
+4. **设置弹窗**（高级感、分区）：
+   - 用分页/侧栏分区，至少：`[data-settings-tab="provider"]` 模型供应商、`[data-settings-tab="image"]` 图像、`[data-settings-tab="sound"]` 声音、`[data-settings-tab="about"]` 关于/引擎。默认打开供应商页或上次页均可；元素 id 稳定：
+     - 供应商：`#select-provider`（DeepSeek 官方 / 自定义 OpenAI 兼容），`#input-api-key`（password，支持显示/隐藏，留空不修改），`#input-api-base`，`#input-model`（文本输入 + `<datalist id="model-datalist">`），`#btn-fetch-models`（获取模型列表），`#models-status`，`#api-status`，`#btn-get-key`，`#btn-save-settings`，`#btn-clear-key`，`#btn-close-settings`。获取模型：取当前输入框的 apiBase 和 apiKey（有输入则传），调 `listModels`；loading 禁止重复点击，成功填充 datalist 与 `#models-status`（显示数量并可点击选项填入模型），失败显示中文错误；保存后刷新 `#api-status`/`#api-pill`（本地台词 vs DeepSeek/模型）。API 地址按 https（本地代理可 http）校验并提示。Key 永不在任何界面/控制台/DOM 暴露明文（password 输入除外）。
+     - 图像：主题选择 `#theme-options` 内 `[data-theme="<id>"]`（至少 classic + 5 个 Sabaki 主题；显示主题名/作者与棋盘/黑白子预览缩略图，选中态明确，列表来自 assets/themes/index.json）；窗口模式 `#opt-window-mode [data-mode="window|fullscreen|frameless"]`（窗口/全屏/无边框）；分辨率 `#select-resolution`（1360x860、1280x720、1600x900、1920x1080）。保存设置并调用 `applyWindowSettings()`；窗口模式变更可重建窗口（见 §12，先保存当前对局；重建后 `?resume=1` 自动继续）。
+       - **背景选择**：图像分区内增加 `#background-options`，按 `assets/backgrounds/index.json` 渲染 8 个背景卡片 `[data-background="<id>"]`（带缩略图与中文名：金色海湾/晴晨白帆/听雨海湾/月下灯塔/棋院静午/江南听荷/雪岭壁炉/云端夜咖）；默认 `golden-bay`。设置保存到 `background`，并即时/保存后应用到标题页背景、对局页背景、角色舞台 `stage-bg` 等所有棋室场景（保留压暗蒙层与文字可读性）；背景图加载失败回退 golden-bay。该设置与棋盘主题 `theme` 独立，可分别更换。测试钩子暴露 `window.__dafeiyu.getState().background`。
+     - 声音：`#chk-sound` 音效总开关、`#chk-voice` 大肥鱼语音开关；说明本地合成，不联网。
+     - 关于/引擎：`#engine-info`（引擎状态/模型/后端），版本 0.2.0，测试版本，作者QQ：2985039856，KataGo/主题/字体/语音来源与许可说明；保留「获取 API Key」链接（`https://platform.deepseek.com/api_keys`）。
+   - 设置弹窗需适配小窗口/无边框窗口，可滚动。
+5. **窗口交互**：无边框窗口模式下，`body` 加 `frameless` 类；`#window-controls` 显示三个按钮 `#win-min` / `#win-max` / `#win-close`，点击分别调 `minimizeWindow`/`toggleMaximizeWindow`/`closeWindow`；顶部有可拖拽区域（`-webkit-app-region: drag`）且按钮等可交互元素设 `no-drag`；窗口模式切换通过设置保存生效。全屏模式下无自定义控制条。若因重建窗口带 `?resume=1`：boot 完成后若有存档自动恢复对局（跳过标题页/不重发问候）；否则正常到标题页。
+6. **音效/语音**（`assets/sounds/manifest.json`，见 §14）：落子播放 `stoneBlack`/`stoneWhite`（真实木石「咔哒」声），提子播放 `capture`，按钮/弹窗/终局用 `uiClick`/`uiOpen`/`win`/`lose`；语音按 reaction 的 emotion/event 从 `voices` 随机播放（避免连续重复），如 greeting/happy/smirk/coquettish/surprised/pout/thinking/holding；sound=false 全部静音；voice=false 只停语音，音效保留；播放失败静默不影响游戏；可缓存音频对象。开场/请求悔棋等也可播放对应短语音（如「嗯？」「哼」）。不要用外部网络音频。
+7. **测试钩子**：保留旧 id（除形态按钮在对局中应隐藏）；新增 splash、nigiri、handicap、analysis、settings、theme、window 控件等如上。`window.__dafeiyu.getState()` 至少包含：`screen, form, difficulty, colorMode, theme, windowMode, pending, turn, moveNumber, historyLength, aiThinking, chatLog, result, analysis, lastGreeting, hasApiKey, apiSource`。`getGameSnapshot()` 保留。`window.__dafeiyu` 不暴露 key。所有关键按钮/字段 id 与上述一致；冒烟脚本后续会按这些 id 更新。
+
+## 14. 资产 v0.2（simple任务执行员）
+
+全部输出到 `assets/`（原 `assets/art`, `assets/icons` 不动；`assets/art_raw` 只读、不打包）。
+
+1. **主题** `assets/themes/`：从已下载的 Sabaki 主题源码 `vendor/themes-src/`（photorealistic、geovens、subdued、billhails、upsided）选取至少 5 个做成内置主题：`woodstone`（geovens Wood Stone）、`cartoon`（geovens Cartoon）、`subdued`（subdued）、`baduktv`（upsided BadukTV）、`happy-stones`（upsided Happy Stones）。每个主题目录 `assets/themes/<id>/board.png`（正方形、至少 800×800 或保持原质量；非正方形底板用居中 cover 裁成正方形；如原图带透明/尺寸异常请检查）、`black.png`、`white.png`（透明背景，建议方形 ≤512，等比缩放，保留完整形体，不要裁掉阴影/边缘；原图若带多枚变体只取一张主图）。生成 `assets/themes/index.json`：
+   ```json
+   { "themes": [
+     { "id":"classic", "name":"经典木纹", "author":"大肥鱼GO", "license":"项目素材", "kind":"svg", "boards":{"9":"../../assets/art/08_棋具/05_9路棋盘.svg","13":"../../assets/art/08_棋具/06_13路棋盘.svg","19":"../../assets/art/08_棋具/07_19路棋盘.svg"}, "blackStone":"../../assets/art/08_棋具/01_黑子.png", "whiteStone":"../../assets/art/08_棋具/02_白子.png", "lineColor":"#3a2a1a", "backgroundColor":"#e6b877", "source":"" },
+     { "id":"woodstone", "name":"木与石", "author":"geovens", "license":"免费使用并署名作者", "kind":"texture", "board":"../../assets/themes/woodstone/board.png", "blackStone":"../../assets/themes/woodstone/black.png", "whiteStone":"../../assets/themes/woodstone/white.png", "lineColor":"#955908", "backgroundColor":"#d1ae84", "source":"https://github.com/geovens/Sabaki-Theme" }
+     // …其余 4 个主题同构：subdued（lineColor 取主题色/深色 #2e2e2e 或合适值，backgroundColor #d2ac76）、baduktv（lineColor #3c392f, backgroundColor 从底图估计）、happy-stones（合适深色线）
+   ] }
+   ```
+   并写 `assets/themes/ATTRIBUTION.md`，逐主题记录作者、来源、许可/署名要求。注意 geovens readme 要求可用于其它围棋应用但必须署名作者。保留下载的许可文本到对应主题目录 `LICENSE.txt`（可汇总）。主题资源会被 electron-builder 打进 `assets/themes/**/*`，控制每张图 ≤ ~2MB（可压缩 PNG/缩放至 1024 以内），总大小 < 15MB。
+2. **字体** `assets/fonts/`：下载开源字体（OFL）并落盘：
+   - `LXGWWenKai-Regular.ttf`（霞鹜文楷 Regular，最新版；如发布无该文件名，取同义 Regular 字体文件重命名）
+   - `LXGWWenKai-Bold.ttf`（Bold；若拿不到可用 Medium/Bold 任一同族粗体重命名）
+   - `MaShanZheng-Regular.ttf`（马善政楷体；Google Fonts 仓库 `https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/MaShanZheng-Regular.ttf`，已确认可下载）
+   - 许可文本 `OFL-LXGWWenKai.txt`、`OFL-MaShanZheng.txt`（取各自仓库 LICENSE/OFL）；把下载脚本存 `scripts/download-fonts.*`。
+   - 字体下载慢时可放后台，不要阻塞主题/音效。
+3. **声音与语音** `assets/sounds/`（用脚本 `scripts/generate-sounds.py` / `scripts/generate-voices.ps1` 留档）：
+   - 音效（16-bit PCM WAV，单声道 44.1kHz 或 32kHz，短促≤0.6s，音量适中、自然不电子）：`stone-black.wav`、`stone-white.wav`（真实木石落子「咔哒」——噪声脉冲+木质共振/低通衰减，两个略有音高/力度差异）、`capture.wav`（迅速连续的 2–4 下轻碰/提子声）、`ui-click.wav`（柔和木质点击）、`ui-open.wav`（轻纸/木开合）、`undo.wav`（轻微回退声）、`notify.wav`、`win.wav`、`lose.wav`。尽量衰减快、无长尾，不要用纯正弦「叮」。
+   - 语音：本机 Windows PowerShell 5.1 的 `System.Speech.Synthesis` 已装中文女声 **Microsoft Huihui Desktop (zh-CN)**，用它离线合成短促非语义/拟声词，保存 WAV（建议 16kHz/16-bit mono；比 44.1k 更轻），每个类别 2–3 个变体，语速可略快（Rate +2~+4）：greeting（「来啦」「嗯？坐吧」）、happy（「嘿嘿」「好耶」）、smirk（「哼哼」「嘻嘻」）、coquettish（「嗯～」「拜托嘛」）、surprised（「哎呀」「咦？」）、pout（「哼」「唔」）、thinking（「嗯……」「让我想想」）、holding（「好」「嗯」）。文件名 `voice-<key>-<n>.wav`，例如 `voice-greeting-1.wav`。写好 `assets/sounds/manifest.json`：
+     ```json
+     {
+       "effects": {"stoneBlack":"stone-black.wav","stoneWhite":"stone-white.wav","capture":"capture.wav","uiClick":"ui-click.wav","uiOpen":"ui-open.wav","undo":"undo.wav","notify":"notify.wav","win":"win.wav","lose":"lose.wav"},
+       "voices": {"greeting":["voice-greeting-1.wav","voice-greeting-2.wav"], "happy":[...], "smirk":[...], "coquettish":[...], "surprised":[...], "pout":[...], "thinking":[...], "holding":[...]}
+     }
+     ```
+     每类至少 2 个文件。确认所有 WAV 头有效、时长 0.2–1.5s、有非静音样本；写 `assets/sounds/README.md` 说明来源（本地 Huihui TTS 合成，可替换为真人录音）。生成脚本要能重跑。
+4. **开屏 logo**：`assets/icons/logo-face.png`（256×256 或 512×512 透明背景；从清洗后的 `assets/art/02_Q版/01_迎接.png` 取头/上半部分裁成方形，含呆毛与耳鳍，小尺寸清晰；用于开屏与页头 logo 小图）。保持现有 icon.png/icon.ico。
+5. 完成后报告：主题清单与体积、字体文件/大小、声音文件数量/时长统计、logo 路径，自检（图片可读、WAV 可读、字体文件有效 TTF/OTF）。
+
+**追加背景资产（主管已落盘）**：用户新增 8 张 1672×941 背景图，已由主管从 `大肥鱼_设计与美术\04_海景棋室` 复制并重命名为 `assets/backgrounds/{golden-bay,morning-sails,rainy-bay,moon-lighthouse,quiet-dojo,lotus-garden,snow-fireplace,cloud-cafe}.png` 并写好 `assets/backgrounds/index.json`（中文名依次为 金色海湾、晴晨白帆、听雨海湾、月下灯塔、棋院静午、江南听荷、雪岭壁炉、云端夜咖，路径相对 renderer 为 `../../assets/backgrounds/<file>.png`）。simple 不要覆盖这些文件；如愿意可在 LATER 做 PNG→高压缩/WebP 优化但保持路径与文件名不变（本轮优先不改）。
+
+## 15. 文档 v0.2（主管 + 各模块作者）
+
+- 项目下新增 `docs/ARCHITECTURE.md`（完整架构：进程/模块/数据流/IPC/状态机/棋盘主题/窗口/存储/构建/测试；便于其他 Agent 接手，含文件地图和关键约束）与 `docs/CHANGELOG.md`（v0.1.0 初始版、v0.2.0 全部修改历史与已知限制）。更新 README（产品名 大肥鱼GO、版本 0.2.0、新功能、主题/字体/语音署名、升级说明、旧数据迁移、测试与打包）。
+
+## 16. e2e / 验收 v0.2
+
+- 冒烟/独立验收至少覆盖：开屏→标题（版本/QQ）；不出现海边字样；形态仅标题可选、对局中隐藏；5 难度可选；猜先流程（单/双→结果→开局执色正确）；让子（两种方向、让 2 子、贴 0.5、初始黑子在盘、白方先行/AI 先行正确）；开场白多样化（无 API 时两次不同随机/或 DeepSeek 时 source=deepseek 且包含 opening 语境）；对局中点击形势判断/局势判断出结果（非空中文/百分比）；设置中供应商区可获取模型列表（可用本地 mock 或无 Key 错误路径）、主题选择（至少 5 Sabaki + classic）、窗口模式/分辨率设置（窗口/全屏/无边框、分辨率落盘，重建带 resume）；音效/语音开关与文件可加载；完整历史/棋盘/提子 payload 传给后端（单元测试可断言 prompt 含棋盘、全部手数、提子信息；用 mock DeepSeek 或直接测 dialogue.js）；新的文本求悔棋/悔棋等原功能回归；打包后免安装版可启动并跑通关键流程。

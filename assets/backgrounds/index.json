@@ -1,0 +1,13 @@
+{
+  "default": "golden-bay",
+  "backgrounds": [
+    { "id": "golden-bay", "name": "金色海湾", "file": "../../assets/backgrounds/golden-bay.png" },
+    { "id": "morning-sails", "name": "晴晨白帆", "file": "../../assets/backgrounds/morning-sails.png" },
+    { "id": "rainy-bay", "name": "听雨海湾", "file": "../../assets/backgrounds/rainy-bay.png" },
+    { "id": "moon-lighthouse", "name": "月下灯塔", "file": "../../assets/backgrounds/moon-lighthouse.png" },
+    { "id": "quiet-dojo", "name": "棋院静午", "file": "../../assets/backgrounds/quiet-dojo.png" },
+    { "id": "lotus-garden", "name": "江南听荷", "file": "../../assets/backgrounds/lotus-garden.png" },
+    { "id": "snow-fireplace", "name": "雪岭壁炉", "file": "../../assets/backgrounds/snow-fireplace.png" },
+    { "id": "cloud-cafe", "name": "云端夜咖", "file": "../../assets/backgrounds/cloud-cafe.png" }
+  ]
+}

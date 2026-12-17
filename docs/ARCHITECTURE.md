@@ -1,0 +1,386 @@
+# 大肥鱼GO · 架构与接手说明
+
+> 版本：v0.2.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」）
+> 更新：2026-12-17
+> 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
+
+---
+
+## 1. 产品概览
+
+大肥鱼GO 是一款 Windows 桌面围棋游戏（Electron）：用户与「大肥鱼娘」下围棋，KataGo 负责棋力、候选着法与形势/胜率判断，DeepSeek（用户自备 API Key，可选）负责把盘面、棋谱、提子与局势说成符合角色性格的台词。没有 Key 也能完整下棋，台词由主进程本地规则/模板兜底。
+
+核心特性（v0.2）：
+
+- 9 / 13 / 19 路，中国规则，黑贴 7.5 目（让子局贴 0.5 目）；禁自杀、位置超级劫、双停终局、认输、悔棋协商。
+- 5 档 AI 难度（摸鱼 / 陪练 / 棋友 / 认真 / 全力）。
+- 两种形态（Q版 / 成熟版）× 8 种情绪立绘；形态在首页选定，对局中不可更改。
+- 执色：执黑 / 执白 / 猜先 / 让子（谁让谁均可，2–5 子）。
+- 对局中「形势判断」（预计目数领先）与「局势判断」（胜率）。
+- 6 套棋盘棋子主题（内置经典木纹 + 5 套 Sabaki 社区主题），8 张棋室背景，9 个音效 + 16 条角色语音（离线合成）。
+- 开屏（黑底白字，大肥鱼GO + 小 logo + 版本号 / 测试版本 / 作者QQ）。
+- 设置分四区：模型供应商、图像、声音、关于与引擎；支持自动获取模型列表、窗口/全屏/无边框、分辨率、主题、背景。
+- 自动存档 / 继续上局；旧版数据迁移（含加密 API Key）。
+- 本地字体（霞鹜文楷 / 马善政楷体），无外网字体、脚本、图片。
+
+---
+
+## 2. 目录结构
+
+```
+DafeiyuGo/
+├─ package.json                版本 0.2.0、electron-builder 配置（files/extraResources/nsis）
+├─ docs/
+│  ├─ CONTRACT.md              v0.1 契约 + v0.2 增补契约（§10–§16 等），前后端接口以此为准
+│  ├─ ARCHITECTURE.md          本文件
+│  └─ CHANGELOG.md             修改历史（v0.1 → v0.2）
+├─ README.md                   用户 / 开发者使用说明
+├─ scripts/
+│  ├─ run-electron.js          开发启动器（会删除 ELECTRON_RUN_AS_NODE）
+│  ├─ prepare-assets.py        v0.1 素材清洗 / 图标生成
+│  ├─ generate-sounds.py       合成音效（numpy）
+│  ├─ generate-voices.ps1      Windows SAPI 离线合成语音
+│  ├─ prepare-themes.py        处理 Sabaki 主题图片
+│  ├─ download-fonts.py        下载字体（霞鹜文楷 / 马善政楷体）
+│  ├─ make-logo.py             生成开屏 logo
+│  └─ check-assets.py          122 项资产自检（主题/字体/声音/logo）
+├─ src/
+│  ├─ main/                    Electron 主进程
+│  │  ├─ main.js               窗口、IPC、引擎生命周期、旧数据迁移、外链限制
+│  │  ├─ preload.js            contextBridge 暴露的受控 API
+│  │  ├─ go-engine.js          UMD 围棋规则引擎（无依赖）
+│  │  ├─ katago.js             KataGo 子进程封装（分析/落子/难度/让子）
+│  │  ├─ deepseek.js           DeepSeek HTTP 客户端（chatJSON / listModels）
+│  │  ├─ dialogue.js           提示词、知识库、状态机、离线兜底台词
+│  │  └─ storage.js            settings/secrets/savegame、DPAPI 加密、校验
+│  └─ renderer/
+│     ├─ index.html            单页三屏（开屏/标题/对局）+ 弹窗
+│     ├─ styles.css            东方木/墨/宣纸风格，本地字体，4k+ 行
+│     └─ app.js                全部渲染逻辑（经典脚本 IIFE，无构建步骤）
+├─ assets/
+│  ├─ art/                     v0.1 已清洗美术（角色、表情、图标、底板、棋具、背景）
+│  ├─ art_raw/                 原始素材备份（不打包）
+│  ├─ icons/                   icon.png / icon.ico / logo-face.png
+│  ├─ themes/                  index.json + 5 个 Sabaki 主题目录（board/black/white/LICENSE）
+│  ├─ backgrounds/             index.json + 8 张背景 PNG（1672×941）
+│  ├─ fonts/                   霞鹜文楷 Regular/Bold、马善政楷体 + OFL 文本
+│  └─ sounds/                  manifest.json + 9 个 WAV 音效 + 16 个语音 WAV
+├─ vendor/katago/runtime/      katago.exe、model.txt.gz、analysis.cfg、DLL
+├─ test/
+│  ├─ unit/                    83 项后端 / 规则 / 提示词单测（含“不含海边旧称”回归）
+│  ├─ katago-smoke.js          真实 KataGo 冒烟
+│  ├─ deepseek-mock.js         本地 mock HTTP 验证 DeepSeek 客户端与状态机
+│  └─ electron-smoke.js        v0.2 真实 Electron e2e（73 项）
+├─ test-results/               测试日志、截图、验收产物（不打包）
+└─ deliverables/               已验证成品（免安装目录 + zip；安装包见交付说明）
+```
+
+---
+
+## 3. 进程模型与安全边界
+
+- **主进程**（`src/main/main.js`）：唯一持有 Node / 文件系统 / API Key / KataGo 子进程。创建窗口、注册 IPC、调度引擎与对话服务。
+- **预加载**（`preload.js`）：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`；只通过 `window.dafeiyu` 暴露白名单方法，不暴露 `ipcRenderer` / `require`。
+- **渲染进程**（`src/renderer/`）：无 Node 权限；`index.html` 的 CSP 为 `default-src 'self'`、`connect-src 'none'`，只加载本地文件。所有网络请求都经主进程。
+- **外链**：`openExternal` 只允许 `https://platform.deepseek.com`；`will-navigate` 只允许应用自己的 `index.html`。新窗口请求一律拒绝。
+- **API Key**：只存 `secrets.json`。Electron `safeStorage` 可用时加密（Windows DPAPI / Chromium OSCrypt），不可用时明文并标记 `apiKeyEncrypted: false`，之后可用时自动升级。`getSettings()`、日志、错误信息、存档、DOM 永不含明文；错误统一脱敏（`***` / `sk-***`）。key 只在主进程发请求时使用；渲染进程只在用户输入新 key 时把值交给 `settings:save`。
+- **API 地址校验**：`storage.js` 与 `deepseek.js` 都只接受 `https://`；`http://` 仅允许 `localhost` / `127.0.0.1` / `::1`；拒绝 URL 内嵌用户名密码；剥离 query/hash。防止把 Key 发到明文 HTTP 远端。
+
+### 3.1 IPC 一览（preload 方法 → 通道）
+
+| preload | 通道 | 说明 |
+|---|---|---|
+| `getInfo()` | `app:getInfo` | 版本、平台、引擎状态、模型配置（无 Key） |
+| `getSettings()` | `settings:get` | 脱敏设置（含 `hasApiKey/apiKeyMasked/apiKeyEncrypted`） |
+| `saveSettings(patch)` | `settings:save` | 校验并合并；可含 `apiKey` / `clearApiKey` |
+| `getManifests()` | `assets:manifests` | 读取 themes / backgrounds / sounds 的 JSON 清单（file:// fetch JSON 不可靠，故走 IPC） |
+| `listModels({apiBase,apiKey?})` | `ai:listModels` | GET `${apiBase}/models`；未传 key 时用已保存 key；错误脱敏 |
+| `analyze(payload)` / `getMove(payload)` | `ai:analyze` / `ai:getMove` | 转发 KataGo，含 `initialStones`、难度、`avoidMoves` |
+| `reaction(payload)` / `chat(payload)` | `dialogue:reaction` / `dialogue:chat` | 台词与协商状态机 |
+| `loadGame()` / `saveGame(state)` / `clearGame()` | `game:load/save/clear` | 存档 JSON |
+| `applyWindowSettings()` | `window:apply-settings` | 应用模式/分辨率；可能重建窗口（带 `?resume=1`） |
+| `minimizeWindow()` / `toggleMaximizeWindow()` / `closeWindow()` | `window:minimize/maximize/close` | 无边框窗口控制 |
+| `openExternal(url)` | `shell:openExternal` | 只放行 DeepSeek 平台 |
+| `onEngineStatus(cb)` | 事件 `engine:status-changed` | 引擎状态推送 |
+
+完整字段定义见 `docs/CONTRACT.md`。
+
+---
+
+## 4. 主进程模块
+
+### 4.1 `main.js`
+
+- 启动顺序：
+  1. 解析 `--smoke-test`：若存在则把 `userData` 指到临时目录（`DAFEIYU_TEST_DIR` 或系统临时目录），后续迁移跳过。
+  2. **在 `app.whenReady()` 之前**调用 `migrateLegacyUserData()`：若 `%APPDATA%\大肥鱼围棋` 存在且与新目录 `%APPDATA%\大肥鱼GO` 不同，复制 `settings.json` / `secrets.json` / `savegame.json`；当确实导入旧 `secrets.json` 时**同时复制旧目录的 `Local State`**。这一步必须在 Electron / safeStorage 第一次使用之前，否则旧的 DPAPI 密文无法解密。
+  3. `initServices()`：创建 `Store`、`DialogueService`。
+  4. 创建窗口（按 `settings.windowMode` 与 `resolution` 决定尺寸、是否 frameless / fullscreen），加载 `renderer/index.html`（重建窗口带 `?resume=1`）。
+  5. 启动 KataGo（懒启动；`ensureEngineReady()` 等待启动 Promise，失败后下次请求可重试）。
+- 窗口最小 1120×720；分辨率映射：`1360x860`、`1280x720`、`1600x900`、`1920x1080`。
+- 无边框模式：`frame:false`，渲染层用 `#window-controls` 调 IPC；`body.frameless` 给顶部栏让出右侧 150px。
+- 引擎状态通过 `scanEngineState()` 广播给渲染层：`{ready,status,message,error,backend:'EigenAVX2 (CPU)',model:'b10c128'}`。
+- 单实例锁：应用单实例运行，第二次启动聚焦现有窗口。
+- 关闭窗口时退出引擎子进程。
+
+### 4.2 `go-engine.js`
+
+纯 JS UMD 规则引擎，无第三方依赖；浏览器端通过 `window.DafeiyuGoRules.GoGame` 加载（`index.html` 在 `app.js` 之前引用）。
+
+- 构造：`new GoGame({size, komi, rules:'chinese', initialStones})`；`initialStones` 支持 `{color:'B',x,y}` 或 GTP 数组 `[['B','G7'], ...]`，非法/重复忽略。含初始子时 `turn='W'` 且初始子不计历史与提子。
+- `play(x,y)` / `pass()` / `resign(color)` / `undo(count)` / `undoTwoForPlayer()` / `undoOneForAI()` / `legal` / `whyIllegal` / `gtpMoves()` / `initialStonesGtp()` / `localScore()` / `setFinalResult(obj|null)` / `toJSON()` / `GoGame.fromJSON(saved)`。
+- 坐标：`GoGame.coordsToGtp(x, y, size)` 与 `gtpToCoords(move,size)`；列跳过 I（A–H, J–T）；`y=0` 在最上方，行号为 `size - y`；`pass` 用 `{move:'pass', x:null, y:null, captured:[]}` 记录在 `history` 中。
+- 规则细节：
+  - 禁自杀：先提对方再检查己方气；打劫用「棋盘 + 下一手方」位置超级劫，pass 不查劫；连续两次 pass 终局（`result.reason='two_pass'`，用本地面积计分 `localScore`：`blackScore=黑子+黑地`，`whiteScore=白子+白地+komi`）。
+  - `undo` 重放剩余历史，清空 `result` 与 `passes`；初始子永远保留。
+  - `localScore()` 中立地不计；`winner:'B'|'W'|'draw'`，`margin` 为分差绝对值。
+- 单测覆盖：提子（单/多）、自杀、先提后生、劫、双 pass、初始让子、撤销、超级劫、JSON 往返、GTP 边界、UMD 环境等（`test/unit/backend-engine.test.js` 等）。
+
+### 4.3 `katago.js`
+
+`class KataGoEngine extends EventEmitter`。构造 `{runtimeDir?, workDir?}`；`runtimeDir` 默认 `DAFEIYU_KATAGO_DIR` 或 `vendor/katago/runtime`；工作目录默认 `os.tmpdir()/dafeiyu-katago`。
+
+- `start()`：启动子进程（`katago.exe analysis -config ...`），等待 stderr 的 `ready to begin handling requests`，超时 30s；状态 `idle → starting → ready / error`。
+- `analyze({boardSize,moves,komi,maxVisits,initialStones?,includeOwnership?})` → `{ok:true, root:{winrate,scoreLead,visits,currentPlayer}, moves:[{move,winrate,scoreLead,visits,prior,order,pv}]}`。`maxVisits` 夹取 1–500，默认 60；请求带 `rules:'chinese'`。
+- `getMove({...,difficulty,avoidMoves?,allowPass?,initialStones?})` → `{ok:true, move, selected, analysis:{root,moves}, moveLoss, winrateLoss}`。
+  - 难度表 `DIFFICULTY_VISITS`：`relaxed:24, casual:38, friendly:60, serious:100, master:160`。
+  - 候选数 `DIFFICULTY_TOP_N`：`relaxed:6, casual:5, friendly:3, serious:2, master:1`；按访问数加权随机选一手（`master` 取访问最高）。这是「角色会犯错」的来源。
+  - 离谱着法过滤：相对 root 的 winrate 差 > 0.30 或 scoreLead 差 > 15 目的候选不入池；全部超限时退回原候选。
+  - `avoidMoves` 大小写不敏感，用于大肥鱼悔棋后重下时避开刚才那手；`allowPass` 默认 true，只有无任何非 pass 候选才 pass。
+  - 初始子会写入 analysis 请求的 `initialStones`；重复坐标 / 非法 / pass 返回 `{ok:false,error}`。
+- 失败恢复：单次请求 30s 超时；超时/进程退出会 reject 全部 pending 并标错、结束子进程；下次 `analyze/getMove` 自动重启（约 1.1s）。
+- `stop()`/`restart()`/`getStatus()`；事件 `status`、`ready`、`error`、`log`。
+- 真实启动约 1.0–1.2s；9 路空盘分析约 150ms；serious 约 300ms（Eigen CPU）。
+
+### 4.4 `deepseek.js`
+
+`class DeepSeekClient { chatJSON({system,user,maxTokens,temperature}), listModels({timeoutMs?}) }`。
+
+- OpenAI 兼容 `POST ${baseUrl}/chat/completions`，`stream:false`，`response_format:{type:'json_object'}`；`GET ${baseUrl}/models` 解析 `data[].id` 去重，最多 200 条。
+- 默认地址 `https://api.deepseek.com`；**默认模型 `deepseek-flash`**（2026-12 实测本机官方 `/models` 返回 `deepseek-flash`、`deepseek-v4-pro`，不见旧的 `deepseek-chat`）。
+- 统一 `_request()` 处理超时/中止/网络/HTTP 错误；错误信息不含 Key；Bearer token 只在主进程拼接。
+- `listModels` 没有 Key 不发起请求（`NO_API_KEY`）；空/坏响应抛中文 `BAD_RESPONSE`。
+
+### 4.5 `storage.js`
+
+`Store` 管理三个文件（同目录临时文件 + rename 原子写；损坏 JSON 容错）：
+
+- `settings.json`：`DEFAULT_SETTINGS` 字段见 §5.1，逐字段白名单校验；非法值忽略保留旧值；旧版本缺字段自动补默认；`difficulty` 旧值（relaxed/friendly/serious）兼容。
+- `secrets.json`：`{version:1, encrypted:boolean, data}`。`encrypted:true` 时 `data` 是 Base64(safeStorage 加密)；无 safeStorage 时明文并标识；`getApiKey()` 仅主进程内部调用。旧明文 key 在下次 `saveSettings` 且可加密时自动升级。
+- `savegame.json`：任意 JSON 存档；`loadGame()` 返回对象或 null；`saveGame(state)` 对不可序列化 / 循环引用返回 `{ok:false,error}`；`clearGame()` 删除。
+- 新字段：`background`（默认 `golden-bay`）、`theme`、`windowMode`、`resolution`、`provider`、`apiBase`、`deepseekModel`、`sound`、`voice`、`colorMode`、`handicapGiver`、`handicapCount`、`form`、`boardSize`、`playerColor`。
+
+### 4.6 `dialogue.js`（约 100 KB）
+
+`class DialogueService`：构造 `{store} ` 或 `{getConfig, clientFactory, timeoutMs, random}`。核心方法：
+
+- `async reaction(payload)` → `{ok:true, source:'deepseek'|'fallback', emotion, line, wantsUndo, error?}`。
+  - 事件：`greeting` / `player_good` / `player_blunder` / `ai_good` / `ai_blunder` / `player_pass` / `game_end`。
+  - 只有 `ai_blunder` 且 `allowUndoRequest===true`，模型才被允许返回 `wantsUndo:true`；否则强制 false（渲染层还会再校验一次）。
+  - `game_end` 的台词必须与胜负一致，否则退回本地台词。
+  - 玩家说过「今天别笑我」后，本局 `_noTease` 生效，`player_blunder` 不接受 `smirk`；`greeting` / `game_end` 重置。
+- `async chat(payload)` → `{ok:true, source, emotion, reply, decision, error?}`；决策集合 `none / accept_player_undo / decline_player_undo / hold_player_request / accept_ai_undo / decline_ai_undo`，由 `enforceDecision` 状态机最终裁决；模型越权时使用本地回复与合法 decision。
+- 提示词材料：
+  - `GO_KNOWLEDGE`（约 1600 字）：棋盘坐标、气/提子/劫、胜负与贴目、常见基础定式与棋形、形势判断概念等。
+  - 完整棋盘：`position.boardRows`（9/13/19 行，`X` 黑、`O` 白、`.` 空）；带列字母 / 行号的文本棋盘也写入提示词。
+  - 全量棋谱：`position.moves[]` 每手 `{n,color,move,captures[]}`；`lastMove`、`lastCapture`、累计提子 `captures.{black,white,player,ai}`；`initialStones`（UTC 让子 GTP 数组）。
+  - `evaluation`（可选的 `blackWinrate/blackLead`）与 `opening`（normal / nigiri / handicap 参数）；`recentLines` 为避免重复的开场/近期台词。
+  - `greeting` 提示词会带开局参数，要求模型围绕猜先结果 / 让子对象 / 常规执色说不同的话。
+- 离线兜底：`_localReaction` / `_localChat` 按事件、情绪、难度、形态、开局、聊天气氛输出多样台词，并维护与远程一致的协商状态机；没有任何 Key 也能玩完整局。greeting 按场景轮换并避开 `_lastGreetingLine`。
+- `normalizeReactionPayload` / `normalizeChatPayload` 对输入做严格清洗（长度、枚举、棋盘行数、提子列表、初始子等），所以渲染层传错字段不会把提示词污染成任意文本。
+
+---
+
+## 5. 渲染进程（`src/renderer/app.js`）
+
+单文件经典 IIFE，无 bundler；`index.html` 以 `<script src="./app.js">` 引入，`GoGame` 来自 `../main/go-engine.js` 的 UMD 全局。依赖的 DOM id 见 `docs/CONTRACT.md` 与 `index.html`。
+
+### 5.1 顶层状态（`state`）
+
+- 屏：`screen`（splash/title/game）、`booted`、`splashLeaving`。
+- 首页选项：`form`、`difficulty`、`boardSize`、`colorMode`（`B|W|nigiri|handicap`）、`handicapGiver`、`handicapCount`。
+- 设置镜像：`theme`、`background`、`windowMode`、`resolution`、`sound`、`voice`、`provider`、`apiBase`、`deepseekModel`、`hasApiKey/apiKeyMasked`。
+- 对局：`game`（GoGame 实例）、`gameId`、`playerColor/aiColor`、`opening`、`handicap`、`pending`（悔棋协商）、`undoRequestsLeft`、`aiUndoAskedMoves`、`aiUndoAvoidMoves`。
+- 对话：`chatLog`（最多 60 条）、`recentLines`（最近 5 句）、`speech`、`emotion`、`lastGreeting`、`apiSource`。
+- 并发：`aiThinking`、`chatBusy`、`reactionInFlight`、`counting`、`analysisBusy`、`analysisType`、`analysis`、`lastEval`、`preEval`、`moveEvalBefore`；`aiMoveSeq/chatSeq/reactionSeq` 代际号用于丢弃过期的异步返回。
+- 设置草稿：`draft={theme, background, windowMode, resolution}`，保存时才生效；`fetchedModels`。
+
+### 5.2 启动 / 开屏
+
+`init()` → `bindGlobalEvents()` → `startBoot()`。`Promise.all` 拉 `getInfo/getSettings/loadGame/getManifests`，初始化主题与背景清单；任何 IPC 失败都有默认值（只保留 classic + golden-bay）。`#splash-logo`、`[data-logo]` 指向 `assets/icons/logo-face.png`；版本/测试版本/作者 QQ 由 `#splash-version` 与 `#title-version` 显示。开屏至少显示约 1.9 秒，点击可跳过（`finishSplashNow`，`is-leaving` 过渡 440ms 后隐藏）。`?resume=1` 且存在存档时启动后自动 `continueGame()`，否则进入标题。
+
+### 5.3 标题 / 首页
+
+`renderTitle()` 同步所有选项的 `aria-pressed/is-active`、让子面板显示、提示行、继续按钮、版本号、形态立绘。形态切换只能通过 `#btn-form-toggle`（位于 HUD，进入对局后 `hidden=true`）或 `#opt-form`；每次修改 `persistTitlePrefs()` 异步写回设置。背景应用在 `#title-bg/#game-bg/#stage-bg`。
+
+猜先：`#btn-start` 在 `colorMode==='nigiri'` 时打开 `#nigiri-modal`；`onGuess` 用 `crypto.getRandomValues` 生成 1–9 颗白子，展示结果与执色；`startFromNigiri()` 把 `opening:{mode:'nigiri',guess,drawCount,guessedCorrect}` 交给 `beginGame`。
+
+### 5.4 对局开始 / 继续
+
+- `makeConfig(overrides)` 统一生成对局参数：
+  - 普通：按 `playerColor`，`komi=7.5`，`opening:{mode:'normal'}`。
+  - 让子：`giver=player|ai`，受让方执黑；`HANDICAP_POINTS[size].slice(0,count)` 作为 `initialStones:[{color:'B',x,y}]`；`komi=0.5`；`opening:{mode:'handicap',handicap:{giver,receiver,count}}`；白方先行。
+- `beginGame(cfg)`：校验并递增 `gameId`、重置所有异步状态/聊天/悔棋计数、`new GoGame(...)`、`switchScreen('game')`、`buildBoard()`、`renderGameChrome()`、`requestGreeting()`、`scheduleSave()`；若 `g.turn===aiColor`（如玩家执白/让子白先/猜先执白）延迟 260ms 触发 `scheduleAIMove()`，否则 `schedulePreEval()`。
+- `continueGame()`：`GoGame.fromJSON(saved.game)` 恢复局面；恢复 `playerColor/aiColor/difficulty/form/colorMode/opening/chatLog/pending/undoRequestsLeft/emotion/speech/...`；旧存档缺字段用默认值。恢复后若轮到 AI 自动落子，否则预评估。
+- 返回按钮 `#btn-back` 会 `flushSave()` 后回标题（保留当前局存档）；`#btn-newgame` 用当前首页设置开新局；结算层的 `#btn-again` 会清掉旧局再走标题的开局流程（猜先会重新弹窗）。
+
+### 5.5 棋盘渲染
+
+- DOM：`#board-wood`（图片）、`#board-grid`（SVG，仅 texture 主题显示）、`#board-labels`（坐标）、`#board-points`（每个交叉点一个 `button.point`，内含 `.ghost` 与 `.last-marker`；落子后追加 `img.stone`）。
+- 坐标布局：`left/top = (index+1)/(size+1)*100%`；CSS 变量 `--coord-start`、`--cell` 在 `buildBoard` 设置；列字母 `ABCDEFGHJKLMNOPQRST`（无 I）；行号由上到下 `size..1`。
+- 经典主题（`kind:'svg'`）：用 `boards[size]` 的现成 SVG 棋盘，隐藏 `#board-grid`；贴图主题（`kind:'texture'`）：`board.png` 打底，再根据 `lineColor` 动态画线 + 星位（`buildGrid`）。
+- 注意：`#board-grid` 是 **SVG 元素**，`el.hidden=false` 对 SVG 不生效；必须 `removeAttribute('hidden')` / `setAttribute('hidden','')`（v0.2 已踩过这个坑）。
+- 棋子图片取主题 `blackStone/whiteStone`；幽灵子用 CSS 变量 `--stone-b-url` / `--stone-w-url`（内联 style 设置 url）叠加主题图片与 CSS 径向渐变；`data-stone="B|W"`、`.has-stone`、`.last-move` 控制显示。
+- 悬停只读 `g.whyIllegal` 预览；点击 → `handlePointClick`。
+
+### 5.6 玩家落子 / AI 应手 / 质量评估
+
+- `canPlayerAct()`：在对局屏、未终局、非 AI 思考 / 统计中、轮到玩家。
+- `handlePointClick(x,y)`：
+  1. `whyIllegal` 拦截并 toast 中文原因；`clickBusy` 防连点。
+  2. `ensurePlayerPreEval(g, gid)`：若当前局面尚未有预评估，调用 `analyze(maxVisits:40)` 并 `perspective(root, playerColor)` 存 `{key, winrate, lead}`。key = `gameId:history.length:turn`。
+  3. `g.play(x,y)` → 清 pending / analysis、记录 `moveEvalBefore`、播落子/提子音效、刷新、存档，然后 `scheduleAIMove()`。
+- `scheduleAIMove()`：
+  - 入参：当前 `gtpMoves()`、`initialStonesGtp()`、`komi`、`difficulty`、`avoidMoves`（悔棋后）、`allowPass`（仅玩家刚 pass 且轮到 AI 时为 true）。
+  - 先标记 `aiThinking=true`；返回后校验 `gameId/game/aiMoveSeq`。
+  - 用 `res.analysis.root` 反推玩家这手的好坏：`before`（玩家视角）与 `after = 1 - AI视角` 比较分数差 / 胜率差；`classifyPlayerDelta` 阈值：`blunder`（≤-5 目或 ≤-12% 胜率）、`mistake`（≤-2 目或 ≤-5%）、`good`（≥+2.5 目或 ≥+6%）。
+  - AI 自己的质量用 `classifyAI(moveLoss, winrateLoss, selected)`：`blunder`（moveLoss≥5 或 winrateLoss≥12%）、`mistake`（≥2 目或 ≥5%）、`good`（selected 且 moveLoss≤0.8 目、winrateLoss≤3%）。
+  - 落盘：`pass` → `g.pass()`，否则 `GoGame.gtpToCoords` → `g.play`；失败 toast 并停下。
+  - 若双停终局 → `finishGame()`；否则 `schedulePreEval()` 为玩家下回合准备基线；触发**一条**反应：优先 AI 自己的 `ai_good/ai_blunder`，否则若玩家这手有质量则 `player_good/player_blunder`；两者都普通则沉默。
+  - `ai_blunder/ai_mistake` 且 `undoRequestsLeft>0`、该手未被问过时，向 `reaction` 请求 `allowUndoRequest:true`；模型返回 `wantsUndo:true` 且盘面未变（`historyLen` 相同、非 AI 思考、未终局、`pending===null`、轮到玩家）时，设 `pending='ai_request'`、`undoRequestsLeft--`、记录 `aiUndoAskedMoves`，弹 toast 和快捷回复。
+- 评估视角：`perspective(root, expectedSide)` 用 `root.currentPlayer || expectedSide`，对方视角时就 `1-winrate`、`-scoreLead`；`updateLastEvalFromRoot` 统一换成黑方视角存入 `lastEval`。
+
+### 5.7 形势 / 局势判断
+
+- `requestAnalysis(type)`（`type:'position'|'situation'`）：禁用按钮、显示 `#analysis-panel`、写“正在判断…”；调用 `analyze(maxVisits:120)`；返回后校验 `gameId/game/history.length/非终局`。
+- 用 `currentPlayer` 把 `winrate/scoreLead` 归一到黑方视角：
+  - `position` → 「黑棋/白棋领先约 X 目」，`state.analysis={type:'position', blackLead}`。
+  - `situation` → 「黑棋胜率 a% · 白棋胜率 b%（大肥鱼 c%）」，`state.analysis={type:'situation', blackWinrate}`。
+- 结果同时写入 `lastEval`（下次台词提示词的 `evaluation`）。`#btn-analysis-close` 只隐藏面板；新落子 / 悔棋 / 新局清空 `analysis` 并隐藏。
+
+### 5.8 停一手 / 认输 / 终局
+
+- `handlePass()`：`g.pass()`；若 AI 回合则 `scheduleAIMove`（含 `allowPass:true`）；若 AI 跟停则 `finishGame()`；玩家停一手会触发 `player_pass` 反应。
+- `#btn-resign` 打开 `#resign-modal`；确认后 `g.resign(state.playerColor)` → `finishGame()`。
+- `finishGame()`：
+  - `invalidateAsync()` 作废所有在途请求；`state.result=g.result`。
+  - 双停终局再调用 `analyze(maxVisits:80)` 取 `scoreLead` 作为最终分差（`blackLead` 绝对值四舍五入到 0.1）；用本地面积分调整出 `blackScore/whiteScore`（保证两者之差等于引擎分差），`g.setFinalResult({winner,reason:'two_pass',margin,blackScore,whiteScore,engine:true})`；引擎失败则沿用本地计分。认输终局 `reason:'resign'`，无分数。
+  - `api.clearGame()`、隐藏存档入口、`showResultOverlay()`、播放 win/lose 音效、`fireEndReaction()` 取与胜负一致的一句结束语（`#result-line-text`）。
+  - 结算层：`#result-title`（如「白胜 3.5 目」/「和棋」）、`#result-sub`（认输 / 双停）、黑白约 X 目、`#result-note`（含贴目 + 引擎/本地估算）、`#btn-again`、`#btn-result-home`。
+  - 终局后聊天 / 落子 / 判断 / 停一手 / 认输全部禁用；不能再悔棋或继续。
+
+### 5.9 聊天、悔棋协商与存档
+
+- `sendChatText(text, fromChip)`：最多 400 字；输入框 / 快捷回复 / 发送按钮在 `aiThinking/chatBusy/终局` 时禁用。请求 payload 含 `message`、完整 `position`、`chatHistory`（最近 20 条）、`pending`、`canPlayerUndo`、`undoRequestsLeft`、`lastMoves`、`evaluation`、`opening`（仅空盘）。
+- `canPlayerUndo()`：未终局、非 AI 思考、轮到玩家、历史中存在玩家落子。
+- 收到 `{reply,emotion,decision}` 后：用 `legalDecisionForContext(decision,pending,canUndo)` 二次校验；聊天请求发出后若盘面已变化（history / turn / gameId 改变）则**不执行任何悔棋决策**，只显示台词。
+  - `accept_ai_undo`（须 `pending==='ai_request'`）：`g.undo(1)` 撤回 AI 最后一手，记录刚才 AI 着法到 `aiUndoAvoidMoves`，系统消息、`scheduleAIMove()`（自动避开原着）。
+  - `accept_player_undo`：若最后一手是 AI 且至少两手 → `g.undo(2)`，否则 `g.undo(1)`；系统消息、清分析、重新预评估，轮到玩家。
+  - `decline_*` 清 `pending`；`hold_player_request` 设 `pending='player_request'`；`none` 保持 pending 不变。
+- 快捷回复由 `renderQuickReplies()` 按 pending 生成，点击等价于发送固定文本；玩家直接在棋盘落子会清掉 pending（视为不理会 AI 的悔棋请求）。
+- **悔棋次数**：AI 主动请求每局最多 2 次（`undoRequestsLeft` 初始 2，发出请求即扣，无论玩家是否答应）；玩家主动请求不设次数，由模型/状态机决定是否要求先哄（`hold`）。
+- 存档：`scheduleSave()` 260ms 防抖；`buildSnapshot()` 保存 `version:2`、`game.toJSON()`、形态/难度/执色/开局/让子、最近 40 条聊天、pending、次数、情绪/台词等；终局或开始新局后不保留。`continueGame` 兼容 v1 旧存档（无 initialStones/colorMode/opening 字段）。
+- `showToast(msg,tone)`：`#toast` 加 `is-visible`，2.8s 自动隐藏；`tone` 可为 `ok/warn/error`（样式在 `styles.css`）。
+
+### 5.10 设置弹窗
+
+- `openSettings(tab)` 重置 `draft`，`populateSettingsModal()` 填入已保存设置（Key 输入框永远为空，只显示掩码占位）；`switchSettingsTab(name)` 切换 `[data-settings-panel]`（provider/image/sound/about）。
+- 供应商：`#select-provider`（deepseek/custom）、`#input-api-key`（可切换明文）、`#btn-toggle-key`、`#input-api-base`、`#input-model`、`#btn-fetch-models`、`#models-status`、`#models-list`、`#model-datalist`、`#btn-get-key`、`#btn-clear-key`。
+  - `fetchModelsFromModal()`：前端先校验 API 地址与长度；调用 `api.listModels({apiBase, apiKey: 输入值或 undefined})`；成功把模型 id 渲染成 `.model-option` 按钮 + datalist，点按钮填入 `#input-model`；无 Key/错误原样显示中文错误。**不会把 Key 写入状态、DOM 属性或日志**。
+  - 保存：`saveSettingsFromModal()` 校验 base（`isAllowedBase`）、model 非空；收集 provider/base/model/theme/background/windowMode/resolution/sound/voice 与可选的 `apiKey`（输入框非空才带）；调用 `saveSettings`；成功后 `applySettingsToState(updated)`、重建棋盘/背景、关闭弹窗、提示“设置已保存”；若 windowMode/resolution 变化则先 `flushSave()`（对局中），再 `api.applyWindowSettings()`；如窗口被重建会带 `?resume=1` 重启渲染层。
+  - 清除 Key：`#btn-clear-key` 调 `saveSettings({clearApiKey:true})`，只清 Key，不动其它设置。
+- 图像：`#theme-options` 渲染 6 张 `.theme-card`（缩略图 `.theme-thumb` 16:9 + 黑白子叠加 + 名称/作者）；`#background-options` 渲染 8 张 `.bg-card`（`data-background`）；`#opt-window-mode [data-mode]`（window/fullscreen/frameless）；`#select-resolution`。
+  - 注意：`.theme-card` 是 `button` 且 `display:flex; flex-direction:column`，`.theme-thumb` 必须显式 `width:100%; align-self:stretch`，否则按钮的 UA `align-items:flex-start` 会让绝对定位的子元素撑不出宽度，缩略图高度变 0（v0.2 修过）。
+- 声音：`#chk-sound`、`#chk-voice`；保存时写入 settings。
+- 关于与引擎：版本、`#engine-info` / `#engine-info-title` / `#engine-info-msg`、API Key 获取入口、作者 QQ 与第三方致谢（文案在 index.html）。
+- 快捷键：Esc 依次关闭设置 / 猜先 / 认输弹窗；点击遮罩关闭设置。
+
+### 5.11 音效与语音
+
+- `assets/sounds/manifest.json`：`effects{stoneBlack,stoneWhite,capture,uiClick,uiOpen,undo,notify,win,lose}`，`voices{greeting,happy,smirk,coquettish,surprised,pout,thinking,holding}`，每个 voice 2 个 WAV。
+- `playEffect(key)` / `playVoice(emotion)`：`new Audio(SOUND_BASE+file)`，`volume` 语音 0.55、音效 0.5；受 `settings.sound` / `settings.voice` 控制；`welcome` 情绪映射到 `greeting` 语音；同一语音优先不连续重复。
+- 落子 `playStoneSound(color, captures)`：先播黑/白子声，提子时 80ms 后再播 `capture`。
+- 当前未验证真实听感（文件级校验通过；WAV 16-bit/44.1k 音效、16k 语音），也没有做系统静音/混音设备的真实人工试听。
+
+### 5.12 测试钩子
+
+`window.__dafeiyu`：
+
+- `getState()`：返回 `screen/gameId/form/difficulty/colorMode/theme/background/windowMode/pending/turn/moveNumber/historyLength/aiThinking/chatBusy/chatLog/result/analysis/lastGreeting/hasApiKey/apiSource/engineReady/playerColor/aiColor`。
+- `getGameSnapshot()`：`state.game ? state.game.toJSON() : null`。
+- 预加载桥 `window.dafeiyu` 暴露 §3.1 的方法；e2e 通过 `win.webContents.executeJavaScript` 调用它们与点击 DOM。
+
+---
+
+## 6. 资源清单
+
+| 资源 | 位置 | 说明 |
+|---|---|---|
+| 角色立绘 | `assets/art/02_Q版`, `03_成熟版` | 各 8 张透明 PNG：迎接 / 高兴 / 偷笑 / 撒娇 / 思考 / 惊讶 / 鼓脸 / 执子 |
+| 背景 | `assets/backgrounds/*.png` + `index.json` | 8 张 1672×941：金色海湾 / 晴晨白帆 / 听雨海湾 / 月下灯塔 / 棋院静午 / 江南听荷 / 雪岭壁炉 / 云端夜咖 |
+| 主题 | `assets/themes/index.json` + 5 个目录 | classic（SVG 棋盘 + 原棋子）、woodstone、cartoon、subdued、baduktv、happy-stones；每个社区主题有 `LICENSE.txt`，署名在 `assets/themes/ATTRIBUTION.md` |
+| 字体 | `assets/fonts/` | `LXGWWenKai-Regular.ttf`、`LXGWWenKai-Bold.ttf`（上游 Medium，以 700 字重绑定）、`MaShanZheng-Regular.ttf` + OFL |
+| 音效/语音 | `assets/sounds/` | 9 音效 + 16 语音 + `manifest.json`；语音由本机 Windows SAPI（Microsoft Huihui Desktop zh-CN）离线合成，可替换真录音（详见 `assets/sounds/README.md`） |
+| 图标/logo | `assets/icons/` | `icon.png` / `icon.ico`（v0.1 清洗图标）、`logo-face.png`（开屏小 logo，来自 Q版迎接） |
+| 引擎 | `vendor/katago/runtime/` | 打包时 `extraResources` 复制到 `resources/katago` |
+
+主题缩略图、背景卡片路径都直接使用清单里的 `../../assets/...` 相对路径（从 `src/renderer/index.html` 解析）；经 IPC 读取清单是因为 `file://` 下 `fetch` 本地 JSON 受 CORS 限制。
+
+---
+
+## 7. 测试与已验证结果（截至 v0.2.0 交付前）
+
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `node --test test/unit` | **83 pass / 0 fail** | 规则引擎、KataGo 封装逻辑、Storage、DeepSeek client、Dialogue 状态机/提示词、v0.2 新字段、玩家可见文案不含“海边”旧称 |
+| `node test/katago-smoke.js` | PASS | 真实 KataGo 启动 / 分析 / 5 档难度 / initialStones / avoidMoves / 13 路 / 重启 |
+| `node test/deepseek-mock.js` | PASS | 25 次本地 mock 请求，覆盖完整 v0.2 提示词、错误回退、状态机校正 |
+| `node scripts/run-electron.js --smoke-test` | **ALL 73 CHECKS PASSED** | 开屏 → 标题 → 形态切换 → 设置/无 Key 获取模型提示/主题与背景/保存 → 9 路对局 → 落子/AI 应手 → 贴图棋盘网格显示 → 判断 → 聊天求悔棋 → 悔棋成功 → 刷新继续 → 对局中形态锁定 → 让子 → 猜先 → 回标题；详见 `test-results/v02-dev3-log.txt` 与 `test-results/v02-dev3/` 截图 |
+| 真实 DeepSeek 复测 | 5/5 成功 | 用旧版本机 Key 的隔离副本、在真实 Electron 中运行；greeting / 提子反应 / AI 求悔棋 / 聊天答应悔棋 / 聊天问“两颗子被提” 均 `source=deepseek`，其中可以明确说出「A9、B9 被你端走了……两颗呢」；同时实测 `/models` 返回 `deepseek-flash`, `deepseek-v4-pro` |
+| 真实 Key 解密迁移 | 已验证 | 旧目录的 `secrets.json` 必须配合同一目录的 `Local State` 才能被 safeStorage 解密；`main.js` 已在 ready 前同时迁移 |
+| 资产自检 | 122 项通过 | `scripts/check-assets.py`（W9 交付时） |
+| 独立验收 | 73/73（开发版与打包版各一次） | 项目审查独立验收，见 `test-results/review-v02*`；指出 2 处“海边”残留（P1）、引擎失败后卡死（P2）、旧 `deepseek-chat` 迁移（P2）、toast 遮挡/残留（P3）等，均已在 `-fixed` 构建中修复 |
+| 审查修复版 e2e | **ALL 73 CHECKS PASSED** | 修复版免安装目录 `DafeiYuGo-core.exe --smoke-test`（`test-results/v02-fixed-log.txt`） |
+| 审查修复版安装包 | 安装成功 → 安装后 e2e **73/73** → 卸载成功 | `test-results/v02-fixed-installed-log.txt`；setup 位于 `deliverables\DaFeiYuGO-0.2.0-setup.exe` |
+
+未验证 / 已知限制：
+
+- NSIS 安装包在本机构建环境受 `winCodeSign` 符号链接权限影响；历史版本用 `signAndEditExecutable:false` 生成了 setup，但启动即 `0xC0000005`，因此交付以**实跑验证过的免安装版**为准。安装包只在真实安装启动验证通过后才算可交付，v0.2 交付说明会如实标注。
+- 语音 / 音效只做文件级校验，未做真实人工听感；语音为系统 SAPI 合成（机械感较强），可按 `assets/sounds/README.md` 替换真录音。
+- 13/19 路界面与实际鼠标完整流程、AI 主动悔棋的 UI 协商、无边框/全屏真实重建、旧版 v0.1 真实存档继续（用 mock/结构验证）在 e2e 中只覆盖了 9 路主路径；需要时按 `test/electron-smoke.js` 模式补测。
+- 终局胜负为 KataGo 形势判断 / 本地面积估算，不含人工死活确认。
+- 无联机、无棋谱导入导出 / 复盘、单机单人单存档；仅 Windows x64。
+- 真实模型行为受模型版本影响；`ai_blunder` 是否 `wantsUndo` 由 DeepSeek 决定并受 `allowUndoRequest` 强制约束；台词质量依赖用户 Key 与余额。
+
+---
+
+## 8. 打包与交付注意（Electron / Windows）
+
+- 已按 `electron-win-delivery` 技能的教训操作（v0.2 最终结果：独立审查修复后的 `dist-v02b\win-unpacked` 免安装版与 `dist-nsis2\DaFeiYuGO-0.2.0-setup.exe` 安装包都真实运行通过，`deliverables\` 下已放好交付物和说明）：
+  - **先备份已验证的免安装成品**，再尝试构建安装包；不要让失败的安装包覆盖可用成品。
+  - 免安装版使用“启动器 exe + 核心 exe”双文件结构（v0.2 最终交付）：
+    - `大肥鱼GO.exe`（约 131 KB，由 `scripts/launcher/DafeiyuGoLauncher.cs` 编译的 WinExe 启动器）先清除 `ELECTRON_RUN_AS_NODE`，再启动同目录的 `DafeiyuGo-core.exe`；启动失败会弹 Windows 消息框，不再静默无反应。编译脚本 `scripts/build-launcher.ps1`（文件名用字符码拼出，保持脚本纯 ASCII，避免 Windows PowerShell 5.1 无 BOM 时中文乱码）。
+    - `DafeiyuGo-core.exe` 是 electron-builder 产出的原 Electron 主程序（仅重命名）。启动器用 `Directory.GetFiles(dir, "*-core.exe")` 查找它。
+    - `启动大肥鱼GO.cmd` 保留为备用入口；它会跳过 `*-core.exe`，只启动启动器。**不要**再用 `for %%F in ("*.exe")` 无差别启动，否则会同时拉起启动器和核心两个实例。
+    - 已实测：在 `ELECTRON_RUN_AS_NODE=1` 预设环境下，双击/启动 `大肥鱼GO.exe` 与 `启动大肥鱼GO.cmd` 均能弹出标题为“大肥鱼GO”的可见窗口。
+  - **含中文文件名的 zip 用 .NET `System.IO.Compression.ZipFile.CreateFromDirectory(src, zip, Optimal, true, Encoding.UTF8)` 生成**（本仓库最终 zip 即如此）。Windows 的 `tar.exe -tf` 在控制台按系统代码页显示中文名时可能看起来是乱码，不能据此判断 zip 内容坏掉；最终必须用 .NET `ZipFile.OpenRead / ExtractToDirectory` 或解压后的 Node `fs.readdirSync` 核对真实文件名，已确认最终 zip 内 `大肥鱼GO.exe`、`启动大肥鱼GO.cmd` 名称正确。
+  - 打包后成品必须用 `大肥鱼GO.exe --smoke-test` 真实跑一遍（设置 `DAFEIYU_SHOT_DIR`、使用临时 userData），并查看新截图；只有开发版通过不算交付。
+  - 安装包必须真实安装、启动、卸载验证；v0.2 已在本机临时目录完成 NSIS 静默安装 → 安装后的 `大肥鱼GO.exe --smoke-test` 73 项通过 → 静默卸载（快捷方式与卸载注册表项均清除、只剩空目录并已清理）；因此 v0.2 安装包可作为正式交付（未签名，SmartScreen 提示属预期）。
+- `package.json` 关键项：`files` 已包含 `src/**/*`、全部 `assets/**`（除 `art_raw`）、`test/electron-smoke.js`；`extraResources` 把 `vendor/katago/runtime` 复制为 `resources/katago`；`win.signAndEditExecutable:false`（绕过 winCodeSign 解压符号链接失败，但会导致生成的安装器启动崩溃风险，见上）；`artifactName: 'DaFeiYuGO-${version}-setup.${ext}'`。
+- 实际交付物（独立审查修复后的最终版）：`deliverables\DaFeiYuGO-0.2.0-win-x64-fixed\`（免安装目录，含启动器 `大肥鱼GO.exe`（sha256 BAABEB63C4D572FF3E553FA031007B856BF06A9984B2E10898B9023927B8DEB9）、核心 `DafeiyuGo-core.exe`（sha256 1D65E83201C8200EAB5A2FC1DE6E920B40FCCC8142B0EA2880015656627C3E03）、`启动大肥鱼GO.cmd`）、`deliverables\DaFeiYuGO-0.2.0-win-x64-fixed-portable.zip`（sha256 26997B32347903F3633C558650AFC965849081D7DD2F148CEF0F4FCCF2C630CA）、`deliverables\DaFeiYuGO-0.2.0-setup.exe`（sha256 9339C3D5AE5397627E75050E3B11E4C387D5CAA7B99AF494085E27ED80A24244）、`deliverables\DaFeiYuGO-0.2.0-交付说明.txt`。首次交付的 `deliverables\DaFeiYuGO-0.2.0-win-x64\` 与同名 zip 是审查前构建；编辑交付时该目录里的核心/asar 正被用户运行中的窗口占用，无法覆盖，因此修复版用 `-fixed` 后缀另放（旧目录程序关闭后可删除/替换）。`dist-v02`/`dist-v02b` 与 `dist-nsis`/`dist-nsis2` 为不同轮构建输出。安装包安装后的仍是原始 Electron exe（未加启动器），从桌面/开始菜单快捷方式启动不会继承 `ELECTRON_RUN_AS_NODE`，资源管理器属性里的图标/版本信息可能仍是 Electron 默认值。
+- 旧版 v0.1 成品保留在 `deliverables\DaFeiYuGo-1.0.0-win-x64\` 与对应 zip，不要覆盖。
+
+---
+
+## 9. 接手清单 / 常见坑
+
+1. **先跑测试再改**：`node --test test/unit`、`node test/katago-smoke.js`、`node test/deepseek-mock.js`、`node scripts/run-electron.js --smoke-test`。e2e 会真实启动 KataGo、截 11 张图，约 20–30 秒。
+2. **开发启动**用 `npm start`（`scripts/run-electron.js` 会删 `ELECTRON_RUN_AS_NODE`）；直接调用 electron.exe 时记得清这个环境变量，否则 `require('electron')` 不是 API。
+3. **新增设置字段**：`storage.js` 的 `DEFAULT_SETTINGS` + 白名单校验 + `app.js` 的 `applySettingsToState()` + `index.html` 控件 + `docs/CONTRACT.md` + 单测同步改；保存时只发合法字段。
+4. **新增/改主题**：改 `assets/themes/index.json` 与 `storage.js` 的 `THEMES` 集合、主题卡片会自动出现；若改主题 id 还需迁就旧 settings（非法 id 会回退 classic 首项）。
+5. **改提示词/台词素材**：全部在 `dialogue.js`（`GO_KNOWLEDGE`、`buildReactionUserPrompt`、`buildChatUserPrompt`、`_localReaction`、`_localChat`）；mock 测试会核对 v0.2 全量棋谱/提子/知识是否进入请求，改格式时同步看 `test/deepseek-mock.js` 与 `test/unit/backend-dialogue.test.js`。
+6. **改棋盘渲染**：注意 `#board-grid` 是 SVG（用属性隐藏）、`.theme-thumb` 是 button 内 flex 子项（需宽 100%）、`GoGame` 坐标 y=0 在顶部而行号是 `size-y`、列跳过 I。
+7. **改存档/迁移**：v1 旧存档没有 `colorMode/opening/initialStones`；`GoGame.fromJSON` 与 `continueGame` 有默认值。旧用户数据迁移必须在 app ready 前完成，并连同 `Local State` 一起复制（否则 DPAPI 解密失败）。
+8. **API Key 安全**：不要把 Key 放进 React/Vue state、URL、日志、本地存储、测试夹具；`test-results/real-v02-deepseek.js` 只是临时脚本且不打印 Key，正式提交前可删除 `test-results/` 下的测试残留（它不参与打包）。
+9. **默认模型**：`deepseek-flash` 是 2026-12 实测可用的官方模型；若未来官方变更，设置里「获取模型列表」可自动发现并点选新模型；如改默认同步 `storage.js` / `deepseek.js` / `main.js` / `app.js` / `index.html` / 测试。
+10. **文档同步**：每次改动更新 `docs/CHANGELOG.md`；接口/字段改动更新 `docs/CONTRACT.md`；本文件的模块/坑位说明也应更新，避免下一个 Agent 重新踩坑。

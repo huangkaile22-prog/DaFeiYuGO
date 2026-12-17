@@ -1,0 +1,76 @@
+{
+  "name": "dafeiyu-go",
+  "productName": "大肥鱼GO",
+  "version": "0.2.0",
+  "description": "大肥鱼GO — 会聊天会撒娇的围棋娘",
+  "main": "src/main/main.js",
+  "author": "DaFeiYu",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "node scripts/run-electron.js",
+    "test": "node --test test/unit",
+    "test:katago": "node test/katago-smoke.js",
+    "test:deepseek": "node test/deepseek-mock.js",
+    "test:e2e": "node scripts/run-electron.js --smoke-test",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "32.3.3",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.dafeiyu.go",
+    "productName": "大肥鱼GO",
+    "copyright": "Copyright © 2026 DaFeiYu",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/art/**/*",
+      "assets/icons/**/*",
+      "assets/themes/**/*",
+      "assets/fonts/**/*",
+      "assets/sounds/**/*",
+      "assets/backgrounds/**/*",
+      "test/electron-smoke.js",
+      "package.json",
+      "!assets/art_raw/**"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/katago/runtime",
+        "to": "katago"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icons/icon.ico",
+      "artifactName": "DaFeiYuGO-${version}-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "大肥鱼GO",
+      "uninstallDisplayName": "大肥鱼GO",
+      "installerIcon": "assets/icons/icon.ico",
+      "uninstallerIcon": "assets/icons/icon.ico",
+      "installerHeaderIcon": "assets/icons/icon.ico"
+    }
+  }
+}
