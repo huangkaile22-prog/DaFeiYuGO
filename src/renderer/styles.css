@@ -1,38 +1,30 @@
 /* ==========================================================================
-   大肥鱼GO · 渲染进程样式（v0.2 东方编辑感改版）
-   木色 / 墨色 / 宣纸 / 朱砂 · 细线 · 印刷感标题 · 克制阴影
-   字体：霞鹜文楷（正文）+ 马善政楷体（标题/大字），全部本地 @font-face
+   大肥鱼GO · 渲染进程样式（v0.4：现代编辑感 · 去掉古风/AI 腔）
+   木色 / 墨色 / 宣纸 / 朱砂 · 细线 · 克制阴影
+   字体：Noto Sans SC（正文）+ Smiley Sans 得意黑（标题/大字），本地 @font-face
    不使用任何外网字体、脚本或图片。
    ========================================================================== */
 
 @font-face {
-  font-family: "LXGW WenKai";
-  src: url("../../assets/fonts/LXGWWenKai-Regular.ttf") format("truetype");
-  font-weight: 400;
+  font-family: "Noto Sans SC";
+  src: url("../../assets/fonts/NotoSansSC-VF.ttf") format("truetype");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "LXGW WenKai";
-  src: url("../../assets/fonts/LXGWWenKai-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Ma Shan Zheng";
-  src: url("../../assets/fonts/MaShanZheng-Regular.ttf") format("truetype");
+  font-family: "Smiley Sans";
+  src: url("../../assets/fonts/SmileySans-Oblique.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
-  --font-body: "LXGW WenKai", "KaiTi", "STKaiti", "Kaiti SC", "Noto Serif SC", "Songti SC", "SimSun", serif;
-  --font-display: "Ma Shan Zheng", "LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif SC", "Songti SC", serif;
-  --font-num: Georgia, "Times New Roman", "Cambria", serif;
+  --font-body: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-display: "Smiley Sans", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  --font-num: "Noto Sans SC", "Segoe UI", sans-serif;
 
   --ink-950: #120e0b;
   --ink-900: #1a140f;
@@ -5003,4 +4995,256 @@ body.is-fullscreen .game-menu { inset: 0; }
   .landing-btn--primary { font-size: 30px; }
   .game-menu-logo { display: none; }
   .game-menu-inner { padding-top: 6px; }
+}
+
+/* ==========================================================================
+   v0.4 修订：字体换新（Noto Sans SC + 得意黑）/ 透明顶栏融入背景 /
+   分析条不遮棋盘 / 去掉装饰小字 / 对局设置与菜单重新对局
+   ========================================================================== */
+
+/* ---------- 透明顶栏：直接压在页面背景上，不再有独立底色与分隔线 ---------- */
+:root {
+  --titlebar-h: 38px;
+  --tb-text: rgba(255, 250, 240, 0.92);
+}
+body.is-fullscreen {
+  --titlebar-h: 0px;
+}
+.app-titlebar {
+  padding: 0 2px 0 15px;
+  background: transparent;
+  border-bottom: 0;
+  box-shadow: none;
+}
+.app-titlebar-brand {
+  gap: 7px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--tb-text);
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.88), 0 0 14px rgba(0, 0, 0, 0.55);
+}
+.app-titlebar-logo {
+  width: 20px;
+  height: 20px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.82));
+}
+.app-titlebar .window-controls button {
+  width: 42px;
+  color: var(--tb-text);
+  border-left: 0;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.app-titlebar .window-controls button:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.app-titlebar .window-controls #win-close:hover {
+  background: rgba(168, 55, 42, 0.92);
+}
+
+/* 页面从 y=0 铺满（含顶栏下方），内容自行让出顶栏高度 */
+.screen {
+  top: 0;
+}
+body.is-fullscreen .screen { top: 0; }
+.title-main {
+  padding-top: calc(var(--titlebar-h) + clamp(4px, 1.2vh, 14px));
+}
+.game-main {
+  padding-top: calc(var(--titlebar-h) + 12px);
+}
+body.is-fullscreen .title-main { padding-top: 12px; }
+body.is-fullscreen .game-main { padding-top: 12px; }
+
+/* 对局菜单黑底铺到顶栏后面，按钮仍排在顶栏下方 */
+.game-menu {
+  inset: 0;
+  padding-top: var(--titlebar-h);
+}
+body.is-fullscreen .game-menu { inset: 0; padding-top: 0; }
+
+/* ---------- 新字体排版：去掉毛笔古风/AI 腔，改用现代干净的标题与正文 ---------- */
+body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.6;
+  font-feature-settings: "kern" 1;
+  text-rendering: optimizeLegibility;
+}
+.title-name {
+  gap: 0.08em;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(68px, 9vw, 124px);
+  line-height: 0.94;
+  letter-spacing: 0.015em;
+  color: #fffaf0;
+  text-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+.title-go {
+  font-size: 0.52em;
+  letter-spacing: 0.02em;
+  color: #ff6a55;
+  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.title-hero { margin-bottom: 0; }
+.title-eyebrow, .title-sub, .title-brush { display: none !important; }
+.title-view--landing {
+  gap: clamp(20px, 4vh, 38px);
+  padding-left: clamp(0px, 1.8vw, 24px);
+}
+.landing-actions {
+  gap: 8px;
+  width: min(100%, 380px);
+}
+.landing-btn {
+  gap: 0;
+  padding: 7px 2px 8px;
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: clamp(18px, 1.75vw, 22px);
+  letter-spacing: 0.06em;
+  color: rgba(250, 244, 232, 0.7);
+}
+.landing-btn:hover {
+  color: #fffaf0;
+  transform: translateX(4px);
+}
+.landing-btn::after {
+  height: 2px;
+  background: linear-gradient(90deg, var(--cinnabar-bright), rgba(203, 86, 65, 0));
+}
+.landing-btn--primary {
+  margin-bottom: 6px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(32px, 3.2vw, 42px);
+  letter-spacing: 0.02em;
+  color: #fffaf0;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.55);
+}
+.landing-btn--primary::before { content: none; }
+.title-footer-v03 {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  color: rgba(244, 234, 218, 0.55);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+/* 标题字体统一用得意黑的地方：收一点字距，发挥它本身的斜切力度 */
+.setup-title, .setup-nav-title, .game-menu h2, .analysis-head h3,
+.result-title, .settings-title-wrap h2, .modal-card h2,
+.confirm-card h2, .panel-head h3, .dialogue-title, .game-menu-kicker {
+  letter-spacing: 0.035em;
+}
+.setup-title { font-size: 27px; }
+.setup-nav-title { font-size: 23px; }
+.game-menu h2 { font-size: clamp(32px, 4vw, 44px); }
+.analysis-head h3 { font-size: 20px; }
+.panel-head h3 { font-size: 24px; }
+.dialogue-title { letter-spacing: 0.05em; }
+.title-bubble-name {
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+#title-speech, .speech-bubble #speech-text, .chat-msg .bubble, .analysis-body {
+  font-family: var(--font-body);
+}
+.chat-msg .bubble { font-size: 14px; line-height: 1.65; }
+.chat-input, .input, .btn, .menu-btn, .seg-btn, .tab-btn, .switch-row, .source-chip,
+.meta-text, .turn-status, .player-info strong, .capture-count, .option-label, .field-hint,
+.settings-feedback, .about-list, .theme-meta strong, .bg-name {
+  font-family: var(--font-body);
+}
+.turn-status { font-weight: 600; letter-spacing: 0.02em; }
+.meta-text, .source-chip, .option-label, .field-label { letter-spacing: 0.03em; }
+.setup-rule, .handicap-hint, .option-hint, .setup-note, .field-hint, .analysis-note {
+  letter-spacing: 0.01em;
+}
+.board .coord { font-family: var(--font-num); letter-spacing: 0; }
+
+/* ---------- 形势/局势判断：改为棋盘上方的流式信息条，绝不盖住棋盘 ---------- */
+.analysis-panel {
+  position: relative;
+  top: auto;
+  right: auto;
+  z-index: 5;
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 14px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 12px 7px 13px;
+  pointer-events: auto;
+  border-left-width: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  animation: none;
+}
+.analysis-panel[hidden] { display: none !important; }
+.analysis-head {
+  flex: 0 0 auto;
+  margin: 0;
+  gap: 8px;
+}
+.analysis-body {
+  flex: 1 1 220px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-900);
+}
+.analysis-note {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+#btn-analysis-close {
+  font-family: var(--font-body);
+  font-size: 19px;
+}
+
+/* ---------- 设置：对局页 ---------- */
+#settings-panel-match .field {
+  margin-bottom: 18px;
+}
+#settings-panel-match .field-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-500);
+}
+#opt-ai-delay .seg-btn,
+#opt-form-settings .seg-btn {
+  min-height: 52px;
+  padding: 7px 6px 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+#opt-ai-delay .seg-btn small,
+#opt-form-settings .seg-btn small {
+  font-size: 11px;
+}
+
+/* 窄窗 / 低高度保持不溢出 */
+@media (max-width: 1240px) {
+  .title-name { font-size: clamp(60px, 8vw, 100px); }
+  .landing-btn--primary { font-size: clamp(28px, 2.8vw, 36px); }
+}
+@media (max-height: 800px) {
+  .title-main { padding-top: calc(var(--titlebar-h) + 4px); }
+  .game-main { padding-top: calc(var(--titlebar-h) + 10px); }
+  .title-view--landing { gap: clamp(14px, 3vh, 26px); }
+  .landing-btn { font-size: 20px; padding: 5px 2px 6px; }
+  .landing-btn--primary { font-size: 32px; }
+  .game-menu-actions { gap: 5px; }
+  .menu-btn { height: 38px; font-size: 14px; }
+  .menu-btn--ghost { height: 30px; }
 }

@@ -420,3 +420,32 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 - 起始页文字按钮、底部信息、不可选中、旧右上设置/顶栏消失；点击大肥鱼缩小/回弹/表情变化/气泡自动隐藏；设置子页与返回；自绘标题栏及窗口控制。
 - 对局：全屏背景（cover/无 blur）、角色无框且放大、左上三横线、无旧顶栏/表情文字/底部认输；落子与 AI；形势判断归属点（含关闭清除、ownership 长度 81）与局势判断；聊天无海边/无被夸/威胁回应；idle_nudge；菜单改难度落盘/继续/认输确认/保存退出→继续上局/不保存退出清档。
 - 音频清单（10 effects + 8 voices）；无 renderer console error；打包免安装版与安装包各实跑一遍。v0.3 开发版 e2e = 63 项（`test/electron-smoke.js` 已重写）。
+
+## 18. v0.4 契约增补（2026-12-18，用户 8 条更新）
+
+> 基线：v0.3.0（提交 `a798847`，标签 `v0.3.0`）。v0.4 在分支 `v0.4-dev`。版本号 0.4.0。
+
+### 18.1 设置与存储
+- `storage.js` 新增字段 `aiDelay: 'instant' | 'human' | 'long'`，**默认 `'human'`**；非法值忽略保留旧值；旧 `settings.json` 缺字段时补默认。`getSettings()` 返回该字段；`saveSettings({aiDelay})` 接受合法值。
+- 设置 UI：`data-settings-tab="match"` 对应 `#settings-panel-match`（「对局」页）；`#opt-ai-delay [data-ai-delay=instant|human|long]` 与 `#opt-form-settings [data-settings-form=q|mature]`。点击只修改 `state.draft.aiDelay/form`（active/aria-pressed 同步），点 `#btn-save-settings` 后才落盘；`openSettings('match')` 为对局菜单「设置」入口。`initialDraft()` 是唯一草稿形状。
+- 形态（Q版/成熟版）只在此设置页展示；`#title-setup` 不再有 `#opt-form` 或 `data-form` 按钮；其它页面/菜单文字不得出现“Q 版 / 成熟版 / 形态”。`state.form` 为全局设置；`beginGame` 不接收 `form`，`continueGame` 不恢复 `saved.form`；保存设置后立即应用到标题页/对局角色。
+- 保存设置时若对局进行中，`boardSize/difficulty/colorMode/handicapGiver/handicapCount` 不被设置对象覆盖；`form/aiDelay/theme/background/windowMode/resolution/sound/voice/provider/API` 正常更新。
+
+### 18.2 落子节奏与笑声
+- `AI_DELAY = { instant:{minMs:0,maxMs:0}, human:{minMs:3000,maxMs:10000}, long:{minMs:5000,maxMs:20000} }`；`pickAiDelayMs()` 在范围内均匀随机（`min + randInt(max-min+1)`）。`scheduleAIMove()` 在调用 `getMove` 前等待；等待中 `aiThinking=true` 且 `getState().aiDelayPending=true`、`aiDelayPlannedMs=delay`。`invalidateAsync()` 取消等待并 resolve(false)；被取消的旧 AI 请求不得落子。`handleResign()` 允许在 AI 思考/等待时打开确认框；确认后 `finishGame()` 取消等待。
+- 笑的语音（`happy`/`smirk`/`greeting`/`holding`）：`fireReaction` 常规对局反应调用 `playVoice(emo,{routine:true})` 时直接跳过并计入 `voiceStats.routineLaughSkipped`；其余调用受 15 秒全局 `lastLaughAt` 冷却（超时才会再播并计入 `voiceStats.laughPlayed`）；`otherPlayed` 统计非笑语音。调试钩子 `window.__dafeiyu.isRoutineLaughSkipped()` 返回本次是否被跳过（测试用，会增加一次 skipped 计数）。
+
+### 18.3 判断面板与对局菜单
+- `#analysis-panel` 必须位于 `.board-column` 内 `.board-head` 与 `.board-shell` 之间，以流式布局占位，不得使用 `position:absolute` 覆盖棋盘；e2e 通过矩形相交判断验证形势/局势判断面板与 `#board` 不相交。
+- 对局菜单按钮顺序：`#menu-settings` 设置、`#menu-restart` 重新对局、`#menu-resign` 认输、`#menu-discard-exit` 不保存退出、`#menu-save-exit` 保存退出、`#menu-close` 继续对局。菜单标题 `#game-menu-title` 为“对局暂停”，无 kicker/装饰文案。
+- `restartGameFromMenu()`：记 `state.gameConfig`（棋盘、让子方/子数、colorMode；continue 时重建）；保留当前 `state.difficulty` 与 `state.form`。非猜先：清掉异步/分析后直接 `beginGame(makeConfig({}))`（棋盘、执色/让子与原来一致；chat/greeting 重置；gameId 自增）。猜先：清旧局并 `clearGame()`，切回 `title-setup` 并 `openNigiriModal()`；猜完由 `startFromNigiri()` 开新局。取消猜先则停在开局设置子页（可改设置后重新开始）。重新对局不弹确认，会清掉当前未保存进度。
+
+### 18.4 字体 / 顶栏 / 装饰文字 / 图标
+- 字体资产固定为：`assets/fonts/SmileySans-Oblique.ttf`（内部 family `Smiley Sans`，v2.0.1，OFL）与 `assets/fonts/NotoSansSC-VF.ttf`（family `Noto Sans SC`，可变 100–900，OFL），许可 `OFL-SmileySans.txt` / `OFL-NotoSansSC.txt`；不得恢复旧 LXGW/MaShan 文件或 `@font-face` 引用。CSS `--font-body` 以 Noto Sans SC 开头，`--font-display` 以 Smiley Sans 开头。
+- 自绘标题栏 `.app-titlebar` 在 v0.4 必须保持透明融合：`backgroundColor` 计算值为 `rgba(0, 0, 0, 0)`、`backgroundImage:none`、无下边框/阴影、`height:38px`；`.screen` `top:0`；页面内容通过 `padding-top: calc(var(--titlebar-h) + …)` 避开顶栏；全屏 `--titlebar-h:0px`、顶栏隐藏。背景图（`.game-bg`）top=0 且覆盖整屏。Toast 仍位于顶栏中央（`z-index:700`）。
+- 以下 DOM/文案必须不存在：`.app-titlebar-hint`、`.title-eyebrow`、`.title-sub`、`.title-brush`、`.tabs-foot`、`.game-menu-kicker`、stage 名下的 `<small>DAFEIYU</small>`、文案“手谈”“闲话”“摆开一局棋”“先歇一口气”。设置页导语/关于页可保留必要功能说明但不得重新加入古风/抒情装饰短句。
+- 打包图标/版本：build 顶层 `"afterPack":"scripts/after-pack.js"`、`win.signAndEditExecutable:false`；`scripts/tools/rcedit-x64.exe` 随项目。afterPack 必须把 `assets/icons/icon.ico` 与版本信息写入 `appOutDir/大肥鱼GO.exe`：`ProductName/CompanyName/FileDescription=大肥鱼GO`、`FileVersion/ProductVersion=0.4.0.0`、`OriginalFilename=大肥鱼GO.exe`；写入失败（exe 短暂占用）时重试若干次。免安装目录中该 exe 随后改名 `DafeiyuGo-core.exe`（版本信息/图标不变）；NSIS 包内安装的 `大肥鱼GO.exe` 需为已打补丁版本；`大肥鱼GO.exe` 启动器与安装包继续显示大肥鱼图标。
+
+### 18.5 调试状态与验收
+- `window.__dafeiyu.getState()` v0.4 追加：`aiDelay`、`aiDelayPlannedMs`、`aiDelayPending`、`voiceStats`、`gameConfig`、`boardSize`、`settingsOpen`、`settingsTab`。
+- v0.4 `test/electron-smoke.js` 共 **90 项**：除 v0.3 核心流程外，覆盖透明顶栏、Smiley/Noto 字体加载、装饰文字/水印移除、设置「对局」页（3 档速度默认人类、2 档形态仅在设置、草稿修改需保存）、形态移入设置后的标题/开局/对局/续局/猜先重开全程隐藏、人类速度真实等待与延迟范围、routine 笑声跳过与统计、判断条与棋盘不相交（形势/局势）、游戏内设置默认打开「对局」页、普通重新对局与猜先重新对局、安装包/图标在构建链验证（另由 PowerShell 脚本核对）。单测 `node --test test/unit` = 88 项；`check-assets.py` = 130 项。

@@ -1,4 +1,4 @@
-/*! 大肥鱼GO v0.3 渲染进程（经典脚本，无外网依赖） */
+/*! 大肥鱼GO v0.4 渲染进程（经典脚本，无外网依赖） */
 (function () {
   'use strict';
 
@@ -9,7 +9,11 @@
   const LOGO_SRC = '../../assets/icons/logo-face.png';
   const KEY_PAGE = 'https://platform.deepseek.com/api_keys';
   const FORM_DIR = { q: '02_Q版', mature: '03_成熟版' };
-  const FORM_LABEL = { q: 'Q版', mature: '成熟版' };
+  const AI_DELAY = {
+    instant: { label: '即时', minMs: 0, maxMs: 0 },
+    human: { label: '人类', minMs: 3000, maxMs: 10000 },
+    long: { label: '长考', minMs: 5000, maxMs: 20000 },
+  };
   const EMOTIONS = {
     welcome: { label: '迎接', file: '01_迎接.png' },
     happy: { label: '高兴', file: '02_高兴.png' },
@@ -53,7 +57,7 @@
     '鱼尾可不是随便碰的——要负责的哦。',
     '今天想认真一点，还是陪我摸鱼？',
     '我刚刚只是在想……你会先下哪里。',
-    '手谈之前，先听你一句好话也不算过分吧？',
+    '棋盘都摆好了，就等你来落第一子。',
     '唔……再戳，我可要假装生气了。',
     '棋子凉凉的，茶还热着，慢慢来。',
     '你一来，这间棋室就热闹了。',
@@ -66,18 +70,18 @@
 
   const state = {
     api: null,
-    info: { version: '0.3.0' },
+    info: { version: '0.4.0' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
     appReady: false, titleView: 'landing', titleEmotion: 'welcome', titleLastLine: '',
-    form: 'q', difficulty: 'relaxed', boardSize: 9, colorMode: 'B',
+    form: 'q', aiDelay: 'human', difficulty: 'relaxed', boardSize: 9, colorMode: 'B',
     handicapGiver: 'ai', handicapCount: 2, theme: 'classic', background: 'golden-bay',
     windowMode: 'window', resolution: '1360x860', sound: true, voice: true,
     provider: 'deepseek', apiBase: 'https://api.deepseek.com', deepseekModel: 'deepseek-flash',
     hasApiKey: false, apiKeyMasked: '', apiKeyEncrypted: false,
     engine: { ready: false, status: 'idle', message: '正在准备棋盘…', backend: '', model: '' },
-    game: null, gameId: 0, playerColor: 'B', aiColor: 'W', opening: null, handicap: null,
+    game: null, gameId: 0, gameConfig: null, playerColor: 'B', aiColor: 'W', opening: null, handicap: null,
     pending: null, undoRequestsLeft: 2, aiUndoAskedMoves: [], aiUndoAvoidMoves: [],
     chatLog: [], recentLines: [], speech: '……', emotion: 'welcome', lastGreeting: '',
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
@@ -86,7 +90,7 @@
     ownership: null, gameMenuOpen: false,
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
-    aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0,
+    aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0, aiDelayPlannedMs: 0,
   };
   const el = {};
   let saveTimer = null;
@@ -99,6 +103,10 @@
   let titleBubbleHideTimer = null;
   let titleBounceTimer = null;
   let titleBubbleMs = 3600;
+  let aiDelayTimer = null;
+  let aiDelayResolve = null;
+  let lastLaughAt = 0;
+  const voiceStats = { laughPlayed: 0, otherPlayed: 0, routineLaughSkipped: 0 };
 
   const $ = (id) => document.getElementById(id);
   const qs = (sel, root) => (root || document).querySelector(sel);
@@ -168,11 +176,21 @@
     const f = state.sounds && state.sounds.effects && state.sounds.effects[key];
     if (f) playAudio(SOUND_BASE + f, false);
   }
-  function playVoice(emotion) {
+  function playVoice(emotion, opts) {
     if (!state.sound || !state.voice) return;
     const key = emotion === 'welcome' ? 'greeting' : emotion;
     const list = state.sounds && state.sounds.voices && state.sounds.voices[key];
     if (!list || !list.length) return;
+    const isLaugh = ['happy', 'smirk', 'greeting', 'holding'].includes(key);
+    if (isLaugh) {
+      if (opts && opts.routine) { voiceStats.routineLaughSkipped++; return; }
+      const now = Date.now();
+      if (now - lastLaughAt < 15000) return; // 笑的语音全局降频，避免每手都笑
+      lastLaughAt = now;
+      voiceStats.laughPlayed++;
+    } else {
+      voiceStats.otherPlayed++;
+    }
     let pick = list[randInt(list.length)];
     if (list.length > 1 && pick === audioLast[key]) pick = list[(list.indexOf(pick) + 1) % list.length];
     audioLast[key] = pick;
@@ -201,6 +219,7 @@
     if (!s || typeof s !== 'object') return;
     state.settings = s;
     state.form = s.form === 'mature' ? 'mature' : 'q';
+    state.aiDelay = AI_DELAY[s.aiDelay] ? s.aiDelay : 'human';
     state.difficulty = DIFFICULTY[s.difficulty] ? s.difficulty : 'relaxed';
     state.boardSize = [9, 13, 19].includes(Number(s.boardSize)) ? Number(s.boardSize) : 9;
     state.colorMode = ['B', 'W', 'nigiri', 'handicap'].includes(s.colorMode) ? s.colorMode : 'B';
@@ -271,11 +290,9 @@
     qsa('#opt-size [data-size]').forEach((b) => { const on = Number(b.dataset.size) === state.boardSize; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-difficulty [data-difficulty]').forEach((b) => { const on = b.dataset.difficulty === state.difficulty; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-color [data-color]').forEach((b) => { const on = b.dataset.color === state.colorMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
-    qsa('#opt-form [data-form]').forEach((b) => { const on = b.dataset.form === state.form; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-handicap [data-giver]').forEach((b) => { const on = b.dataset.giver === state.handicapGiver; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-handicap [data-handicap-count]').forEach((b) => { const on = Number(b.dataset.handicapCount) === state.handicapCount; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     setHidden($('opt-handicap'), state.colorMode !== 'handicap');
-    setText($('form-toggle-text'), FORM_LABEL[state.form] || 'Q版');
     const hint = DIFFICULTY[state.difficulty] || DIFFICULTY.relaxed;
     let hintText = hint.hint;
     if (state.colorMode === 'handicap') hintText = (state.handicapGiver === 'player' ? '你让大肥鱼 ' : '大肥鱼让你 ') + state.handicapCount + ' 子：受让方执黑先摆子，白方先行，贴 0.5 目。';
@@ -333,19 +350,13 @@
 
   function persistTitlePrefs() {
     if (!state.api) return;
-    const patch = { boardSize: state.boardSize, difficulty: state.difficulty, form: state.form, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount };
+    const patch = { boardSize: state.boardSize, difficulty: state.difficulty, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount };
     state.api.saveSettings(patch).then((s) => { if (s) state.settings = s; }).catch(() => {});
-  }
-  function toggleForm() {
-    if (state.screen !== 'title') return;
-    state.form = state.form === 'q' ? 'mature' : 'q';
-    renderTitle(); persistTitlePrefs(); renderHud();
   }
   function bindTitleOptions() {
     qsa('#opt-size [data-size]').forEach((b) => b.addEventListener('click', () => { state.boardSize = Number(b.dataset.size); playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-difficulty [data-difficulty]').forEach((b) => b.addEventListener('click', () => { if (!DIFFICULTY[b.dataset.difficulty]) return; state.difficulty = b.dataset.difficulty; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-color [data-color]').forEach((b) => b.addEventListener('click', () => { state.colorMode = b.dataset.color; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
-    qsa('#opt-form [data-form]').forEach((b) => b.addEventListener('click', () => { if (state.screen !== 'title') return; state.form = b.dataset.form === 'mature' ? 'mature' : 'q'; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-handicap [data-giver]').forEach((b) => b.addEventListener('click', () => { state.handicapGiver = b.dataset.giver === 'player' ? 'player' : 'ai'; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-handicap [data-handicap-count]').forEach((b) => b.addEventListener('click', () => { const n = Number(b.dataset.handicapCount); if ([2, 3, 4, 5].includes(n)) state.handicapCount = n; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
   }
@@ -386,6 +397,7 @@
 
   // ------------------------------------------------------------------ 对局初始化
   function invalidateAsync() {
+    cancelAiDelay();
     state.aiMoveSeq++; state.chatSeq++; state.reactionSeq++;
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
@@ -394,7 +406,7 @@
   function makeConfig(overrides) {
     const o = overrides || {};
     const opt = {
-      size: state.boardSize, difficulty: state.difficulty, form: state.form,
+      size: state.boardSize, difficulty: state.difficulty,
       colorMode: o.colorMode || state.colorMode,
       playerColor: o.playerColor || (state.colorMode === 'W' ? 'W' : 'B'),
       opening: o.opening || { mode: 'normal' },
@@ -426,8 +438,13 @@
     state.gameId++;
     const g = new GoGame({ size: cfg.size, komi: cfg.komi, rules: 'chinese', initialStones: cfg.initialStones || [] });
     state.game = g; state.playerColor = cfg.playerColor; state.aiColor = cfg.aiColor;
-    state.boardSize = cfg.size; state.difficulty = cfg.difficulty; state.form = cfg.form;
+    state.boardSize = cfg.size; state.difficulty = cfg.difficulty;
     state.colorMode = cfg.colorMode; state.opening = cfg.opening; state.handicap = cfg.handicap;
+    state.gameConfig = {
+      size: cfg.size, komi: cfg.komi, difficulty: cfg.difficulty, colorMode: cfg.colorMode,
+      handicapGiver: cfg.handicap ? cfg.handicap.giver : (state.handicapGiver === 'player' ? 'player' : 'ai'),
+      handicapCount: cfg.handicap ? cfg.handicap.count : (Number(state.handicapCount) || 2),
+    };
     state.pending = null; state.undoRequestsLeft = 2; state.aiUndoAskedMoves = []; state.aiUndoAvoidMoves = [];
     state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
     state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
@@ -462,10 +479,14 @@
     state.playerColor = saved.playerColor === 'W' ? 'W' : 'B';
     state.aiColor = saved.aiColor === 'B' || saved.aiColor === 'W' ? saved.aiColor : other(state.playerColor);
     state.difficulty = DIFFICULTY[saved.difficulty] ? saved.difficulty : state.difficulty;
-    state.form = saved.form === 'mature' ? 'mature' : 'q';
     state.colorMode = ['B', 'W', 'nigiri', 'handicap'].includes(saved.colorMode) ? saved.colorMode : (saved.game.initialStones && saved.game.initialStones.length ? 'handicap' : 'B');
     state.opening = saved.opening || (state.colorMode === 'handicap' ? { mode: 'handicap', handicap: null } : { mode: 'normal' });
     state.handicap = saved.handicap || null;
+    state.gameConfig = {
+      size: g.size, komi: g.komi, difficulty: state.difficulty, colorMode: state.colorMode,
+      handicapGiver: state.handicap && state.handicap.giver ? state.handicap.giver : state.handicapGiver,
+      handicapCount: state.handicap && state.handicap.count ? state.handicap.count : state.handicapCount,
+    };
     state.chatLog = Array.isArray(saved.chatLog) ? saved.chatLog.filter((m) => m && typeof m.text === 'string').map((m) => ({ role: ['player', 'ai', 'system'].includes(m.role) ? m.role : 'ai', text: m.text })) : [];
     state.pending = ['ai_request', 'player_request'].includes(saved.pending) ? saved.pending : null;
     state.undoRequestsLeft = Number.isInteger(saved.undoRequestsLeft) ? saved.undoRequestsLeft : 2;
@@ -834,6 +855,23 @@
     return { move: GoGame.coordsToGtp(x, y, g.size), x: x, y: y };
   }
 
+  function cancelAiDelay() {
+    if (aiDelayTimer) { clearTimeout(aiDelayTimer); aiDelayTimer = null; }
+    const resolve = aiDelayResolve; aiDelayResolve = null;
+    if (resolve) resolve(false);
+  }
+  function waitAiDelay(ms) {
+    return new Promise((resolve) => {
+      if (!(ms > 0)) { resolve(true); return; }
+      aiDelayResolve = resolve;
+      aiDelayTimer = setTimeout(() => { aiDelayTimer = null; aiDelayResolve = null; resolve(true); }, ms);
+    });
+  }
+  function pickAiDelayMs() {
+    const cfg = AI_DELAY[state.aiDelay] || AI_DELAY.human;
+    if (!cfg.maxMs) return 0;
+    return cfg.minMs + randInt(cfg.maxMs - cfg.minMs + 1);
+  }
   async function scheduleAIMove() {
     const g = state.game;
     if (!g || g.result || g.turn !== state.aiColor || !state.api) return;
@@ -843,8 +881,15 @@
     const lastH = g.history[g.history.length - 1];
     const allowPass = !!(lastH && lastH.color === state.playerColor && lastH.move === 'pass');
     const before = state.moveEvalBefore; state.moveEvalBefore = null;
+    const delayMs = pickAiDelayMs();
+    state.aiDelayPlannedMs = delayMs;
     state.aiThinking = true; state.pending = null; state.analysis = null; hideAnalysis();
     renderAllGame();
+    if (delayMs > 0) {
+      const waited = await waitAiDelay(delayMs);
+      if (!waited || state.game !== g || state.gameId !== gid || seq !== state.aiMoveSeq || g.result || !state.aiThinking) return;
+      if (g.turn !== state.aiColor) return;
+    }
     let res = null;
     try {
       res = await state.api.getMove({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, difficulty: state.difficulty, avoidMoves: avoid, allowPass: allowPass });
@@ -878,7 +923,7 @@
       const fb = fallbackAIMove(g);
       applied = fb.move === 'pass' ? g.pass() : g.play(fb.x, fb.y);
       if (applied.ok) { aiQuality = 'normal'; playerQuality = 'normal'; showToast('引擎返回的着法无法落盘，已由大肥鱼随手补了一手。', 'warn'); }
-      if (!applied.ok) { renderAllGame(); showToast('这一手没能落盘，请点「新对局」重开。', 'error'); scheduleSave(); return; }
+      if (!applied.ok) { renderAllGame(); showToast('这一手没能落盘，请点左上菜单里的「重新对局」重开。', 'error'); scheduleSave(); return; }
     }
     state.pending = null; state.analysis = null; hideAnalysis();
     playStoneSound(state.aiColor, applied.captured ? applied.captured.length : 0);
@@ -961,7 +1006,7 @@
     if (!line) { const fb = localReactionFallback(choice.event); line = fb.line; emo = fb.emotion; }
     state.apiSource = source;
     pushChatEntry('ai', line); state.speech = line; state.emotion = emo;
-    playVoice(emo);
+    playVoice(emo, { routine: true }); // 对局中的常规反应不再每手都放笑声
     if (choice.event === 'ai_blunder' && res && res.wantsUndo === true && payload.allowUndoRequest === true) {
       const historyLen = ctx && typeof ctx.historyLen === 'number' ? ctx.historyLen : g.history.length;
       const unchanged = state.game === g && state.gameId === gid && g.history.length === historyLen && !state.aiThinking && !g.result && !state.result && state.pending === null && g.turn === state.playerColor;
@@ -1069,7 +1114,7 @@
   function hideResultOverlay() { const o = $('result-overlay'); if (o) o.hidden = true; }
 
   function handleResign() {
-    const g = state.game; if (!g || g.result || state.aiThinking) return;
+    const g = state.game; if (!g || g.result || state.result) return;
     setHidden($('resign-modal'), false);
   }
   async function confirmResign() {
@@ -1135,6 +1180,37 @@
     switchScreen('title');
     renderTitle();
     showToast(save ? (savedOk ? '已保存并退出对局' : '已退出对局（保存失败）') : '已退出，本局未保存', savedOk || !save ? (save ? 'ok' : 'warn') : 'warn');
+  }
+  function restartGameFromMenu() {
+    const g = state.game; if (!g) return;
+    const cfg = state.gameConfig || { size: state.boardSize, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount };
+    const keep = {
+      size: cfg.size, difficulty: state.difficulty, colorMode: cfg.colorMode,
+      handicapGiver: cfg.handicapGiver === 'player' ? 'player' : 'ai',
+      handicapCount: [2, 3, 4, 5].includes(Number(cfg.handicapCount)) ? Number(cfg.handicapCount) : 2,
+    };
+    playEffect('uiOption');
+    closeGameMenu(false);
+    invalidateAsync(); hideAnalysis(); state.analysis = null; state.analysisBusy = false;
+    hideResultOverlay(); setHidden($('resign-modal'), true); setHidden($('settings-modal'), true); state.settingsOpen = false;
+    state.savedGame = null; state.result = null;
+    if (cfg.colorMode === 'nigiri') {
+      state.game = null;
+      state.boardSize = keep.size; state.difficulty = keep.difficulty; state.colorMode = 'nigiri';
+      state.handicapGiver = keep.handicapGiver; state.handicapCount = keep.handicapCount;
+      try { if (state.api) state.api.clearGame().catch(() => {}); } catch (e) { /* 忽略清档失败 */ }
+      switchScreen('title');
+      renderTitle();
+      state.titleView = 'setup';
+      renderTitleView();
+      openNigiriModal();
+      showToast('按原设置重新猜先', 'info');
+      return;
+    }
+    state.boardSize = keep.size; state.difficulty = keep.difficulty; state.colorMode = keep.colorMode;
+    state.handicapGiver = keep.handicapGiver; state.handicapCount = keep.handicapCount;
+    beginGame(makeConfig({}));
+    showToast('已按原设置重新开局', 'ok');
   }
   function renderAllGame() {
     if (!state.game) return;
@@ -1404,8 +1480,17 @@
   }
 
   // ------------------------------------------------------------------ 设置弹窗
+  function initialDraft() {
+    return {
+      theme: state.theme, background: state.background, windowMode: state.windowMode,
+      resolution: state.resolution, form: state.form === 'mature' ? 'mature' : 'q',
+      aiDelay: AI_DELAY[state.aiDelay] ? state.aiDelay : 'human',
+    };
+  }
   function populateSettingsModal() {
-    const d = state.draft || (state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution });
+    const d = state.draft || (state.draft = initialDraft());
+    const feedback = $('settings-feedback');
+    if (feedback) { feedback.textContent = ''; feedback.classList.remove('is-ok', 'is-error'); }
     const provider = $('select-provider'); if (provider) provider.value = state.provider;
     const base = $('input-api-base'); if (base) base.value = state.apiBase;
     const model = $('input-model'); if (model) model.value = state.deepseekModel;
@@ -1432,7 +1517,7 @@
   }
   function renderApiStatus() { renderHud(); }
   function openSettings(tab) {
-    state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution };
+    state.draft = initialDraft();
     state.settingsTab = tab || 'provider';
     state.settingsOpen = true;
     renderThemeOptions(); renderBackgroundOptions(); populateSettingsModal();
@@ -1510,21 +1595,27 @@
     if (!base) { setFb('请填写 API 地址。', false); return; }
     if (!isAllowedBase(base)) { setFb('API 地址仅支持 https；本机代理可用 http://localhost 或 http://127.0.0.1。', false); return; }
     if (!model) { setFb('请填写模型名称（例如 deepseek-flash）。', false); return; }
-    const d = state.draft || { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution };
+    const d = state.draft || initialDraft();
     const sound = $('chk-sound') ? $('chk-sound').checked : state.sound;
     const voice = $('chk-voice') ? $('chk-voice').checked : state.voice;
     const resInput = $('select-resolution'); const resolution = d.resolution || (resInput ? resInput.value : state.resolution);
     const oldWindowMode = state.windowMode, oldResolution = state.resolution;
-    const patch = { provider: provider, apiBase: base, deepseekModel: model, theme: d.theme || state.theme, background: d.background || state.background, windowMode: d.windowMode || state.windowMode, resolution: resolution, sound: sound, voice: voice };
+    const patch = {
+      provider: provider, apiBase: base, deepseekModel: model, theme: d.theme || state.theme, background: d.background || state.background,
+      windowMode: d.windowMode || state.windowMode, resolution: resolution, sound: sound, voice: voice,
+      form: d.form || state.form, aiDelay: d.aiDelay || state.aiDelay,
+    };
     if (keyVal) patch.apiKey = keyVal;
     const btn = $('btn-save-settings'); if (btn) btn.disabled = true;
     try {
       const updated = await state.api.saveSettings(patch);
       if (!updated) { setFb('保存失败，请稍后再试。', false); return; }
       const prevGame = state.game; const prevResult = state.result;
+      const gameKeep = prevGame ? { boardSize: state.boardSize, difficulty: state.difficulty, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount } : null;
       applySettingsToState(updated);
+      if (gameKeep) Object.assign(state, gameKeep);
       state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
-      if (state.game) { renderBoardWithTheme(); } else { applyBackground(); renderTitleCharacter(); }
+      if (state.game) { renderBoardWithTheme(); } else { applyBackground(); renderTitleCharacter(); renderTitle(); }
       applyBackground(); applyWindowChrome(); renderHud();
       const windowChanged = updated.windowMode !== oldWindowMode || updated.resolution !== oldResolution;
       setFb('设置已保存。', true); showToast('设置已保存', 'ok');
@@ -1559,15 +1650,19 @@
     const clearBtn = $('btn-clear-key'); if (clearBtn) clearBtn.addEventListener('click', clearKeyFromModal);
     const closeBtn = $('btn-close-settings'); if (closeBtn) closeBtn.addEventListener('click', () => { closeSettings(); playEffect('uiClick'); });
     const providerSel = $('select-provider'); if (providerSel) providerSel.addEventListener('change', () => { const hint = $('provider-hint'); if (hint) hint.textContent = providerSel.value === 'custom' ? '自定义 OpenAI 兼容接口：填写完整 API 地址（通常以 /v1 结尾）和模型 id；仅支持 https，本机代理可用 localhost。' : '使用 DeepSeek 官方接口：地址默认 https://api.deepseek.com，模型默认 deepseek-flash；可点「获取模型列表」自动填入当前可用模型。'; });
-    qsa('#opt-window-mode [data-mode]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution }; state.draft.windowMode = b.dataset.mode; qsa('#opt-window-mode [data-mode]').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.classList.toggle('is-active', on); }); playEffect('uiClick'); }));
-    const resSel = $('select-resolution'); if (resSel) resSel.addEventListener('change', () => { if (!state.draft) state.draft = { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution }; state.draft.resolution = resSel.value; });
+    qsa('#opt-window-mode [data-mode]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); state.draft.windowMode = b.dataset.mode; qsa('#opt-window-mode [data-mode]').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.classList.toggle('is-active', on); }); playEffect('uiClick'); }));
+    qsa('#opt-ai-delay [data-ai-delay]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); if (!AI_DELAY[b.dataset.aiDelay]) return; state.draft.aiDelay = b.dataset.aiDelay; syncDraftControls(); playEffect('uiOption'); }));
+    qsa('#opt-form-settings [data-settings-form]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); state.draft.form = b.dataset.settingsForm === 'mature' ? 'mature' : 'q'; syncDraftControls(); playEffect('uiOption'); }));
+    const resSel = $('select-resolution'); if (resSel) resSel.addEventListener('change', () => { if (!state.draft) state.draft = initialDraft(); state.draft.resolution = resSel.value; });
     const getKey = $('btn-get-key'); if (getKey) getKey.addEventListener('click', () => state.api.openExternal(KEY_PAGE).then((r) => { if (!r || !r.ok) showToast((r && r.error) || '无法打开浏览器', 'warn'); }).catch(() => {}));
     const getKey2 = $('btn-get-key-about'); if (getKey2) getKey2.addEventListener('click', () => state.api.openExternal(KEY_PAGE).catch(() => {}));
     const modal = $('settings-modal'); if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) closeSettings(); });
   }
   function syncDraftControls() {
-    const d = state.draft || { theme: state.theme, background: state.background, windowMode: state.windowMode, resolution: state.resolution };
+    const d = state.draft || initialDraft();
     qsa('#opt-window-mode [data-mode]').forEach((b) => { const on = b.dataset.mode === d.windowMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-ai-delay [data-ai-delay]').forEach((b) => { const on = b.dataset.aiDelay === (d.aiDelay || 'human'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-form-settings [data-settings-form]').forEach((b) => { const on = b.dataset.settingsForm === (d.form || 'q'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     const res = $('select-resolution'); if (res) res.value = d.resolution;
   }
 
@@ -1588,7 +1683,6 @@
       titleChar.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTitleCharacterClick(); } });
     }
     const setBtn = $('btn-settings'); if (setBtn) setBtn.addEventListener('click', () => openSettings('provider'));
-    const formBtn = $('btn-form-toggle'); if (formBtn) formBtn.addEventListener('click', toggleForm);
     bindTitleOptions();
     bindSettingsEvents();
     bindChat();
@@ -1603,7 +1697,8 @@
     const resignBtn = $('btn-resign'); if (resignBtn) resignBtn.addEventListener('click', handleResign);
     const menuBtn = $('btn-menu'); if (menuBtn) menuBtn.addEventListener('click', openGameMenu);
     const menuClose = $('menu-close'); if (menuClose) menuClose.addEventListener('click', () => { playEffect('uiClick'); closeGameMenu(); });
-    const menuSettings = $('menu-settings'); if (menuSettings) menuSettings.addEventListener('click', () => { playEffect('uiOption'); closeGameMenu(false); openSettings('provider'); });
+    const menuSettings = $('menu-settings'); if (menuSettings) menuSettings.addEventListener('click', () => { playEffect('uiOption'); closeGameMenu(false); openSettings('match'); });
+    const menuRestart = $('menu-restart'); if (menuRestart) menuRestart.addEventListener('click', restartGameFromMenu);
     const menuResign = $('menu-resign'); if (menuResign) menuResign.addEventListener('click', () => { playEffect('uiOption'); closeGameMenu(false); handleResign(); });
     const menuSaveExit = $('menu-save-exit'); if (menuSaveExit) menuSaveExit.addEventListener('click', () => { exitGameFromMenu(true); });
     const menuDiscardExit = $('menu-discard-exit'); if (menuDiscardExit) menuDiscardExit.addEventListener('click', () => { exitGameFromMenu(false); });
@@ -1666,7 +1761,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-        if (info) { state.info = { version: info.version || '0.3.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+        if (info) { state.info = { version: info.version || '0.4.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         state.savedGame = saved || null;
         if (manifests) {
@@ -1697,7 +1792,7 @@
       getState: function () {
         const g = state.game;
         return {
-          screen: state.screen, gameId: state.gameId, form: state.form, difficulty: state.difficulty,
+          screen: state.screen, gameId: state.gameId, form: state.form, difficulty: state.difficulty, boardSize: state.boardSize,
           colorMode: state.colorMode, theme: state.theme, background: state.background, windowMode: state.windowMode,
           pending: state.pending, turn: g ? g.turn : null, moveNumber: g ? g.moveNumber : 0,
           historyLength: g ? g.history.length : 0, aiThinking: state.aiThinking, chatBusy: state.chatBusy,
@@ -1706,15 +1801,23 @@
           analysis: state.analysis || null, lastGreeting: state.lastGreeting || '', hasApiKey: state.hasApiKey,
           apiSource: state.apiSource, engineReady: !!(state.engine && state.engine.ready), playerColor: state.playerColor,
           aiColor: state.aiColor, titleView: state.titleView, titleEmotion: state.titleEmotion,
+          aiDelay: state.aiDelay, aiDelayPlannedMs: state.aiDelayPlannedMs, aiDelayPending: !!aiDelayTimer,
+          voiceStats: Object.assign({}, voiceStats), gameConfig: state.gameConfig ? Object.assign({}, state.gameConfig) : null,
           titleBubbleVisible: !!($('title-bubble') && !$('title-bubble').hidden && $('title-bubble').classList.contains('is-visible')),
           gameMenuOpen: state.gameMenuOpen, idleArmed: !!idleTimer, ownership: state.ownership || null,
           ownershipDots: $('board-ownership') ? qsa('.ownership-dot', $('board-ownership')).length : 0,
           appTitlebarVisible: !!($('app-titlebar') && !$('app-titlebar').hidden),
           titlebarCustom: state.appReady && !!($('app-titlebar') && !$('app-titlebar').hidden),
+          settingsOpen: !!state.settingsOpen, settingsTab: state.settingsTab || '',
         };
       },
       getGameSnapshot: function () { return state.game ? state.game.toJSON() : null; },
       setTitleBubbleMs: function (ms) { titleBubbleMs = Math.max(100, Math.min(10000, Number(ms) || 3600)); },
+      isRoutineLaughSkipped: function () {
+        const before = voiceStats.routineLaughSkipped;
+        playVoice('happy', { routine: true });
+        return voiceStats.routineLaughSkipped > before;
+      },
       triggerIdleNudge: function () {
         if (!idleAllowed()) return false;
         clearIdleReminder();

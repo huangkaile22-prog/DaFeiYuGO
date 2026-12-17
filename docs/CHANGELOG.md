@@ -5,6 +5,69 @@
 
 ---
 
+## v0.4.0 — 2026-12-18（落子节奏、判断条不遮棋盘、重新对局、换字与图标）
+
+基于已打标签的 `v0.3.0`（提交 `a798847`）新建分支 `v0.4-dev`，按用户 8 条更新要求实现。
+
+### 1) 落子速度设置（默认人类）+ 笑声降频
+- `storage.js`：新增 `aiDelay` 设置（`instant | human | long`，默认 `human`），校验/持久化/`getSettings` 输出；v0.2/v0.3 旧 `settings.json` 缺该字段时自动补默认 `human`。
+- 设置弹窗新增「对局」页（第 2 个标签）：**大肥鱼落子速度** 即时 / 人类（3–10 秒）/ 长考（5–20 秒），默认人类。保存后立即生效；对局中从菜单「设置」进入也默认打开「对局」页。
+- `app.js`：`AI_DELAY` 映射 + `pickAiDelayMs()`（人类 3000–10000ms、长考 5000–20000ms、即时 0）；`scheduleAIMove()` 先置 `aiThinking=true` 并显示思考态，再等待随机时长后调用 KataGo；`invalidateAsync()` 调 `cancelAiDelay()` 取消等待（保存/不保存退出、认输、重新对局、新局等不会残留旧 AI 落子）。`handleResign` 不再因 `aiThinking` 拒绝打开认输确认，确认后 `finishGame` 取消等待。`getState` 增加 `aiDelay/aiDelayPlannedMs/aiDelayPending/voiceStats`。
+- 笑声：`playVoice(emotion, opts)` 中「happy/smirk/greeting/holding」归为笑的语音；`fireReaction` 的常规对局反应传 `{routine:true}`，直接跳过笑的语音（其它情绪仍发声）；非 routine 的笑声全局 15 秒冷却，最多偶尔笑一次。`voiceStats` 记录 `laughPlayed/otherPlayed/routineLaughSkipped`；测试钩子 `isRoutineLaughSkipped()`。
+
+### 2) 形势/局势判断不再遮棋盘
+- `#analysis-panel` 从 `.board-column` 末尾（原 `position:absolute; top:46px; right:6px` 悬浮右上、会盖住棋盘）移到 `.board-head` 与 `.board-shell` 之间；v0.4 样式改为 `position:relative; flex:0 0 auto; width:100%` 的流式信息条（标题+结论一行、说明一行），出现时 `.board-shell` 自动缩小让位，隐藏后恢复；不放 `pointer-events:none`，关闭按钮可点。KataGo 归属点与判断数据逻辑未变。
+
+### 3) 对局菜单「重新对局」
+- 菜单新增 `#menu-restart`（紧跟在“设置”后），按钮顺序：设置、重新对局、认输、不保存退出、保存退出、继续对局。
+- `beginGame` / `continueGame` 记录 `state.gameConfig`（本局棋盘、让子方/子数、模式；continue 时从存档恢复）。`restartGameFromMenu()`：取消当前异步/等待与判断、清掉旧存档和状态；非猜先按原棋盘/执色/让子设置 + **当前难度**直接 `beginGame(makeConfig({}))`；猜先则清档回 `title-setup` 并调用 `openNigiriModal()`，重新猜先后开新局。`getState.gameConfig` 可查。
+
+### 4) 字体换新（减少 AI/古风感）
+- 删除 `assets/fonts/` 中霞鹜文楷（LXGWWenKai Regular/Bold）与马善政楷体（MaShanZheng）及对应 OFL；新增 **得意黑 Smiley Sans** `SmileySans-Oblique.ttf`（v2.0.1，2,629,764 字节，OFL）与 **Noto Sans SC** 可变字体 `NotoSansSC-VF.ttf`（17,772,300 字节，OFL，100–900 字重），许可 `OFL-SmileySans.txt`、`OFL-NotoSansSC.txt`。
+- `styles.css` 顶部 `@font-face/--font-body/--font-display/--font-num` 改为 Noto Sans SC（正文/界面）+ Smiley Sans（标题/大字/主按钮）；v0.4 段重新调整标题字号（`clamp(68px,9vw,124px)`）、着陆按钮字族与间距、标题/分析/设置/对局菜单标题字距，去掉书法笔触感。
+- `scripts/check-assets.py` 字体校验改为新字体/新许可（130 项全过）；`scripts/download-fonts.py` 改为下载 Smiley Sans release zip（提取 TTF）+ Noto Sans SC raw 分块 + 两份 OFL；`assets/fonts/README.md` 重写。字体用 `document.fonts.check` 实测已加载。
+
+### 5) 顶栏透明融入背景
+- 设置 `--titlebar-h:38px`（全屏 0）；`.app-titlebar` 去掉背景渐变、下边框与阴影（`background:transparent; border:0; box-shadow:none`），品牌与窗口按钮加文字/图标阴影保证可读；`.screen` 从 `top:var(--titlebar-h)` 改为 `top:0` 铺满，`.title-main` 与 `.game-main` 用 `padding-top: calc(var(--titlebar-h) + …)` 保留内容位置；背景图/背景滤镜延伸到顶栏后面。对局菜单黑底也铺到顶栏后（`inset:0; padding-top:var(--titlebar-h)`）。e2e 断言计算样式透明、screen top=0、背景图 top=0 覆盖整屏。
+
+### 6) 打包 exe 图标与版本信息
+- 保留 `signAndEditExecutable:false`（避免 winCodeSign 在线下载不稳定），新增顶层 `build.afterPack: "scripts/after-pack.js"`；脚本用随项目的 `scripts/tools/rcedit-x64.exe`（rcedit，MIT，`rcedit-LICENSE.txt`）给 `appOutDir/大肥鱼GO.exe` 写入 `assets/icons/icon.ico` 以及版本信息（ProductName/FileDescription/CompanyName=大肥鱼GO，FileVersion/ProductVersion=0.4.0.0，OriginalFilename=大肥鱼GO.exe，LegalCopyright 等），并在 exe 刚打包后被短时占用时重试（`Unable to commit changes` 重试，12×700ms）。
+- afterPack 同时作用于免安装构建与 NSIS 构建：免安装版随后把已写图标的 exe 重命名为 `DafeiyuGo-core.exe`；NSIS 安装包内嵌的 `大肥鱼GO.exe` 也带图标/版本信息。启动器由 `build-launcher.ps1` 用同一 `icon.ico` 编译；NSIS 安装程序继续用 `installerIcon`。
+- 验证：`(Get-Item ...).VersionInfo` 产品名/公司/描述均为大肥鱼GO、版本 0.4.0.0；`Icon.ExtractAssociatedIcon` 提取的 32×32 图标与启动器/应用图标哈希一致（PNG sha256 E1BF8E89…）。安装后的 `大肥鱼GO.exe` 同样验证。
+
+### 7) 去掉装饰性小字/水印
+- `index.html` 删除：标题栏 `<div class="app-titlebar-hint">手谈与闲话</div>`、起始页 `.title-eyebrow`（“手谈 · 闲话 · 一局棋”）与 `.title-sub`（“摆开一局棋，听她说说这一手的好与坏。”）、标题区 `.title-brush`（“手谈”）、设置侧栏 `.tabs-foot`（“鱼 手谈与闲话”）、对局菜单 `.game-menu-kicker`（“大肥鱼GO · 对局暂停”）与角色名下的 `DAFEIYU`。
+- 对局菜单标题从“先歇一口气？”改为“对局暂停”；设置侧栏标签改为「模型供应商 / 对局 / 图像 / 声音 / 关于」；关于页导语由抒情句改为“大肥鱼GO 的版本、素材与引擎信息。”；起始页仅保留“大肥鱼GO”标题与三个文字菜单按钮。e2e 检查首页/设置/对局/菜单无这些装饰文字。
+
+### 8) Q版/成熟版只在设置修改
+- `#title-setup` 移除 `#opt-form` 形态整行；`renderTitle/bindTitleOptions/toggleForm` 中的 `opt-form`、`form-toggle-text`、`btn-form-toggle` 逻辑移除（旧元素已不存在，`renderHud` 原本 null-safe）。
+- 设置 → 对局新增「大肥鱼形态」`#opt-form-settings`（`data-settings-form=q|mature`）；选择先写入 `state.draft.form`，点「保存设置」后落盘并立即应用（标题页角色/对局头像同步；对局中也会更新），关闭/取消不生效。`initialDraft()` 统一管理设置草稿。`saveSettingsFromModal` 保存期间保留当前对局的 `boardSize/difficulty/colorMode/handicapGiver/handicapCount`，避免设置写回覆盖续局状态（form/aiDelay 则取新值）。
+- 形态改为全局设置（`state.form`）：`beginGame` 不再接收/覆盖 `cfg.form`，`continueGame` 不再从旧存档恢复 `saved.form`（旧存档 `form` 字段仍写入但不再生效）；旧页面/对局内均不显示形态文字，只有设置面板里有选择器。测试迁移：v0.4 e2e 在起始页设置里切换为成熟版并保存，随后开局/续局/暂停菜单/猜先重开全程无形态文字；设置里改形态需保存确认。
+
+### v0.4 测试与实跑验证
+- `node --test test/unit`：**88 pass / 0 fail**（`backend-storage.test.js` 的默认/保存/非法值断言加入 `aiDelay`）。
+- `node scripts/run-electron.js --smoke-test`（开发版）：**ALL 90 CHECKS PASSED**（`test-results/v04-dev-final-log.txt`、16 张截图 `test-results/v04-dev-final/`）。新增覆盖：透明顶栏、新字体加载、无装饰小字、设置「对局」页与草稿保存、形态移入设置、默认人类速度真实等待（plan 3000–10000ms 且 1.3s 内 AI 未落子）、笑声 routine 跳过/全局冷却、判断条不与棋盘重叠（形势与局势各一次）、游戏内设置打开「对局」页、重新对局（普通局与猜先局）、nigiri 重开清档/重新猜先等。
+- 打包版（免安装）核心 `DafeiyuGo-core.exe --smoke-test`：**ALL 90 CHECKS PASSED**（`test-results/v04-pack-log.txt`、16 张截图 `test-results/v04-pack/`）。
+- 启动器：在强制 `ELECTRON_RUN_AS_NODE=1` 环境下运行 `大肥鱼GO.exe --smoke-test`，正常退出并生成 16 张截图（`test-results/v04-wrapper/`）。
+- NSIS：安装包 `deliverables\DaFeiYuGO-0.4.0-setup.exe` 首次在构建后立即静默安装同样遇到一次瞬态 NSIS System.dll `0xC0000005`；换新临时目录重跑同一安装包 **exit 0** → 桌面/开始菜单快捷方式存在 → 安装后 `大肥鱼GO.exe` 版本信息=大肥鱼GO / 0.4.0.0，图标哈希与启动器一致 → `--smoke-test` **ALL 90 CHECKS PASSED**（`test-results/v04-installed-log.txt`、16 张截图）→ 静默卸载 exit 0、文件残留 0、快捷方式/卸载项清除（记录 `test-results/v04-install-dir.txt`）。
+- 构造与哈希（`dist-v040` / `dist-nsis-v040`）：
+  - `deliverables\DaFeiYuGO-0.4.0-win-x64\`：启动器 `大肥鱼GO.exe` 131,072 B sha256 `A3BDD576BEEA50B273A600C109611B4946CF25CB60E190F582D14D694F0D8592`；核心 `DafeiyuGo-core.exe` 186,416,128 B sha256 `6F5DD65E1009D9CA40304E6CAA75D04E483BF1424D13AC663E90D642D4C6FBF3`。
+  - `deliverables\DaFeiYuGO-0.4.0-win-x64-portable.zip`：213,313,196 B，93 条目，sha256 `D9F6F422C1D15BEC95739E45268944E23411E67402FCF410F3492DEA8F9004D9`。
+  - `deliverables\DaFeiYuGO-0.4.0-setup.exe`：175,177,712 B，sha256 `2C3C47BE3A8E22A2245FE11CF956D2D6A38AA20ACE5FF2F7051F28D13C6FA518`。
+- 真实 DeepSeek 未新增调用（v0.4 后端提示词/状态机未改动；沿用 v0.3 的 6/7 复测结果）。
+
+### v0.4 已知限制 / 未逐项覆盖
+- e2e 只实际跑了默认「人类」速度；「即时」「长考」的分支由同一 `pickAiDelayMs` 映射与存储单测覆盖，未分别做整局 e2e。
+- 人类/长考等待期间沿用 `aiThinking` 锁定棋盘与聊天输入（与 AI 正在计算时一致）；菜单仍可打开、设置、认输、保存/不保存退出或重新对局，退出/重开时取消等待。
+- 重新对局丢弃当前进度，不弹确认（与“不保存退出”一致的设计）；猜先局会回到开局设置子页并弹出猜先弹窗，而不是直接沿用旧执色。难度取当前值而非本局开局值。
+- 字体：Smiley Sans 是得意黑仅有的 Oblique 字形，界面正文用 Noto Sans SC；字体体积较 v0.3 减小约 37MB（两个旧文楷 25.9/25.8MB + 马善政 5.86MB 被替换成一个可变 Noto 17.8MB + 一个得意黑 2.6MB）。未逐一检查所有生僻字（常用界面/聊天已检查）；未做真实用户审美验收。
+- 自绘标题栏拖动/双击最大化/边缘缩放/全屏切换仍未做自动化 e2e；13/19 路整局、AI 主动悔棋 UI 协商未重跑。
+- 首次 NSIS 静默安装的瞬态 0xC0000005 仍出现一次（重跑成功）；安装包未签名，Windows 仍可能 SmartScreen 提示。
+- 音频只做格式/清单/引用校验（同 v0.3），未人工听感验收；笑声“降频”通过跳过常规反应笑声与 15 秒冷却实现，未更改语音素材本身。
+- 第一阶段 electron-builder `signAndEditExecutable:true` 尝试因本机无法访问 GitHub 的 winCodeSign-2.6.0.7z 失败，改用 `afterPack` + 本地 `rcedit-x64.exe`；rcedit 无法签数字签名，只写图标/版本资源。
+
+---
+
 ## v0.3.0 — 2026-12-17（自然台词、全屏融入式界面、对局菜单与新音频）
 
 v0.2.0 已先提交 Git 并打标签 `v0.2.0`（提交 `914fa94`），随后在 `v0.3-dev` 分支完成本版本。用户 12 条需求逐项落地：

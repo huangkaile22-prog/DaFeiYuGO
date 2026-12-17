@@ -16,7 +16,6 @@
       <img class="app-titlebar-logo" data-logo alt="" aria-hidden="true">
       <span>大肥鱼GO</span>
     </div>
-    <div class="app-titlebar-hint" aria-hidden="true">手谈与闲话</div>
     <div id="window-controls" class="window-controls" aria-label="窗口控制">
       <button id="win-min" type="button" aria-label="最小化" title="最小化">
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
@@ -42,7 +41,7 @@
       <button id="btn-splash-retry" class="btn splash-retry" type="button" hidden>重新连接</button>
       <p class="splash-skip" aria-hidden="true">轻点任意处跳过</p>
     </div>
-    <p id="splash-version" class="splash-version">v0.3.0 · 测试版本 · 作者QQ：2985039856</p>
+    <p id="splash-version" class="splash-version">v0.4.0 · 测试版本 · 作者QQ：2985039856</p>
   </section>
 
   <!-- ============================== 标题页 ============================== -->
@@ -58,9 +57,7 @@
       <div class="title-left">
         <div id="title-landing" class="title-view title-view--landing">
           <div class="title-hero">
-            <p class="title-eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>手谈 · 闲话 · 一局棋</p>
             <h1 class="title-name"><span class="title-cn">大肥鱼</span><span class="title-go">GO</span></h1>
-            <p class="title-sub">摆开一局棋，听她说说这一手的好与坏。</p>
           </div>
 
           <div class="landing-actions" role="group" aria-label="主菜单">
@@ -135,14 +132,6 @@
             <p id="handicap-hint" class="handicap-hint">受让方执黑先摆子，白方先行，贴 0.5 目。</p>
           </div>
 
-          <div class="option-row">
-            <span class="option-label" id="label-form">形态</span>
-            <div id="opt-form" class="seg" role="group" aria-labelledby="label-form">
-              <button type="button" class="seg-btn" data-form="q" aria-pressed="false"><span>Q 版</span><small>活泼粘人</small></button>
-              <button type="button" class="seg-btn" data-form="mature" aria-pressed="false"><span>成熟版</span><small>从容爱逗你</small></button>
-            </div>
-          </div>
-
           <p id="option-hint" class="option-hint">摸鱼：爱吃子，也容易漏看后面的手段，适合边聊边下。</p>
 
           <div class="setup-actions">
@@ -171,12 +160,11 @@
           <span class="title-bubble-name"><i class="seal-dot" aria-hidden="true"></i>大肥鱼</span>
           <p id="title-speech">……</p>
         </div>
-        <span class="title-brush" aria-hidden="true">手谈</span>
       </aside>
     </main>
 
     <footer class="title-footer-v03">
-      <span id="title-version">v0.3.0 · 测试版本</span>
+      <span id="title-version">v0.4.0 · 测试版本</span>
       <span class="foot-sep" aria-hidden="true">/</span>
       <span>作者QQ：2985039856</span>
       <span class="foot-sep" aria-hidden="true">/</span>
@@ -214,6 +202,15 @@
           </div>
         </div>
 
+        <div id="analysis-panel" class="analysis-panel" role="region" aria-live="polite" hidden>
+          <div class="analysis-head">
+            <h3 id="analysis-title">形势判断</h3>
+            <button id="btn-analysis-close" type="button" aria-label="关闭判断结果" title="关闭">×</button>
+          </div>
+          <p id="analysis-body" class="analysis-body"></p>
+          <p id="analysis-note" class="analysis-note"></p>
+        </div>
+
         <div class="board-shell">
           <div class="board-frame">
             <span class="frame-inlay frame-inlay--tl" aria-hidden="true"></span>
@@ -247,20 +244,12 @@
           </div>
         </div>
 
-        <div id="analysis-panel" class="analysis-panel" role="region" aria-live="polite" hidden>
-          <div class="analysis-head">
-            <h3 id="analysis-title">形势判断</h3>
-            <button id="btn-analysis-close" type="button" aria-label="关闭判断结果" title="关闭">×</button>
-          </div>
-          <p id="analysis-body" class="analysis-body"></p>
-          <p id="analysis-note" class="analysis-note"></p>
-        </div>
       </section>
 
       <aside class="side-column" aria-label="大肥鱼与对话">
         <section class="character-stage" id="character-stage" data-emotion="welcome">
           <div class="stage-top">
-            <div class="stage-name"><span class="stage-seal" aria-hidden="true">鱼</span><strong>大肥鱼</strong><small>DAFEIYU</small></div>
+            <div class="stage-name"><span class="stage-seal" aria-hidden="true">鱼</span><strong>大肥鱼</strong></div>
           </div>
 
           <div class="character-wrap">
@@ -331,8 +320,7 @@
       <div class="game-menu-veil" aria-hidden="true"></div>
       <div class="game-menu-inner">
         <img class="game-menu-logo" data-logo alt="" aria-hidden="true">
-        <p class="game-menu-kicker">大肥鱼GO · 对局暂停</p>
-        <h2 id="game-menu-title">先歇一口气？</h2>
+        <h2 id="game-menu-title">对局暂停</h2>
         <p id="game-menu-meta" class="game-menu-meta"></p>
 
         <div class="game-menu-diff" role="group" aria-label="中途修改难度">
@@ -348,6 +336,7 @@
 
         <div class="game-menu-actions">
           <button id="menu-settings" class="menu-btn" type="button">设置</button>
+          <button id="menu-restart" class="menu-btn" type="button">重新对局</button>
           <button id="menu-resign" class="menu-btn menu-btn--danger" type="button">认输</button>
           <button id="menu-discard-exit" class="menu-btn" type="button">不保存退出</button>
           <button id="menu-save-exit" class="menu-btn menu-btn--primary" type="button">保存退出</button>
@@ -373,13 +362,10 @@
       <div class="settings-layout">
         <nav class="settings-tabs" role="tablist" aria-label="设置分区">
           <button class="tab-btn is-active" type="button" role="tab" data-settings-tab="provider" aria-selected="true" aria-controls="settings-panel-provider">模型供应商</button>
-          <button class="tab-btn" type="button" role="tab" data-settings-tab="image" aria-selected="false" aria-controls="settings-panel-image">图 像</button>
-          <button class="tab-btn" type="button" role="tab" data-settings-tab="sound" aria-selected="false" aria-controls="settings-panel-sound">声 音</button>
-          <button class="tab-btn" type="button" role="tab" data-settings-tab="about" aria-selected="false" aria-controls="settings-panel-about">关于 · 引擎</button>
-          <div class="tabs-foot" aria-hidden="true">
-            <span class="tabs-seal">鱼</span>
-            <small>手谈与闲话</small>
-          </div>
+          <button class="tab-btn" type="button" role="tab" data-settings-tab="match" aria-selected="false" aria-controls="settings-panel-match">对局</button>
+          <button class="tab-btn" type="button" role="tab" data-settings-tab="image" aria-selected="false" aria-controls="settings-panel-image">图像</button>
+          <button class="tab-btn" type="button" role="tab" data-settings-tab="sound" aria-selected="false" aria-controls="settings-panel-sound">声音</button>
+          <button class="tab-btn" type="button" role="tab" data-settings-tab="about" aria-selected="false" aria-controls="settings-panel-about">关于</button>
         </nav>
 
         <div class="settings-body" id="settings-body">
@@ -436,6 +422,33 @@
                 <span id="models-status" class="models-status" role="status" aria-live="polite"></span>
               </div>
               <div id="models-list" class="models-list" aria-label="可选的模型"></div>
+            </div>
+          </section>
+
+          <!-- 对局 -->
+          <section class="tab-panel" id="settings-panel-match" data-settings-panel="match" role="tabpanel" hidden>
+            <header class="panel-head">
+              <h3>对局</h3>
+              <p>大肥鱼的落子节奏与形象，只在这里修改。</p>
+            </header>
+
+            <div class="field">
+              <span class="field-label" id="label-ai-delay">大肥鱼落子速度</span>
+              <div id="opt-ai-delay" class="seg seg--three" role="group" aria-labelledby="label-ai-delay">
+                <button type="button" class="seg-btn" data-ai-delay="instant" aria-pressed="false"><span>即时</span><small>立刻落子</small></button>
+                <button type="button" class="seg-btn" data-ai-delay="human" aria-pressed="false"><span>人类</span><small>每手 3–10 秒</small></button>
+                <button type="button" class="seg-btn" data-ai-delay="long" aria-pressed="false"><span>长考</span><small>每手 5–20 秒</small></button>
+              </div>
+              <p class="field-hint">选择「人类」或「长考」时，会先显示大肥鱼正在思考，再按等待时间落子；默认「人类」。</p>
+            </div>
+
+            <div class="field">
+              <span class="field-label" id="label-settings-form">大肥鱼形态</span>
+              <div id="opt-form-settings" class="seg seg--two" role="group" aria-labelledby="label-settings-form">
+                <button type="button" class="seg-btn" data-settings-form="q" aria-pressed="false"><span>Q 版</span><small>活泼粘人</small></button>
+                <button type="button" class="seg-btn" data-settings-form="mature" aria-pressed="false"><span>成熟版</span><small>从容爱逗你</small></button>
+              </div>
+              <p class="field-hint">保存后立即生效，对局中也可以改成另一种形态。</p>
             </div>
           </section>
 
@@ -504,7 +517,7 @@
           <section class="tab-panel" id="settings-panel-about" data-settings-panel="about" role="tabpanel" hidden>
             <header class="panel-head">
               <h3>关于大肥鱼GO</h3>
-              <p>一局棋，一位会聊天会撒娇的围棋娘。字里行间都认真，胜负也认真。</p>
+              <p>大肥鱼GO 的版本、素材与引擎信息。</p>
             </header>
 
             <div id="engine-info" class="engine-info">
@@ -516,11 +529,11 @@
             </div>
 
             <dl class="about-list">
-              <div><dt>版本</dt><dd id="about-version">v0.3.0 · 测试版本</dd></div>
+              <div><dt>版本</dt><dd id="about-version">v0.4.0 · 测试版本</dd></div>
               <div><dt>作者</dt><dd>测试版本 · 作者QQ：2985039856</dd></div>
               <div><dt>棋力引擎</dt><dd>KataGo（中国规则，黑贴 7.5 目 / 让子贴 0.5 目）</dd></div>
               <div><dt>主题与素材</dt><dd>木与石、卡通（geovens）；素木（Fohristiwhirl）；转播棋盘、欢乐玻璃子（upsided）——来自 Sabaki 社区，遵循各主题许可并署名作者。角色与场景素材为项目原创。</dd></div>
-              <div><dt>字体</dt><dd>霞鹜文楷 LXGW WenKai（OFL）；马善政楷体 Ma Shan Zheng（OFL）。</dd></div>
+              <div><dt>字体</dt><dd>得意黑 Smiley Sans（SIL OFL 1.1）；Noto Sans SC（SIL OFL 1.1）。</dd></div>
               <div><dt>语音与音效</dt><dd>少女反应声来自 効果音ラボ（https://soundeffect-lab.info/sound/voice/line-girl1.html），落子声来自 Pocket Sound（効果音：ポケットサウンド – https://pocket-se.info/）；其余界面与胜负提示音为本项目合成。素材仅随本作品使用，不单独再分发。</dd></div>
               <div><dt>隐私</dt><dd>DeepSeek API Key 只保存在本机主进程，不进入页面源码、日志或聊天记录。</dd></div>
             </dl>

@@ -17,6 +17,7 @@ const os = require('node:os');
 const DEFAULT_SETTINGS = Object.freeze({
   difficulty: 'relaxed',
   form: 'q',
+  aiDelay: 'human',
   sound: true,
   voice: true,
   boardSize: 9,
@@ -36,6 +37,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS);
 const DIFFICULTIES = new Set(['relaxed', 'casual', 'friendly', 'serious', 'master']);
 const FORMS = new Set(['q', 'mature']);
+const AI_DELAYS = new Set(['instant', 'human', 'long']);
 const BOARD_SIZES = new Set([9, 13, 19]);
 const COLORS = new Set(['B', 'W']);
 const COLOR_MODES = new Set(['B', 'W', 'nigiri', 'handicap']);
@@ -159,6 +161,8 @@ class Store {
         return typeof value === 'string' && DIFFICULTIES.has(value) ? value : undefined;
       case 'form':
         return typeof value === 'string' && FORMS.has(value) ? value : undefined;
+      case 'aiDelay':
+        return typeof value === 'string' && AI_DELAYS.has(value) ? value : undefined;
       case 'sound':
         return typeof value === 'boolean' ? value : undefined;
       case 'voice':
@@ -306,6 +310,7 @@ class Store {
     return {
       difficulty: this._settings.difficulty,
       form: this._settings.form,
+      aiDelay: this._settings.aiDelay,
       sound: this._settings.sound,
       voice: this._settings.voice,
       boardSize: this._settings.boardSize,

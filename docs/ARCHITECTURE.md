@@ -1,8 +1,29 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：v0.3.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 基线 `v0.2.0` = `914fa94`，v0.3 在 `v0.3-dev` 分支）
+> 版本：v0.4.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` 在 `v0.4-dev` 分支）
 > 更新：2026-12-17
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
+
+## 0.1 v0.4 更新速查（最新，优先阅读）
+
+- **设置新增「对局」页**：`index.html` 设置导航为 provider / match / image / sound / about 五页，`settings-panel-match` 含 `#opt-ai-delay`（即时/人类/长考）与 `#opt-form-settings`（Q版/成熟版）；保存按钮仍是 `#btn-save-settings`。`initialDraft()` 生成 `{theme,background,windowMode,resolution,form,aiDelay}`；选择先改 `state.draft`，保存才落盘。`saveSettingsFromModal` 用 `gameKeep` 保留进行中对局的 `boardSize/difficulty/colorMode/handicapGiver/handicapCount`，form/aiDelay 则用新值。`populateSettingsModal` 会清空 `#settings-feedback`。
+- **AI 落子速度**：`storage.js` `DEFAULT_SETTINGS.aiDelay='human'`，合法值 `instant|human|long`；`app.js` `AI_DELAY`（human 3000–10000ms，long 5000–20000ms，instant 0）。`scheduleAIMove()` 在计算 `delayMs = pickAiDelayMs()` 后先 `state.aiThinking=true; renderAllGame();`，再 `await waitAiDelay(delayMs)`，被取消或 token 变化则直接返回；`invalidateAsync()` 第一时间 `cancelAiDelay()`。等待期可开菜单；`handleResign()` 不再检查 `aiThinking`。`getState()` 新增 `aiDelay/aiDelayPlannedMs/aiDelayPending/voiceStats/boardSize/settingsOpen/settingsTab/gameConfig`。新局/续局时保存 `gameConfig={size,komi,difficulty,colorMode,handicapGiver,handicapCount}`。
+- **笑声降频**：`playVoice(emotion, opts)` 中 `happy/smirk/greeting/holding` 属于笑的语音；`opts.routine` 时直接 `voiceStats.routineLaughSkipped++` 并 return（`fireReaction` 使用）；其余情况 15 秒 `lastLaughAt` 冷却。其它情绪正常播放。测试钩子 `window.__dafeiyu.isRoutineLaughSkipped()` 返回是否跳过了 routine 笑。
+- **判断面板**：`#analysis-panel` 已移到 `.board-column` 内 `.board-head` 与 `.board-shell` 之间（流式，非悬浮）。v0.4 CSS 覆盖 `position:relative; flex:0 0 auto; width:100%; display:flex; flex-wrap:wrap; gap:1px 14px; margin:0 0 8px`；`.analysis-head` 不换行、`.analysis-body` 占中间、`.analysis-note` 占第二行。棋盘容器 `.board-shell` 为 flex:1 + container-type:size，所以判断条出现时棋盘自动缩小，收起恢复。
+- **重新对局**：`#menu-restart` 绑定 `restartGameFromMenu()`。用 `state.gameConfig` 恢复棋盘/让子；`difficulty` 用当前 `state.difficulty`；非猜先直接 `beginGame(makeConfig({}))`；猜先则清旧局/清档 → `switchScreen('title')` → `titleView='setup'` → `renderTitleView()` → `openNigiriModal()`，重新猜先。进行中的 AI 延迟/反应/存档定时器由 `invalidateAsync()` 取消。`#btn-resign` 仍不存在，认输在 `#menu-resign`。
+- **形态仅设置**：`#opt-form`、`#btn-form-toggle`、`form-toggle-text`、`toggleForm` 已删；`state.form` 是全局设置，`beginGame`/`continueGame` 不再读写 `cfg.form/saved.form`（旧存档中的 form 仅保留写出但不再生效）；`renderTitle` 不再渲染形态选择；`applySettingsToState` 更新 `state.form`，保存设置后重绘标题页/对局角色。
+- **字体与排版**：`assets/fonts/` 现仅 `SmileySans-Oblique.ttf`（2.6MB，内部 family “Smiley Sans”，v2.0.1）+ `NotoSansSC-VF.ttf`（17.8MB，family “Noto Sans SC”，可变字重 100–900）+ 两份 OFL；旧 LXGW/MaShan 已删除。`styles.css` 顶部 `@font-face` 与 `--font-body/--font-display/--font-num` 已改；`scripts/check-assets.py`（130 项）、`scripts/download-fonts.py`、`assets/fonts/README.md` 同步。正文常规字重由 Noto 可变字体接管，标题/大按钮用 Smiley Sans 自带斜切。
+- **透明顶栏/布局**：`styles.css` v0.4 段 `.app-titlebar { background:transparent; border:0; box-shadow:none }`，`.screen { top:0 }`，`.title-main { padding-top: calc(var(--titlebar-h) + …) }`，`.game-main { padding-top: calc(var(--titlebar-h) + 12px) }`；`body.is-fullscreen { --titlebar-h:0px }`。`.game-menu { inset:0; padding-top:var(--titlebar-h) }`。若改动画高度/顶栏，注意 `.title-main`/`.game-main` 的 padding-top 需一起调。
+- **图标/版本信息**：`package.json` build 顶层 `afterPack: "scripts/after-pack.js"`（不是 win 内！），`win.signAndEditExecutable:false` 保留以避免 winCodeSign 下载；`scripts/after-pack.js` 用 `scripts/tools/rcedit-x64.exe` 给 `appOutDir/大肥鱼GO.exe` 写 icon.ico + 版本字符串，失败重试 12×700ms（打包刚结束 exe 可能短暂被占用）。`scripts/build-launcher.ps1` 编译的 `大肥鱼GO.exe` 本来就是大肥鱼图标；NSIS 安装器继续用 `installerIcon`。免安装核心改名 `DafeiyuGo-core.exe` 后版本信息/图标仍保留。要重新打包：`electron-builder --dir --config.directories.output=dist-v040` 与 `electron-builder --win nsis --config.directories.output=dist-nsis-v040`。
+- **装饰文案清理**：已删 `.app-titlebar-hint`、`.title-eyebrow/.title-sub`、`.title-brush`、`.tabs-foot`、`.game-menu-kicker`、stage `<small>DAFEIYU</small>`；菜单标题改为“对局暂停”；不要为“氛围”把它们加回来（用户明确嫌 AI 腔）。
+- **v0.4 验证**：单测 88/88、KataGo 冒烟 PASS、资产检查 130 项；开发版 e2e 90/90（`test-results/v04-dev-final-log.txt`，16 图 `v04-dev-final/`）；打包版核心 90/90（`v04-pack-log.txt`）；启动器强制 `ELECTRON_RUN_AS_NODE=1` 下 16 图（`v04-wrapper/`）；NSIS 重试后安装 exit 0、安装后 90/90、卸载干净；安装后 exe 版本 0.4.0.0/图标哈希符合（`v04-installed-log.txt`、`test-results/icons-check/`）。哈希见 `docs/CHANGELOG.md` 与 `deliverables\DaFeiYuGO-0.4.0-交付说明.txt`。
+- **v0.4 接手坑**：
+  1. `afterPack` 只能写在 build 顶层，放 `win` 里 electron-builder 会报未知属性。
+  2. 本机 `winCodeSign` 下载会卡在 GitHub；不要轻易把 `signAndEditExecutable` 改回 true。要改图标/版本时直接改 `scripts/after-pack.js` 的 rcedit 参数，并在构建后用 `(Get-Item exe).VersionInfo` + `Icon.ExtractAssociatedIcon` 验证。
+  3. NSIS 安装包刚构建完立刻静默安装在本机会偶发一次 `0xC0000005`（System.dll），换新临时目录重跑同一 setup 成功（v0.3、v0.4 都遇到）；自动化验证脚本应重试一次，别误判安装包损坏。
+  4. 开启“人类/长考”后 e2e 会真实等待 3–20 秒；测试 `scheduleAIMove` 相关断言时要用 `aiDelayPlannedMs/aiDelayPending`，不要假设立刻落子。`isRoutineLaughSkipped` 会污染一次 `voiceStats.routineLaughSkipped`，是测试钩子不是 UI。
+  5. `getState()` 返回纯数据，不要把 `window.dafeiyu.getSettings()` 的 Promise 放进返回值（executeJavaScript 克隆会抛 “An object could not be cloned.”）。
+  6. 重新对局/清档后 `state.gameConfig` 会更新；旧 v0.3 存档依旧可继续（缺 `gameConfig` 由 `continueGame` 重建；旧 `form` 字段忽略，改用设置里的形态）。
 
 ## 0. v0.3 改版速查（接手先读）
 
@@ -89,10 +110,10 @@ DafeiyuGo/
 │  └─ sounds/                  manifest.json + 9 个 WAV 音效 + 16 个语音 WAV
 ├─ vendor/katago/runtime/      katago.exe、model.txt.gz、analysis.cfg、DLL
 ├─ test/
-│  ├─ unit/                    88 项后端 / 规则 / 提示词单测（v0.3 含自然台词/身份/空闲提醒/海边回归）
+│  ├─ unit/                    88 项后端 / 规则 / 提示词 / storage（含 v0.4 aiDelay）单测
 │  ├─ katago-smoke.js          真实 KataGo 冒烟
 │  ├─ deepseek-mock.js         本地 mock HTTP 验证 DeepSeek 客户端与状态机
-│  └─ electron-smoke.js        v0.3 真实 Electron e2e（63 项，覆盖新首页/菜单/归属点/新音频）
+│  └─ electron-smoke.js        v0.4 真实 Electron e2e（90 项，覆盖新字体/透明顶栏/对局设置/延迟/重新对局）
 ├─ test-results/               测试日志、截图、验收产物（不打包）
 └─ deliverables/               已验证成品（免安装目录 + zip；安装包见交付说明）
 ```
@@ -369,6 +390,9 @@ DafeiyuGo/
 | v0.3 打包版核心 e2e | **ALL 63 CHECKS PASSED** | `test-results\v03-pack-log.txt`、`test-results\v03-pack\` |
 | v0.3 打包启动器 | 退出正常、12 张截图 | 强制 `ELECTRON_RUN_AS_NODE=1` 下拉起 `大肥鱼GO.exe --smoke-test`，`test-results\v03-wrapper\` |
 | v0.3 安装包 | 安装 exit 0 → 安装后 e2e **63/63** → 卸载 exit 0，残留 0/快捷方式/注册表项清除 | `test-results\v03-installed-log.txt`、`test-results\v03-installed\`；首次即时安装曾遇一次瞬态 `0xC0000005`，换新目录重试成功 |
+| v0.4 开发版 e2e | **ALL 90 CHECKS PASSED** | `test-results\v04-dev-final-log.txt`、`test-results\v04-dev-final\`（16 张截图） |
+| v0.4 打包版核心 e2e | **ALL 90 CHECKS PASSED** | `test-results\v04-pack-log.txt`、`test-results\v04-pack\`；打包启动器强制 `ELECTRON_RUN_AS_NODE=1` 下 16 张图（`v04-wrapper\`） |
+| v0.4 安装包 | 重试后安装 exit 0 → 安装后 e2e **90/90** → 卸载 exit 0 残留 0 | `test-results\v04-installed-log.txt`、`v04-installed\`；安装后 `大肥鱼GO.exe` 版本 0.4.0.0/图标为 大肥鱼（`icons-check\v04-installed-app.png`）；首次即时安装仍偶发一次 `0xC0000005` |
 
 未验证 / 已知限制：
 

@@ -52,6 +52,7 @@ test('Store: 新目录默认设置（v0.2 全部新字段）与 sanitized 形状
     assert.deepEqual(DEFAULT_SETTINGS, {
       difficulty: 'relaxed',
       form: 'q',
+      aiDelay: 'human',
       sound: true,
       voice: true,
       boardSize: 9,
@@ -70,6 +71,7 @@ test('Store: 新目录默认设置（v0.2 全部新字段）与 sanitized 形状
     assert.deepEqual(s, {
       difficulty: 'relaxed',
       form: 'q',
+      aiDelay: 'human',
       sound: true,
       voice: true,
       boardSize: 9,
@@ -103,6 +105,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     const updated = store.saveSettings({
       difficulty: 'master',
       form: 'mature',
+      aiDelay: 'long',
       sound: false,
       voice: false,
       boardSize: 13,
@@ -120,6 +123,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     });
     assert.equal(updated.difficulty, 'master');
     assert.equal(updated.form, 'mature');
+    assert.equal(updated.aiDelay, 'long');
     assert.equal(updated.sound, false);
     assert.equal(updated.voice, false);
     assert.equal(updated.boardSize, 13);
@@ -140,6 +144,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     const invalid = store.saveSettings({
       difficulty: 'impossible',
       form: 'chibi',
+      aiDelay: 'slow',
       sound: 'yes',
       voice: 1,
       boardSize: 7,
@@ -158,6 +163,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     });
     assert.equal(invalid.difficulty, 'master');
     assert.equal(invalid.form, 'mature');
+    assert.equal(invalid.aiDelay, 'long');
     assert.equal(invalid.sound, false);
     assert.equal(invalid.voice, false);
     assert.equal(invalid.boardSize, 13);
