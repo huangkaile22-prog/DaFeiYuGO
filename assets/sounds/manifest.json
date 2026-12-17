@@ -4,6 +4,7 @@
     "stoneWhite": "stone-white.wav",
     "capture": "capture.wav",
     "uiClick": "ui-click.wav",
+    "uiOption": "ui-option.wav",
     "uiOpen": "ui-open.wav",
     "undo": "undo.wav",
     "notify": "notify.wav",
@@ -12,36 +13,33 @@
   },
   "voices": {
     "greeting": [
-      "voice-greeting-1.wav",
-      "voice-greeting-2.wav"
+      "voice-happy-giggle.wav"
     ],
     "happy": [
-      "voice-happy-1.wav",
-      "voice-happy-2.wav"
+      "voice-happy-laugh.wav",
+      "voice-happy-giggle.wav"
     ],
     "smirk": [
-      "voice-smirk-1.wav",
-      "voice-smirk-2.wav"
+      "voice-happy-giggle.wav",
+      "voice-happy-laugh.wav"
     ],
     "coquettish": [
-      "voice-coquettish-1.wav",
-      "voice-coquettish-2.wav"
+      "voice-surprised-soft.wav",
+      "voice-sad-choke.wav"
     ],
     "surprised": [
-      "voice-surprised-1.wav",
-      "voice-surprised-2.wav"
+      "voice-surprised-short.wav",
+      "voice-surprised-soft.wav"
     ],
     "pout": [
-      "voice-pout-1.wav",
-      "voice-pout-2.wav"
+      "voice-sad-sob.wav",
+      "voice-sad-choke.wav"
     ],
     "thinking": [
-      "voice-thinking-1.wav",
-      "voice-thinking-2.wav"
+      "voice-surprised-soft.wav"
     ],
     "holding": [
-      "voice-holding-1.wav",
-      "voice-holding-2.wav"
+      "voice-happy-giggle.wav"
     ]
   }
 }

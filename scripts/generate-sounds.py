@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-大肥鱼GO v0.2 — 本地合成音效 + 声音清单（simple任务执行员）
+大肥鱼GO v0.3 — 本地合成音效 + 声音清单（simple任务执行员）
 
-生成 assets/sounds/ 下的 9 个音效 WAV（16-bit PCM、单声道 44.1kHz、短促 ≤0.6s）：
-  stone-black.wav  stone-white.wav  capture.wav  ui-click.wav  ui-open.wav
-  undo.wav  notify.wav  win.wav  lose.wav
-并写出 assets/sounds/manifest.json（effects + voices；voices 由 generate-voices.ps1 生成后扫描文件名）。
+v0.3 变化：
+  - effects 键在 v0.2 的 9 个基础上新增 uiOption（选项/设置项点击的清脆声），共 10 键；
+  - stoneBlack / stoneWhite 改用用户提供的围棋落子声（由 scripts/prepare-audio-v03.py 从
+    用户素材生成 stone-black.wav / stone-white.wav），本脚本不再合成棋子声；
+  - capture / undo / notify / win / lose / uiClick / uiOpen / uiOption 重新合成为「清脆、短促、
+    不刺耳」的音色：高频噪声瞬态干净、木质/木琴/玻璃模态非谐波、快速衰减、无长混响；
+  - voices 映射改为用户提供的 8 个反应语音（真人素材，见 ATTRIBUTION-v0.3.md），不再使用
+    SAPI 合成女声；本脚本只把映射写入 manifest.json，不生成语音。
+  - 输出 16-bit PCM、单声道 44.1kHz WAV；manifest 固定引用 assets/sounds/ 下的文件名。
 
-设计：不用纯正弦电子音——每个声音由「短噪声脉冲 + 多个非谐波阻尼模态（木质/木条共振）+
-低频击体 + 少量回声/二次触碰」组成，快速衰减，接近木石落子、木片轻敲的质感。
-全部由 numpy 合成，可重复运行（固定随机种子），不联网、不引用外部音频。
-
-用法: python scripts/generate-sounds.py
+用法: python scripts/generate-sounds.py      （只重新合成 8 个合成音效并写 manifest.json）
+      python scripts/prepare-audio-v03.py    （导入用户语音/落子声 + 自动调用本脚本）
 """
 
 from __future__ import annotations
@@ -27,13 +29,14 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "assets" / "sounds"
 SR = 44100
-VOICE_KEYS = ["greeting", "happy", "smirk", "coquettish", "surprised", "pout", "thinking", "holding"]
 
+# manifest effects：10 个键（保持 v0.2 的 9 个顺序，uiOption 追加在 uiClick 之后）
 EFFECTS = {
     "stoneBlack": "stone-black.wav",
     "stoneWhite": "stone-white.wav",
     "capture": "capture.wav",
     "uiClick": "ui-click.wav",
+    "uiOption": "ui-option.wav",
     "uiOpen": "ui-open.wav",
     "undo": "undo.wav",
     "notify": "notify.wav",
@@ -41,9 +44,24 @@ EFFECTS = {
     "lose": "lose.wav",
 }
 
+# manifest voices：8 个情绪键，全部指向用户提供的 8 个反应语音（4 个文件可复用）
+VOICES = {
+    "greeting": ["voice-happy-giggle.wav"],
+    "happy": ["voice-happy-laugh.wav", "voice-happy-giggle.wav"],
+    "smirk": ["voice-happy-giggle.wav", "voice-happy-laugh.wav"],
+    "coquettish": ["voice-surprised-soft.wav", "voice-sad-choke.wav"],
+    "surprised": ["voice-surprised-short.wav", "voice-surprised-soft.wav"],
+    "pout": ["voice-sad-sob.wav", "voice-sad-choke.wav"],
+    "thinking": ["voice-surprised-soft.wav"],
+    "holding": ["voice-happy-giggle.wav"],
+}
+
+VOICE_KEYS = list(VOICES.keys())
+STONE_FILES = ("stone-black.wav", "stone-white.wav")
+
 
 # --------------------------------------------------------------------------- #
-# 基础 DSP
+# 基础 DSP（短促、干净、不刺耳）
 # --------------------------------------------------------------------------- #
 
 def db(x):
@@ -51,7 +69,7 @@ def db(x):
 
 
 def fft_band(x, lo, hi, order=2):
-    """FFT 域平滑带通（Butterworth 形状），避免低/高频刺耳。"""
+    """FFT 域平滑带通（Butterworth 形状）。"""
     n = len(x)
     X = np.fft.rfft(x)
     f = np.fft.rfftfreq(n, 1.0 / SR)
@@ -60,14 +78,20 @@ def fft_band(x, lo, hi, order=2):
     return np.fft.irfft(X * g, n)
 
 
-def modes(t, freqs, amps, decays, phases):
-    y = np.zeros_like(t)
-    for f, a, d, p in zip(freqs, amps, decays, phases):
-        y += a * np.exp(-t / d) * np.sin(2.0 * np.pi * f * t + p)
-    return y
+def fft_lowpass(x, cutoff, order=2):
+    n = len(x)
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    g = 1.0 / np.sqrt(1.0 + (f / cutoff) ** (2 * order))
+    return np.fft.irfft(X * g, n)
 
 
-def fade_edges(x, fin_ms=0.6, fout_ms=8.0):
+def peak_norm(x, peak=1.0):
+    m = float(np.max(np.abs(x)))
+    return x * (peak / m) if m > 0 else x
+
+
+def fade_edges(x, fin_ms=0.5, fout_ms=8.0):
     n = len(x)
     ni = min(n, max(1, int(SR * fin_ms / 1000.0)))
     no = min(n, max(1, int(SR * fout_ms / 1000.0)))
@@ -76,22 +100,22 @@ def fade_edges(x, fin_ms=0.6, fout_ms=8.0):
     return x
 
 
-def finish(x, dur, peak_db, fin_ms=0.6, fout_ms=10.0, seed=None):
-    """截断/补零到 dur 秒，做首尾淡入淡出，并按峰值 dBFS 归一化。"""
+def finish(x, dur, peak_db, fin_ms=0.5, fout_ms=10.0, lp=9000.0):
+    """低通去毛刺 → 截断/补零到 dur → 首尾淡入淡出 → 峰值归一化。"""
     n = int(round(SR * dur))
+    x = np.asarray(x, dtype=np.float64)
     if len(x) < n:
         x = np.concatenate([x, np.zeros(n - len(x))])
-    x = x[:n].astype(np.float64).copy()
-    x -= np.mean(x) * 0.0  # 保留直流极小；不做强去直流以免削掉击体
+    x = x[:n].copy()
+    x = fft_lowpass(x, lp, order=2)
     x = fade_edges(x, fin_ms, fout_ms)
-    peak = np.max(np.abs(x))
-    if peak > 0:
-        x = x / peak * db(peak_db)
+    pk = float(np.max(np.abs(x)))
+    if pk > 0:
+        x = x / pk * db(peak_db)
     return x
 
 
 def place(buf, x, start_s, gain=1.0):
-    """把 x 按增益叠加到 buf 的 start_s 秒处。"""
     i = int(round(start_s * SR))
     if i >= len(buf):
         return
@@ -109,219 +133,197 @@ def write_wav(path, x):
 
 
 # --------------------------------------------------------------------------- #
-# 音效合成
+# 清脆音色元件
 # --------------------------------------------------------------------------- #
 
-def wood_hit(rng, dur, f_body, click_center, click_gain=1.0, body_gain=1.0,
-             click_decay=0.0018, body_decay=0.040, thump_gain=0.35,
-             bounce_gain=0.14, bounce_s=0.013, tick_gain=0.8):
-    """一次木质/石质轻碰：高频噪声点击 + 非谐波阻尼模态 + 低频击体 + 轻微二次回弹。"""
+def clean_tick(rng, dur, tick_lo, tick_hi, tick_decay, modes, tick_gain=1.0,
+               low=None, lp=9000.0):
+    """干净的瞬态点击：带通噪声脉冲 + 若干短衰减非谐波模态 + 可选低频击体。
+    modes: [(freq, amp, decay_s), ...]；low: (freq, amp, decay_s)。"""
     n = int(round(SR * dur))
     t = np.arange(n) / SR
-
-    # 高频噪声点击（带通，极快衰减）
-    nz = rng.standard_normal(n)
-    click = fft_band(nz, click_center * 0.55, click_center * 2.4, order=2) * np.exp(-t / click_decay)
-    # 极短宽带 tick，让起音更「实」
-    tick = fft_band(rng.standard_normal(n), 1100.0, 7500.0, order=2) * np.exp(-t / 0.00085)
-
-    # 木质模态：基频与 4 个非谐波泛音（略微随机失谐）
-    ratios = np.array([1.0, 2.17, 3.61, 5.24, 7.86])
-    jitter = rng.uniform(0.97, 1.03, size=len(ratios))
-    freqs = f_body * ratios * jitter
-    amps = np.array([1.0, 0.62, 0.40, 0.25, 0.14]) * rng.uniform(0.9, 1.1, size=len(ratios))
-    decays = body_decay * np.array([1.35, 1.0, 0.68, 0.46, 0.30])
-    phases = rng.uniform(0.0, 0.35, size=len(ratios))
-    body = modes(t, freqs, amps, decays, phases)
-
-    # 低频击体（被手/棋盘吸收的闷响）
-    thump = thump_gain * np.exp(-t / (body_decay * 1.25)) * np.sin(2.0 * np.pi * f_body * 0.43 * t + 0.4)
-    thump += 0.35 * thump_gain * np.exp(-t / 0.012) * np.sin(2.0 * np.pi * f_body * 0.71 * t + 1.1)
-
-    x = (tick_gain * tick + 0.9 * click_gain * click + body_gain * body + thump)
-
-    # 轻微二次回弹（棋子/木片在盘面轻弹一下）
-    if bounce_gain > 0 and bounce_s > 0:
-        k = int(round(bounce_s * SR))
-        if k < n - 16:
-            b = x[: n - k].copy()
-            # 回弹更轻、更闷
-            b *= np.exp(-np.arange(len(b)) / SR / 0.035)
-            x[k:] += bounce_gain * b
-    return x
+    nz = fft_band(rng.standard_normal(n), tick_lo, tick_hi, order=2)
+    nz = nz / max(1e-9, float(np.max(np.abs(nz))))
+    y = tick_gain * nz * np.exp(-t / tick_decay)
+    for f, a, d in modes:
+        y += a * np.exp(-t / d) * np.sin(2.0 * np.pi * f * t + rng.uniform(0.0, 0.3))
+    if low is not None:
+        f, a, d = low
+        y += a * np.exp(-t / d) * np.sin(2.0 * np.pi * f * t + 0.5)
+    return fft_lowpass(y, lp, order=2)
 
 
-def synth_stone_black(rng):
-    dur = 0.20
-    x = wood_hit(rng, dur, f_body=315.0, click_center=2450.0, click_gain=1.0, body_gain=1.0,
-                 click_decay=0.0019, body_decay=0.046, thump_gain=0.42,
-                 bounce_gain=0.15, bounce_s=0.0145, tick_gain=0.9)
-    return finish(x, dur, -2.0, fout_ms=16.0)
+def chime(rng, freq, dur, decay, bright=1.0, kind="bell", lp=9000.0):
+    """清脆的铃/木琴式单音：基频 + 非谐波泛音 + 极短拨片噪声，快速衰减。"""
+    n = int(round(SR * dur))
+    t = np.arange(n) / SR
+    if kind == "bell":  # 玻璃/铃：1 : 2.756 : 5.404 : 8.933
+        ratios = [1.0, 2.756, 5.404, 8.933]
+        amps = [1.0, 0.22 * bright, 0.07 * bright, 0.025 * bright]
+        dscale = [1.0, 0.55, 0.35, 0.22]
+    else:               # 木琴/木条：1 : 2 : 3.92 : 6.1
+        ratios = [1.0, 2.0, 3.92, 6.1]
+        amps = [1.0, 0.30 * bright, 0.11 * bright, 0.04 * bright]
+        dscale = [1.0, 0.60, 0.40, 0.28]
+    y = np.zeros(n)
+    for r, a, ds in zip(ratios, amps, dscale):
+        f = freq * r * (1.0 + rng.uniform(-0.0015, 0.0015))
+        if f > 9500.0:
+            continue
+        y += a * np.exp(-t / (decay * ds)) * np.sin(2.0 * np.pi * f * t + rng.uniform(0.0, 0.25))
+    nz = fft_band(rng.standard_normal(n), 1800.0, 5500.0, order=2)
+    nz = nz / max(1e-9, float(np.max(np.abs(nz))))
+    y += 0.10 * nz * np.exp(-t / 0.0022)
+    return fft_lowpass(y, lp, order=2)
 
 
-def synth_stone_white(rng):
-    dur = 0.20
-    x = wood_hit(rng, dur, f_body=392.0, click_center=3100.0, click_gain=1.0, body_gain=0.85,
-                 click_decay=0.0017, body_decay=0.036, thump_gain=0.28,
-                 bounce_gain=0.11, bounce_s=0.0115, tick_gain=0.85)
-    return finish(x, dur, -2.5, fout_ms=16.0)
+# --------------------------------------------------------------------------- #
+# 8 个合成音效
+# --------------------------------------------------------------------------- #
+
+def synth_ui_click(rng):
+    """按钮轻点：短促木质点击，约 45ms 主体 + 静音尾。"""
+    dur = 0.08
+    x = clean_tick(rng, dur, 1400.0, 5200.0, 0.0013,
+                   modes=[(740.0, 0.55, 0.011), (1720.0, 0.30, 0.006), (3150.0, 0.14, 0.0035)],
+                   tick_gain=1.0, low=(260.0, 0.16, 0.010))
+    return finish(x, dur, -10.0, fout_ms=8.0, lp=8500.0)
+
+
+def synth_ui_option(rng):
+    """选项/设置项点击：比 uiClick 更高、更清亮的一颗短促玻璃木琴点（约 70ms 主体）。"""
+    dur = 0.12
+    x = clean_tick(rng, dur, 2600.0, 6800.0, 0.0010,
+                   modes=[(1568.0, 0.50, 0.030), (3136.0, 0.20, 0.015), (4700.0, 0.07, 0.007)],
+                   tick_gain=1.0, low=(420.0, 0.07, 0.008))
+    return finish(x, dur, -10.0, fout_ms=14.0, lp=9500.0)
 
 
 def synth_capture(rng):
-    dur = 0.34
+    """提子：三下迅速连续的清脆轻碰（约 0.25s），逐次变轻变高，无长尾。"""
+    dur = 0.25
     buf = np.zeros(int(round(SR * dur)))
-    # 迅速连续的 3 下轻碰（把被提的棋子拿起来）
-    specs = [(0.000, 360.0, 2900.0, 0.85, 0.036),
-             (0.058, 430.0, 3300.0, 0.68, 0.030),
-             (0.108, 505.0, 3700.0, 0.52, 0.026)]
-    for i, (st, f0, cc, g, bd) in enumerate(specs):
-        hit = wood_hit(rng, 0.11, f_body=f0, click_center=cc, click_gain=0.9, body_gain=0.8,
-                       click_decay=0.0014, body_decay=bd, thump_gain=0.18,
-                       bounce_gain=0.06, bounce_s=0.008, tick_gain=0.8)
-        hit = finish(hit, 0.11, -6.0 - i * 1.5, fout_ms=16.0)
-        place(buf, hit, st, gain=g)
-    return finish(buf, dur, -4.5, fout_ms=14.0)
-
-
-def synth_ui_click(rng):
-    dur = 0.20
-    x = wood_hit(rng, dur, f_body=560.0, click_center=1900.0, click_gain=0.75, body_gain=1.0,
-                 click_decay=0.0014, body_decay=0.017, thump_gain=0.12,
-                 bounce_gain=0.0, bounce_s=0.0, tick_gain=0.55)
-    return finish(x, dur, -9.0, fout_ms=12.0)
-
-
-def synth_ui_open(rng):
-    dur = 0.30
-    n = int(round(SR * dur))
-    t = np.arange(n) / SR
-    # 纸张/木盖轻掀：带通噪声，中心频率随时间由低到高滑动（用两段带通交叉淡化模拟）
-    nz = rng.standard_normal(n)
-    lo = fft_band(nz, 500.0, 1500.0, order=2)
-    hi = fft_band(nz, 900.0, 2600.0, order=2)
-    mix = np.clip(t / 0.12, 0.0, 1.0)
-    whoosh = (lo * (1.0 - mix) + hi * mix * 0.85)
-    # 包络：20ms 起音，随后自然衰减
-    env = np.minimum(t / 0.022, 1.0) * np.exp(-np.maximum(t - 0.022, 0.0) / 0.075)
-    whoosh = whoosh * env
-    # 起始处一声很轻的木沿轻触 + 末端一声更轻的合上声
-    tap = finish(wood_hit(rng, 0.06, f_body=430.0, click_center=1700.0, click_gain=0.5, body_gain=0.7,
-                          click_decay=0.0012, body_decay=0.013, thump_gain=0.1, bounce_gain=0.0,
-                          tick_gain=0.35), 0.06, -12.0, fout_ms=10.0)
-    buf = np.zeros(n)
-    place(buf, whoosh / max(1e-9, np.max(np.abs(whoosh))), 0.0, gain=0.75)
-    place(buf, tap, 0.0, gain=0.55)
-    place(buf, tap, 0.195, gain=0.35)
-    return finish(buf, dur, -10.0, fout_ms=18.0)
+    specs = [(0.000, 1100.0, 1.00), (0.048, 1300.0, 0.82), (0.090, 1520.0, 0.64)]
+    for st, f0, g in specs:
+        tick = clean_tick(rng, 0.075, 2200.0, 6500.0, 0.0009,
+                          modes=[(f0, 0.45, 0.012), (f0 * 2.0, 0.22, 0.008), (f0 * 3.0, 0.09, 0.005)],
+                          tick_gain=1.0, low=(f0 * 0.28, 0.10, 0.008))
+        tick = finish(tick, 0.075, -7.0, fout_ms=14.0, lp=9000.0)
+        place(buf, tick, st, gain=g)
+    return finish(buf, dur, -7.0, fout_ms=14.0)
 
 
 def synth_undo(rng):
-    dur = 0.24
-    buf = np.zeros(int(round(SR * dur)))
-    # 一声轻「回退」：柔和的带通噪声由高到低 + 两下很轻的木片声（音高下行）
-    n = len(buf)
+    """悔棋/回退：轻气声 + 两下音高下行的清脆小木片（约 0.22s）。"""
+    dur = 0.22
+    n = int(round(SR * dur))
+    buf = np.zeros(n)
+    t = np.arange(n) / SR
+    nz = fft_band(rng.standard_normal(n), 1900.0, 5000.0, order=2)
+    nz = nz / max(1e-9, float(np.max(np.abs(nz))))
+    env = np.minimum(t / 0.018, 1.0) * np.exp(-np.maximum(t - 0.018, 0.0) / 0.055)
+    place(buf, nz * env, 0.0, gain=0.42)
+    for st, f0, g in ((0.015, 1320.0, 0.95), (0.085, 990.0, 0.80)):
+        tick = clean_tick(rng, 0.07, 2000.0, 5600.0, 0.0011,
+                          modes=[(f0, 0.55, 0.016), (f0 * 2.0, 0.22, 0.009), (f0 * 3.0, 0.08, 0.005)],
+                          tick_gain=0.9, low=(f0 * 0.30, 0.10, 0.009))
+        tick = finish(tick, 0.07, -10.0, fout_ms=14.0, lp=9000.0)
+        place(buf, tick, st, gain=g)
+    return finish(buf, dur, -11.0, fout_ms=16.0)
+
+
+def synth_ui_open(rng):
+    """弹窗/开合：短促干净的轻「噗」+ 很短的空气感（约 0.20s）。"""
+    dur = 0.20
+    n = int(round(SR * dur))
+    buf = np.zeros(n)
     t = np.arange(n) / SR
     nz = rng.standard_normal(n)
-    lo = fft_band(nz, 350.0, 1200.0, order=2)
-    hi = fft_band(nz, 700.0, 2100.0, order=2)
-    mix = np.clip(t / 0.16, 0.0, 1.0)
-    sw = (hi * (1.0 - mix) + lo * mix)
-    env = np.minimum(t / 0.03, 1.0) * np.exp(-np.maximum(t - 0.03, 0.0) / 0.065)
-    sw = sw * env
-    place(buf, sw / max(1e-9, np.max(np.abs(sw))), 0.0, gain=0.55)
-    for i, (st, f0) in enumerate([(0.020, 520.0), (0.095, 395.0)]):
-        tap = finish(wood_hit(rng, 0.085, f_body=f0, click_center=1700.0, click_gain=0.45, body_gain=0.9,
-                              click_decay=0.0012, body_decay=0.020, thump_gain=0.12, bounce_gain=0.0,
-                              tick_gain=0.3), 0.085, -11.0 - i * 2.0, fout_ms=12.0)
-        place(buf, tap, st, gain=0.75)
-    return finish(buf, dur, -10.0, fout_ms=16.0)
-
-
-def kalimba_note(rng, freq, dur, decay=0.16, bright=1.0):
-    """木条/拇指琴式音色：基频 + 非谐波泛音 + 极短拨片噪声。"""
-    n = int(round(SR * dur))
-    t = np.arange(n) / SR
-    ratios = np.array([1.0, 2.0, 3.92, 6.15, 9.1])
-    amps = np.array([1.0, 0.30 * bright, 0.22 * bright, 0.10 * bright, 0.05 * bright])
-    decays = decay * np.array([1.0, 0.55, 0.32, 0.20, 0.12])
-    phases = rng.uniform(0.0, 0.25, size=len(ratios))
-    tone = modes(t, freq * ratios * rng.uniform(0.997, 1.003, size=len(ratios)), amps, decays, phases)
-    # 起音：极短的木片/拨片噪声
-    pluck = fft_band(rng.standard_normal(n), 1400.0, 5200.0, order=2) * np.exp(-t / 0.0035)
-    x = tone + 0.22 * pluck
-    # 轻微的低八度暖底
-    x += 0.18 * np.exp(-t / (decay * 1.1)) * np.sin(2.0 * np.pi * freq * 0.5 * t + 0.2)
-    return x
+    lo = fft_band(nz, 900.0, 2400.0, order=2)
+    hi = fft_band(nz, 1800.0, 4800.0, order=2)
+    lo = lo / max(1e-9, float(np.max(np.abs(lo))))
+    hi = hi / max(1e-9, float(np.max(np.abs(hi))))
+    mix = np.clip(t / 0.075, 0.0, 1.0)
+    sw = (lo * (1.0 - mix) + hi * mix * 0.85)
+    env = np.minimum(t / 0.012, 1.0) * np.exp(-np.maximum(t - 0.012, 0.0) / 0.060)
+    place(buf, sw * env, 0.0, gain=0.55)
+    pop = clean_tick(rng, 0.06, 1500.0, 4800.0, 0.0012,
+                     modes=[(880.0, 0.50, 0.014), (1760.0, 0.22, 0.008)],
+                     tick_gain=0.8, low=(520.0, 0.20, 0.018))
+    pop = finish(pop, 0.06, -11.0, fout_ms=12.0, lp=8500.0)
+    place(buf, pop, 0.0, gain=0.70)
+    return finish(buf, dur, -11.0, fout_ms=18.0)
 
 
 def synth_notify(rng):
-    dur = 0.46
+    """提示：两颗清脆的铃/木琴音 C6 → E6（约 0.36s），短衰减。"""
+    dur = 0.36
     buf = np.zeros(int(round(SR * dur)))
-    n1 = finish(kalimba_note(rng, 783.99, 0.40, decay=0.11, bright=0.9), 0.40, -8.0, fout_ms=24.0)
-    n2 = finish(kalimba_note(rng, 1046.50, 0.32, decay=0.085, bright=0.8), 0.32, -9.5, fout_ms=20.0)
+    n1 = finish(chime(rng, 1046.5, 0.30, 0.075, bright=0.9, kind="bell"), 0.30, -9.0, fout_ms=22.0)
+    n2 = finish(chime(rng, 1318.5, 0.27, 0.080, bright=0.8, kind="bell"), 0.27, -10.5, fout_ms=20.0)
     place(buf, n1, 0.0, gain=1.0)
-    place(buf, n2, 0.115, gain=0.85)
-    return finish(buf, dur, -7.5, fout_ms=20.0)
+    place(buf, n2, 0.085, gain=0.85)
+    return finish(buf, dur, -9.0, fout_ms=22.0, lp=9000.0)
 
 
 def synth_win(rng):
-    dur = 0.60
+    """胜局：上行四音 C5–E5–G5–C6 清脆木琴/铃音（0.56s），起音干净、衰减快。"""
+    dur = 0.56
     buf = np.zeros(int(round(SR * dur)))
-    notes = [(0.000, 523.25, 0.34, 0.14, -7.0),
-             (0.085, 659.25, 0.30, 0.13, -7.5),
-             (0.170, 783.99, 0.30, 0.13, -8.0),
-             (0.255, 1046.50, 0.345, 0.16, -6.5)]
+    notes = [(0.000, 523.25, 0.30, 0.110, -8.0),
+             (0.075, 659.25, 0.28, 0.105, -8.5),
+             (0.150, 783.99, 0.28, 0.105, -9.0),
+             (0.225, 1046.50, 0.335, 0.135, -7.0)]
     for st, f, d, dec, pk in notes:
-        note = finish(kalimba_note(rng, f, d, decay=dec, bright=1.0), d, pk, fout_ms=26.0)
+        note = finish(chime(rng, f, d, dec, bright=1.0, kind="bell"), d, pk, fout_ms=24.0, lp=9000.0)
         place(buf, note, st, gain=1.0)
-    # 最后一音加一点高八度泛音余韵（仍在 0.6s 内）
-    tail = finish(kalimba_note(rng, 1567.98, 0.22, decay=0.075, bright=0.6), 0.22, -13.0, fout_ms=18.0)
-    place(buf, tail, 0.255, gain=0.6)
-    return finish(buf, dur, -5.0, fout_ms=26.0)
+    tail = finish(chime(rng, 1567.98, 0.20, 0.070, bright=0.6, kind="bell"), 0.20, -14.0, fout_ms=18.0)
+    place(buf, tail, 0.225, gain=0.55)
+    return finish(buf, dur, -6.5, fout_ms=24.0, lp=9000.0)
 
 
 def synth_lose(rng):
-    dur = 0.60
+    """败局：下行三音 A4–F4–D4 柔和清脆木琴音（0.54s），亮度较低、不刺耳。"""
+    dur = 0.54
     buf = np.zeros(int(round(SR * dur)))
-    notes = [(0.000, 440.00, 0.36, 0.15, -8.5),
-             (0.115, 349.23, 0.34, 0.15, -9.0),
-             (0.230, 293.66, 0.37, 0.17, -8.5)]
+    notes = [(0.000, 440.00, 0.32, 0.130, -9.5),
+             (0.100, 349.23, 0.32, 0.135, -10.0),
+             (0.200, 293.66, 0.34, 0.160, -9.5)]
     for st, f, d, dec, pk in notes:
-        note = finish(kalimba_note(rng, f, d, decay=dec, bright=0.55), d, pk, fout_ms=26.0)
+        note = finish(chime(rng, f, d, dec, bright=0.55, kind="wood"), d, pk, fout_ms=24.0, lp=8000.0)
         place(buf, note, st, gain=1.0)
-    # 低八度暖底轻轻托住
-    n = len(buf)
-    t = np.arange(n) / SR
-    pad = 0.10 * np.exp(-t / 0.25) * (np.sin(2 * np.pi * 146.83 * t + 0.3) + 0.4 * np.sin(2 * np.pi * 220.0 * t + 1.0))
-    pad *= np.minimum(t / 0.08, 1.0)
-    buf += pad
-    return finish(buf, dur, -6.5, fout_ms=30.0)
+    return finish(buf, dur, -8.5, fout_ms=28.0, lp=8500.0)
 
 
 # --------------------------------------------------------------------------- #
 
 SYNTHS = [
-    ("stone-black.wav", synth_stone_black, 0.20),
-    ("stone-white.wav", synth_stone_white, 0.20),
-    ("capture.wav", synth_capture, 0.34),
-    ("ui-click.wav", synth_ui_click, 0.20),
-    ("ui-open.wav", synth_ui_open, 0.30),
-    ("undo.wav", synth_undo, 0.24),
-    ("notify.wav", synth_notify, 0.46),
-    ("win.wav", synth_win, 0.60),
-    ("lose.wav", synth_lose, 0.60),
+    ("capture.wav", synth_capture, 0.25),
+    ("ui-click.wav", synth_ui_click, 0.08),
+    ("ui-option.wav", synth_ui_option, 0.12),
+    ("ui-open.wav", synth_ui_open, 0.20),
+    ("undo.wav", synth_undo, 0.22),
+    ("notify.wav", synth_notify, 0.36),
+    ("win.wav", synth_win, 0.56),
+    ("lose.wav", synth_lose, 0.54),
 ]
 
 
-def scan_voices():
-    voices = {}
-    for key in VOICE_KEYS:
-        files = sorted(
-            p.name for p in OUT_DIR.glob(f"voice-{key}-*.wav")
-            if p.name[len(f"voice-{key}-"):-4].isdigit()
-        )
-        voices[key] = files
-    return voices
+def wav_stats(path):
+    with wave.open(str(path), "rb") as w:
+        n, sr, ch, sw = w.getnframes(), w.getframerate(), w.getnchannels(), w.getsampwidth()
+        x = np.frombuffer(w.readframes(n), dtype="<i2").astype(np.float32) / 32768.0
+    peak = float(np.max(np.abs(x))) if len(x) else 0.0
+    rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
+    return {"dur": n / sr, "sr": sr, "ch": ch, "bits": sw * 8, "peak_db": 20 * np.log10(peak + 1e-12),
+            "rms_db": 20 * np.log10(rms + 1e-12)}
+
+
+def write_manifest():
+    manifest = {"effects": EFFECTS, "voices": VOICES}
+    (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                                           encoding="utf-8", newline="\n")
+    return manifest
 
 
 def main():
@@ -330,27 +332,38 @@ def main():
     except Exception:  # noqa: BLE001
         pass
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    print("== 合成音效（44.1kHz / 16-bit / mono）==")
+    print("== 合成 v0.3 清脆音效（44.1kHz / 16-bit / mono）==")
     for i, (name, fn, dur) in enumerate(SYNTHS):
-        rng = np.random.default_rng(20261217 + i * 97)
+        rng = np.random.default_rng(2026121703 + i * 131)
         x = fn(rng)
         assert len(x) == int(round(SR * dur)), (name, len(x), dur)
-        path = OUT_DIR / name
-        write_wav(path, x)
-        rms = float(np.sqrt(np.mean(x ** 2)))
-        print(f"  {name:16s} {len(x)/SR:.3f}s peak={20*np.log10(np.max(np.abs(x))+1e-12):6.2f} dBFS "
-              f"rms={20*np.log10(rms+1e-12):6.2f} dBFS {path.stat().st_size:,} bytes")
+        write_wav(OUT_DIR / name, x)
+        st = wav_stats(OUT_DIR / name)
+        # 高频能量占比（>6kHz），用于确认不刺耳
+        spec = np.abs(np.fft.rfft(x)) ** 2
+        freqs = np.fft.rfftfreq(len(x), 1.0 / SR)
+        hf = float(spec[freqs > 6000].sum() / max(1e-12, spec.sum()))
+        cent = float((np.sqrt(spec) * freqs).sum() / max(1e-12, np.sqrt(spec).sum()))
+        print(f"  {name:15s} {st['dur']:.3f}s peak={st['peak_db']:6.2f} dBFS rms={st['rms_db']:6.2f} dBFS "
+              f"centroid={cent:6.0f}Hz >6k={hf*100:4.1f}% {((OUT_DIR/name).stat().st_size):,} bytes")
 
-    voices = scan_voices()
-    missing = [k for k, v in voices.items() if len(v) < 2]
-    manifest = {"effects": EFFECTS, "voices": voices}
-    mpath = OUT_DIR / "manifest.json"
-    mpath.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    print(f"  manifest.json 已写入：effects {len(EFFECTS)} 项，voices {sum(len(v) for v in voices.values())} 个文件")
+    missing = [f for f in STONE_FILES if not (OUT_DIR / f).is_file()]
     if missing:
-        print(f"  [提示] 以下语音类别不足 2 个文件（请先运行 scripts/generate-voices.ps1）: {missing}")
+        print(f"  [警告] 缺少用户落子声派生的 {missing}，请先运行 scripts/prepare-audio-v03.py")
     else:
-        print("  语音文件齐全（每类 ≥2 个）")
+        for f in STONE_FILES:
+            st = wav_stats(OUT_DIR / f)
+            print(f"  {f:15s} {st['dur']:.3f}s peak={st['peak_db']:6.2f} dBFS（用户落子声派生，本脚本不覆盖）")
+
+    # 检查 manifest 引用的语音文件
+    voice_missing = sorted({v for lst in VOICES.values() for v in lst if not (OUT_DIR / v).is_file()})
+    manifest = write_manifest()
+    print(f"  manifest.json 已写入：effects {len(manifest['effects'])} 项；voices {len(manifest['voices'])} 类 / "
+          f"{sum(len(v) for v in manifest['voices'].values())} 个引用")
+    if voice_missing:
+        print(f"  [警告] manifest 引用的语音文件缺失: {voice_missing}（请先运行 scripts/prepare-audio-v03.py）")
+    else:
+        print("  语音文件齐全")
 
 
 if __name__ == "__main__":

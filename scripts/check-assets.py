@@ -6,7 +6,9 @@
 校验 assets/themes、assets/fonts、assets/sounds、assets/icons/logo-face.png：
   - 主题：index.json 结构 / 6 个主题 / 路径相对 src/renderer 存在 / 图片可读+尺寸 / 许可与署名文件 / 体积
   - 字体：TTF 头（00 01 00 00 或 OTTO）/ 大小 / Pillow FreeType 可加载并渲染中文 / OFL 许可文本
-  - 声音：manifest.json 引用文件全部存在 / WAV 头 RIFF+WAVE / PCM 16-bit mono / 时长 / 非静音
+  - 声音（v0.3）：manifest.json 引用文件全部存在 / WAV 头 RIFF+WAVE / PCM 16-bit mono / 时长 / 非静音；
+    effects 10 键（含 uiOption）、voices 8 类（用户提供的 8 个反应语音）、旧 SAPI 合成语音已移除、
+    仅允许文档声明的备用文件（stone-source.wav / voice-fear-*.wav）不被 manifest 引用
   - logo：透明方图 256 或 512、可读
 用法: python scripts/check-assets.py   （全部通过退出码 0，否则 1）
 """
@@ -203,7 +205,7 @@ def read_wav(p):
 
 
 def check_sounds():
-    print("\n== 声音 assets/sounds ==")
+    print("\n== 声音 assets/sounds（v0.3）==")
     mp = SOUNDS / "manifest.json"
     if not check(mp.is_file(), f"manifest.json 存在 ({mp.stat().st_size if mp.is_file() else 0:,} bytes)", "缺少 manifest.json"):
         return
@@ -215,9 +217,9 @@ def check_sounds():
     effects = man.get("effects", {})
     voices = man.get("voices", {})
     need_eff = {"stoneBlack": "stone-black.wav", "stoneWhite": "stone-white.wav", "capture": "capture.wav",
-                "uiClick": "ui-click.wav", "uiOpen": "ui-open.wav", "undo": "undo.wav",
-                "notify": "notify.wav", "win": "win.wav", "lose": "lose.wav"}
-    check(effects == need_eff, f"effects 键与文件名符合契约（{len(effects)} 项）", f"effects 与契约不一致: {effects}")
+                "uiClick": "ui-click.wav", "uiOption": "ui-option.wav", "uiOpen": "ui-open.wav",
+                "undo": "undo.wav", "notify": "notify.wav", "win": "win.wav", "lose": "lose.wav"}
+    check(effects == need_eff, f"effects 键与文件名符合 v0.3（{len(effects)} 项，含 uiOption）", f"effects 与 v0.3 不一致: {effects}")
     need_voice_keys = ["greeting", "happy", "smirk", "coquettish", "surprised", "pout", "thinking", "holding"]
     check(set(voices.keys()) == set(need_voice_keys), f"voices 8 个情绪键齐全", f"voices 键不匹配: {list(voices.keys())}")
 
@@ -240,7 +242,7 @@ def check_sounds():
         peak = float(np.abs(x).max()) if len(x) else 0.0
         rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
         eff_total += dur
-        good = riff_ok and comp == "NONE" and ch == 1 and sw == 2 and sr in (44100, 32000) and 0.2 <= dur <= 0.6 and peak > 0.05 and rms > 0.003
+        good = riff_ok and comp == "NONE" and ch == 1 and sw == 2 and sr in (44100, 32000) and 0.05 <= dur <= 0.6 and peak > 0.05 and rms > 0.003
         check(good, f"{fname} RIFF/WAVE PCM {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={20*np.log10(peak+1e-12):.1f}dB rms={20*np.log10(rms+1e-12):.1f}dB",
               f"effect {fname} 不合规: riff={riff_ok} {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={peak:.4f} rms={rms:.5f}")
 
@@ -249,7 +251,7 @@ def check_sounds():
     vmin, vmax = 9.0, 0.0
     for key in need_voice_keys:
         lst = voices.get(key, [])
-        check(2 <= len(lst) <= 3, f"voices[{key}] 有 {len(lst)} 个变体", f"voices[{key}] 变体数量不在 2–3: {lst}")
+        check(1 <= len(lst) <= 3, f"voices[{key}] 有 {len(lst)} 个变体", f"voices[{key}] 变体数量不在 1–3: {lst}")
         for fname in lst:
             p = SOUNDS / fname
             referenced.add(fname)
@@ -269,20 +271,41 @@ def check_sounds():
             voice_files += 1
             voice_total += dur
             vmin, vmax = min(vmin, dur), max(vmax, dur)
-            good = riff_ok and comp == "NONE" and ch == 1 and sw == 2 and sr in (16000, 22050, 44100) and 0.2 <= dur <= 1.5 and peak > 0.05 and rms > 0.003
+            good = riff_ok and comp == "NONE" and ch == 1 and sw == 2 and sr in (16000, 22050, 44100) and 0.2 <= dur <= 3.5 and peak > 0.05 and rms > 0.003
             check(good, f"{fname} RIFF/WAVE PCM {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={20*np.log10(peak+1e-12):.1f}dB rms={20*np.log10(rms+1e-12):.1f}dB",
                   f"voice {fname} 不合规: riff={riff_ok} {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={peak:.4f} rms={rms:.5f}")
 
     wavs_on_disk = {p.name for p in SOUNDS.glob("*.wav")}
-    extra = sorted(wavs_on_disk - referenced)
+    known_extras = {"stone-source.wav", "voice-fear-scream.wav", "voice-fear-strong.wav"}
+    extra = sorted(wavs_on_disk - referenced - known_extras)
     missing = sorted(referenced - wavs_on_disk)
     check(not missing, "manifest 引用的 WAV 全部存在", f"manifest 引用了不存在的文件: {missing}")
-    check(not extra, f"目录中无 manifest 未引用的多余 WAV（共 {len(wavs_on_disk)} 个）", f"存在未被 manifest 引用的 WAV: {extra}")
+    check(not extra, f"目录中无未声明的多余 WAV（共 {len(wavs_on_disk)} 个 WAV；备用 {len(known_extras)} 个已在 README 声明）", f"存在未声明且未被 manifest 引用的 WAV: {extra}")
+    check(known_extras <= wavs_on_disk, f"备用文件存在: {sorted(known_extras)}", f"缺少备用文件: {sorted(known_extras - wavs_on_disk)}")
+    # 旧 SAPI 合成语音必须已移除
+    old_keys = ["greeting", "happy", "smirk", "coquettish", "surprised", "pout", "thinking", "holding"]
+    old_sapi = [f"voice-{k}-{i}.wav" for k in old_keys for i in (1, 2)]
+    leftover = [n for n in old_sapi if (SOUNDS / n).exists()]
+    check(not leftover, "旧 SAPI 合成语音（16 个 voice-<key>-<n>.wav）已全部移除", f"仍存在旧 SAPI 合成语音: {leftover}")
+    manifest_voice_files = {v for lst in voices.values() for v in lst}
+    check(not (manifest_voice_files & set(old_sapi)), "manifest.voices 不再引用旧 SAPI 合成语音", "manifest.voices 仍引用旧 SAPI 合成语音")
+    check(manifest_voice_files <= {f"voice-{n}.wav" for n in ("surprised-short", "surprised-soft", "happy-laugh", "happy-giggle", "sad-sob", "sad-choke", "fear-scream", "fear-strong")},
+          "manifest.voices 只引用用户提供的 8 个反应语音", f"manifest.voices 含未知语音: {sorted(manifest_voice_files)}")
     zero = [p.name for p in SOUNDS.iterdir() if p.is_file() and p.stat().st_size == 0]
     check(not zero, "assets/sounds 无 0 字节文件", f"0 字节文件: {zero}")
     print(f"  [统计] 音效 {len(effects)} 个，总时长 {eff_total:.2f}s；语音 {voice_files} 个，总时长 {voice_total:.2f}s（{vmin:.3f}–{vmax:.3f}s）")
     rp = SOUNDS / "README.md"
     check(rp.is_file() and rp.stat().st_size > 500, f"assets/sounds/README.md 存在 ({rp.stat().st_size if rp.is_file() else 0:,} bytes)", "缺少 assets/sounds/README.md")
+    if rp.is_file():
+        rt = rp.read_text(encoding="utf-8", errors="replace")
+        check("v0.3" in rt and "ATTRIBUTION-v0.3.md" in rt, "README.md 注明 v0.3 与 ATTRIBUTION-v0.3.md", "README.md 缺少 v0.3/ATTRIBUTION-v0.3.md 说明")
+    ap = SOUNDS / "ATTRIBUTION-v0.3.md"
+    if check(ap.is_file() and ap.stat().st_size > 300, f"ATTRIBUTION-v0.3.md 存在 ({ap.stat().st_size if ap.is_file() else 0:,} bytes)", "缺少 ATTRIBUTION-v0.3.md"):
+        at = ap.read_text(encoding="utf-8", errors="replace")
+        for kw in ("効果音ラボ", "soundeffect-lab.info/sound/voice/line-girl1.html", "soundeffect-lab.info/agreement/",
+                   "Pocket Sound", "pocket-se.info/archives/1664/", "pocket-se.info/rules/", "ポケットサウンド"):
+            check(kw in at, f"ATTRIBUTION-v0.3.md 含 {kw}", f"ATTRIBUTION-v0.3.md 缺少 {kw}")
+        check("单独再分发" in at and "仅随本项目" in at, "ATTRIBUTION-v0.3.md 声明不可单独再分发、仅随本项目使用", "ATTRIBUTION-v0.3.md 缺少使用范围声明")
 
 
 # --------------------------------------------------------------------------- #

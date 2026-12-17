@@ -1,5 +1,11 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
+【v0.3 已弃用 / DEPRECATED】大肥鱼GO v0.3 起，角色语音改用用户提供的 8 个反应语音
+（assets/sounds/voice-surprised-short.wav 等，见 assets/sounds/ATTRIBUTION-v0.3.md），
+v0.2 由本脚本生成的 16 个 SAPI 合成语音已从 assets/sounds/ 移除，manifest.json 不再引用。
+本文件仅作历史留档保留，不再参与构建；请勿运行它把旧语音写回 assets/sounds/。
+当前语音导入脚本：scripts/prepare-audio-v03.py。
+
 大肥鱼GO v0.2 — 本地语音合成脚本（simple任务执行员）
 用 Windows PowerShell 5.1 的 System.Speech + 离线中文女声 Microsoft Huihui Desktop (zh-CN)
 生成 8 类拟声短词，每类 2 个变体，输出到 assets/sounds/voice-<key>-<n>.wav
