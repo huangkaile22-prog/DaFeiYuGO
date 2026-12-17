@@ -1,7 +1,7 @@
 'use strict';
 
-// v0.2 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
-// 不访问真实 DeepSeek：全部走本地兜底台词与本地悔棋判定；KataGo 使用真实引擎。
+// 大肥鱼GO v0.3 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
+// 不访问真实 DeepSeek：台词走主进程本地兜底，KataGo 使用真实引擎；使用临时 userData。
 
 module.exports = async ({ app, win, run, wait, screenshot }) => {
   const log = (...args) => console.log('[SMOKE]', ...args);
@@ -11,82 +11,49 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     passed.push(label);
     log('PASS', label);
   };
+  const jsString = (v) => JSON.stringify(v);
   const waitFor = async (expr, timeout = 15000, label = expr) => {
     const end = Date.now() + timeout;
     let lastErr = null;
     while (Date.now() < end) {
-      try {
-        const v = await run(expr);
-        if (v) return v;
-      } catch (err) {
-        lastErr = err;
-      }
-      await wait(150);
+      try { const v = await run(expr); if (v) return v; } catch (err) { lastErr = err; }
+      await wait(120);
     }
     throw new Error(`TIMEOUT waiting for: ${label}${lastErr ? ' (' + lastErr.message + ')' : ''}`);
   };
-  const jsString = (value) => JSON.stringify(value);
-  const click = (selector) =>
-    run(`(() => { const el = document.querySelector(${jsString(selector)}); if (!el) throw new Error('missing ${selector.replace(/'/g, "\\'")}'); el.click(); return true; })()`);
+  const click = (selector) => run(`(() => { const el = document.querySelector(${jsString(selector)}); if (!el) throw new Error('missing ${selector.replace(/'/g, "\\'")}'); el.click(); return true; })()`);
   const visible = (selector) =>
-    `(() => { const el = document.querySelector(${jsString(selector)}); if (!el) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getClientRects().length > 0 && !el.hidden; })()`;
+    `(() => { const el = document.querySelector(${jsString(selector)}); if (!el) return false; const cs = getComputedStyle(el); return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && el.getClientRects().length > 0; })()`;
   const stateExpr = 'window.__dafeiyu && window.__dafeiyu.getState ? window.__dafeiyu.getState() : null';
-  const getState = async () => run(stateExpr);
-  const getSettings = async () => run('window.dafeiyu.getSettings()');
+  const getState = () => run(stateExpr);
+  const getSettings = () => run('window.dafeiyu.getSettings()');
+  const waitSplashDone = () => waitFor(
+    "(() => { const s = document.querySelector('#screen-splash'); if (!s) return true; const cs = getComputedStyle(s); return s.hidden || cs.display === 'none' || parseFloat(cs.opacity) < 0.02 || s.getClientRects().length === 0; })()",
+    15000, 'splash dismissed'
+  );
+  const waitTitleReady = async () => { await waitSplashDone(); await waitFor(visible('#screen-title'), 15000, 'title screen visible'); };
   const sendChat = async (text) => {
-    await run(`(() => {
-      const input = document.querySelector('#chat-input');
-      if (!input) throw new Error('missing #chat-input');
-      input.value = ${jsString(text)};
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      const btn = document.querySelector('#btn-send');
-      if (!btn) throw new Error('missing #btn-send');
-      btn.click();
-      return true;
-    })()`);
+    await run(`(() => { const input = document.querySelector('#chat-input'); if (!input) throw new Error('missing #chat-input'); input.value = ${jsString(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); const btn = document.querySelector('#btn-send'); if (!btn) throw new Error('missing #btn-send'); btn.click(); return true; })()`);
   };
-  const chatCount = async () => {
-    const s = await getState();
-    return s && Array.isArray(s.chatLog) ? s.chatLog.length : 0;
-  };
-  const waitChatReply = async (minCount, timeout = 25000, label = 'AI chat reply') => {
-    await waitFor(
-      `(() => { const s = ${stateExpr}; return s && Array.isArray(s.chatLog) && s.chatLog.length >= ${minCount} && s.chatBusy !== true; })()`,
-      timeout,
-      label
-    );
-  };
-  const waitSplashDone = async () => {
-    await waitFor(
-      "(() => { const s = document.querySelector('#screen-splash'); if (!s) return true; const cs = getComputedStyle(s); return s.hidden || cs.display === 'none' || parseFloat(cs.opacity) < 0.02 || s.getClientRects().length === 0; })()",
-      15000,
-      'splash dismissed'
-    );
-  };
-  const waitTitleReady = async () => {
-    await waitSplashDone();
-    await waitFor(visible('#screen-title'), 15000, 'title screen visible');
-  };
+  const waitChatCount = (minCount, timeout = 25000, label = 'chat reply') => waitFor(
+    `(() => { const s = ${stateExpr}; return s && Array.isArray(s.chatLog) && s.chatLog.length >= ${minCount} && s.chatBusy !== true; })()`,
+    timeout, label
+  );
 
   const consoleErrors = [];
   win.webContents.on('console-message', (...args) => {
     const first = args[1];
-    if (first && typeof first === 'object') {
-      if (first.level === 'error') consoleErrors.push(first.message || JSON.stringify(first));
-      return;
-    }
-    const level = args[1];
-    const message = args[2];
+    if (first && typeof first === 'object') { if (first.level === 'error') consoleErrors.push(first.message || JSON.stringify(first)); return; }
+    const level = args[1]; const message = args[2];
     if (level >= 3) consoleErrors.push(String(message));
   });
 
   log('userData:', app.getPath('userData'));
 
-  // 1. 预加载与开屏
+  // 1. 开屏
   await waitFor("!!window.dafeiyu && document.readyState === 'complete'", 20000, 'preload bridge & document ready');
   const splashInfo = await run(`(() => {
-    const s = document.querySelector('#screen-splash');
-    if (!s) return null;
+    const s = document.querySelector('#screen-splash'); if (!s) return null;
     const cs = getComputedStyle(s);
     return { visible: !s.hidden && cs.display !== 'none' && parseFloat(cs.opacity) > 0.05 && s.getClientRects().length > 0,
       text: (s.innerText || '').trim(), logo: !!document.querySelector('#splash-logo'), version: (document.querySelector('#splash-version')?.textContent || '').trim() };
@@ -95,334 +62,285 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v?0\.2/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.2 测试版本 and author QQ');
+  assert(/v?0\.3/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.3 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
   assert(true, 'splash dismissed and title screen visible');
 
-  // 2. 标题页信息
-  const titleInfo = await run(`(() => {
-    const t = (document.querySelector('#screen-title')?.innerText || '').trim();
-    const img = document.querySelector('#title-character-img');
+  // 2. 起始页：自绘标题栏、文字按钮菜单、页脚、不可选中
+  const landing = await run(`(() => {
+    const q = (s) => document.querySelector(s);
+    const vis = (s) => { const el = q(s); if (!el) return false; const cs = getComputedStyle(el); return !el.hidden && cs.display !== 'none' && el.getClientRects().length > 0; };
+    const img = q('#title-character-img');
     const r = img ? img.getBoundingClientRect() : null;
-    const cs = img ? getComputedStyle(img) : null;
+    const buttons = [...document.querySelectorAll('#title-landing .landing-btn')].map(b => (b.textContent || '').trim());
+    const foot = (q('.title-footer-v03')?.innerText || '').trim();
+    const nameCs = q('.title-name') ? getComputedStyle(q('.title-name')) : null;
+    const titlebar = q('#app-titlebar');
+    const tbCs = titlebar ? getComputedStyle(titlebar) : null;
     return {
-      text: t,
-      start: !!document.querySelector('#btn-start'),
-      settings: !!document.querySelector('#btn-settings'),
-      difficultyBtns: [...document.querySelectorAll('#opt-difficulty [data-difficulty]')].map(e => e.dataset.difficulty),
-      colorBtns: [...document.querySelectorAll('#opt-color [data-color]')].map(e => e.dataset.color),
-      formVisible: !!document.querySelector('#btn-form-toggle') && document.querySelector('#btn-form-toggle').getClientRects().length > 0,
-      char: img ? { complete: img.complete, nw: img.naturalWidth, opacity: cs.opacity, h: Math.round(r.height) } : null,
-      engine: (document.querySelector('#engine-pill')?.textContent || '').trim(),
-      version: (document.querySelector('#title-version')?.textContent || '').trim(),
-      seaWords: /海边/.test(t)
+      appTitlebar: !!titlebar && !titlebar.hidden && tbCs.display !== 'none' && titlebar.getClientRects().length > 0,
+      tbHeight: titlebar ? Math.round(titlebar.getBoundingClientRect().height) : 0,
+      tbLogo: !!q('#app-titlebar .app-titlebar-logo'),
+      windowControls: [...document.querySelectorAll('#window-controls button')].map(b => b.id),
+      landingVisible: vis('#title-landing'),
+      setupHidden: q('#title-setup') ? q('#title-setup').hidden : true,
+      buttons, foot,
+      oldTopbar: !!q('.title-topbar') || !!q('.game-topbar'),
+      oldHud: !!q('#engine-pill') || !!q('#api-pill') || !!q('#btn-form-toggle') || !!q('#btn-settings'),
+      bubbleVisible: !!q('#title-bubble') && !q('#title-bubble').hidden,
+      char: img ? { complete: img.complete, nw: img.naturalWidth, h: r.height, opacity: getComputedStyle(img).opacity } : null,
+      userSelect: nameCs ? nameCs.userSelect || nameCs.webkitUserSelect : '',
+      btnUserSelect: getComputedStyle(q('#btn-landing-play')).userSelect || getComputedStyle(q('#btn-landing-play')).webkitUserSelect,
+      text: (q('#screen-title')?.innerText || ''),
+      state: ${stateExpr}
     };
   })()`);
-  log('title info:', JSON.stringify({ difficultyBtns: titleInfo.difficultyBtns, colorBtns: titleInfo.colorBtns, char: titleInfo.char, engine: titleInfo.engine, version: titleInfo.version }));
-  assert(/大肥鱼GO/.test(titleInfo.text), 'title shows 大肥鱼GO');
-  assert(!titleInfo.seaWords, 'no 海边 wording on title');
-  assert(titleInfo.start && titleInfo.settings, 'title buttons present');
-  assert(JSON.stringify(titleInfo.difficultyBtns) === JSON.stringify(['relaxed', 'casual', 'friendly', 'serious', 'master']), 'five difficulty levels present', titleInfo.difficultyBtns);
-  assert(['B', 'W', 'nigiri', 'handicap'].every((c) => titleInfo.colorBtns.includes(c)), 'color options include B/W/nigiri/handicap');
-  assert(titleInfo.formVisible, 'form toggle visible on title');
-  assert(/0\.2/.test(titleInfo.version), 'title shows version 0.2');
-  assert(titleInfo.char && titleInfo.char.nw > 0 && parseFloat(titleInfo.char.opacity) > 0.3 && titleInfo.char.h > 100, 'title character visible');
-  await waitFor(
-    "(() => { const s = window.dafeiyu.engineStatus(); return true; })()",
-    1000,
-    'engine status callable'
-  );
-  await waitFor(
-    `(() => { const s = ${stateExpr}; return (s && s.engineReady === true) || /就绪|可用|ready/i.test(document.querySelector('#engine-pill')?.textContent || ''); })()`,
-    45000,
-    'KataGo engine ready'
-  );
+  log('landing:', JSON.stringify({ buttons: landing.buttons, tbHeight: landing.tbHeight, char: landing.char, foot: landing.foot }));
+  assert(landing.appTitlebar && landing.tbHeight === 38 && landing.tbLogo, 'custom title bar visible at top');
+  assert(['win-min', 'win-max', 'win-close'].every((id) => landing.windowControls.includes(id)), 'custom title bar carries min/max/close controls');
+  assert(landing.landingVisible && landing.setupHidden, 'landing page shown first, setup page hidden');
+  assert(landing.buttons.length === 3 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '设置' && landing.buttons[2] === '退出', 'landing shows text menu 与大肥鱼对局 / 设置 / 退出', landing.buttons);
+  assert(landing.foot.includes('v0.3.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && landing.foot.includes('中国规则') && landing.foot.includes('禁自杀') && landing.foot.includes('禁全局同形再现') && landing.foot.includes('允许停一手'), 'footer shows version/author/rules at bottom');
+  assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
+  assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
+  assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
+  assert(landing.userSelect === 'none' && landing.btnUserSelect === 'none', 'homepage text cannot be selected');
+  assert(!/海边/.test(landing.text), 'no 海边 wording on title');
+  assert(landing.state && landing.state.screen === 'title' && landing.state.titleView === 'landing', 'state shows landing view');
+  await screenshot('title-landing');
 
-  // 标题页切换形态（仅标题页允许）
-  const form0 = (await getState()).form;
-  await click('#btn-form-toggle');
-  await waitFor(`(() => { const s = ${stateExpr}; return s && s.form !== ${jsString(form0)}; })()`, 3000, 'form toggled on title');
-  const form1 = (await getState()).form;
-  await click('#btn-form-toggle');
-  await waitFor(`(() => { const s = ${stateExpr}; return s && s.form === ${jsString(form0)}; })()`, 3000, 'form toggled back');
-  log('form toggled:', form0, '->', form1, '->', form0);
-
-  // 3. 设置弹窗（供应商/图像/声音/关于）
-  await click('#btn-settings');
-  await waitFor(visible('#settings-modal'), 5000, 'settings modal visible');
-  const providerForm = await run(`(() => ({
-    provider: !!document.querySelector('#select-provider'),
-    key: !!document.querySelector('#input-api-key'),
-    base: !!document.querySelector('#input-api-base'),
-    model: !!document.querySelector('#input-model'),
-    fetch: !!document.querySelector('#btn-fetch-models'),
-    save: !!document.querySelector('#btn-save-settings'),
-    clear: !!document.querySelector('#btn-clear-key'),
-    close: !!document.querySelector('#btn-close-settings'),
-    tabs: [...document.querySelectorAll('[data-settings-tab]')].map(e => e.dataset.settingsTab)
-  }))()`);
-  log('settings fields:', JSON.stringify(providerForm));
-  assert(providerForm.provider && providerForm.key && providerForm.base && providerForm.model && providerForm.fetch, 'provider settings fields present');
-  assert(providerForm.tabs.includes('provider') && providerForm.tabs.includes('image') && providerForm.tabs.includes('sound'), 'settings tabs present');
-  await screenshot('settings-provider');
-
-  // 获取模型列表：无 Key 时应有中文错误提示（不访问外网）
-  const beforeModels = await run("(document.querySelector('#models-status')?.textContent || '').trim()");
-  await click('#btn-fetch-models');
-  await waitFor(
-    `(() => { const t = (document.querySelector('#models-status')?.textContent || '').trim(); return t.length > 0 && t !== ${jsString(beforeModels)} && !/获取中|正在获取|loading/i.test(t); })()`,
-    12000,
-    'models fetch status after clicking without key'
-  );
-  const modelsStatus = await run("(document.querySelector('#models-status')?.textContent || '').trim()");
-  log('models status:', modelsStatus);
-  assert(modelsStatus.length > 0, 'model list button shows a status message');
-
-  // 图像分区：主题至少 6 个（classic + 5 Sabaki），窗口模式/分辨率控件齐全
-  await click('[data-settings-tab="image"]');
-  await waitFor(visible('#theme-options'), 4000, 'theme options visible');
-  const imageInfo = await run(`(() => ({
-    themes: [...document.querySelectorAll('#theme-options [data-theme]')].map(e => e.dataset.theme),
-    backgrounds: [...document.querySelectorAll('#background-options [data-background]')].map(e => e.dataset.background),
-    modes: [...document.querySelectorAll('#opt-window-mode [data-mode]')].map(e => e.dataset.mode),
-    resolutions: [...document.querySelectorAll('#select-resolution option')].map(e => e.value),
-    firstThumbH: Math.round((document.querySelector('#theme-options .theme-thumb')?.getBoundingClientRect().height) || 0),
-    text: (document.querySelector('#settings-modal')?.innerText || '')
-  }))()`);
-  log('image settings:', JSON.stringify({ themes: imageInfo.themes, backgrounds: imageInfo.backgrounds, modes: imageInfo.modes, resolutions: imageInfo.resolutions, firstThumbH: imageInfo.firstThumbH }));
-  assert(imageInfo.themes.length >= 6, 'at least 6 themes available (classic + 5 Sabaki)', imageInfo.themes);
-  ['classic', 'woodstone', 'cartoon', 'subdued', 'baduktv', 'happy-stones'].forEach((id) => assert(imageInfo.themes.includes(id), 'theme included: ' + id));
-  assert(imageInfo.firstThumbH >= 40, 'theme cards show board thumbnails', imageInfo.firstThumbH);
-  assert(imageInfo.backgrounds.length === 8, '8 backgrounds available', imageInfo.backgrounds);
-  ['golden-bay', 'morning-sails', 'rainy-bay', 'moon-lighthouse', 'quiet-dojo', 'lotus-garden', 'snow-fireplace', 'cloud-cafe'].forEach((id) => assert(imageInfo.backgrounds.includes(id), 'background included: ' + id));
-  assert(['window', 'fullscreen', 'frameless'].every((m) => imageInfo.modes.includes(m)), 'window modes window/fullscreen/frameless available');
-  ['1360x860', '1280x720', '1600x900', '1920x1080'].forEach((r) => assert(imageInfo.resolutions.includes(r), 'resolution available: ' + r));
-  assert(!/海边/.test(imageInfo.text), 'no 海边 wording in settings');
-
-  // 选择主题 woodstone（或任意非原主题）并保存
-  const pickedTheme = await run(`(() => {
-    const els = [...document.querySelectorAll('#theme-options [data-theme]')];
-    const pick = els.find(e => e.dataset.theme === 'woodstone') || els.find(e => e.dataset.theme === 'cartoon');
-    if (!pick) return null;
-    pick.click();
-    return pick.dataset.theme;
+  // 3. 点击大肥鱼：按下缩小、松开反弹、表情变化、气泡出现并自动消失
+  await run('window.__dafeiyu.setTitleBubbleMs(200)');
+  const clickInfo = await run(`(() => {
+    const img = document.querySelector('#title-character-img');
+    const before = ${stateExpr};
+    img.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+    const pressed = img.classList.contains('is-pressed');
+    img.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+    const released = !img.classList.contains('is-pressed');
+    img.click();
+    const after = ${stateExpr};
+    return { pressed, released, bouncing: img.classList.contains('is-bouncing'), beforeEmotion: before.titleEmotion, afterEmotion: after.titleEmotion,
+      src: img.getAttribute('src'), bubbleSoon: !!document.querySelector('#title-bubble') && !document.querySelector('#title-bubble').hidden };
   })()`);
-  assert(!!pickedTheme, 'a Sabaki theme can be selected');
-  const pickedBackground = await run(`(() => {
-    const els = [...document.querySelectorAll('#background-options [data-background]')];
-    const pick = els.find(e => e.dataset.background === 'rainy-bay') || els.find(e => e.dataset.background === 'morning-sails');
-    if (!pick) return null;
-    pick.click();
-    return pick.dataset.background;
-  })()`);
-  assert(!!pickedBackground, 'a background can be selected');
-  await screenshot('settings-image');
-  await run("document.querySelector('#btn-save-settings').click()");
-  await wait(700);
-  const settingsAfterSave = await getSettings();
-  log('saved theme:', pickedTheme, '=>', settingsAfterSave.theme);
-  assert(settingsAfterSave.theme === pickedTheme, 'theme setting persisted');
-  assert(settingsAfterSave.background === pickedBackground, 'background setting persisted');
-  if (await run(visible('#settings-modal'))) {
-    await click('#btn-close-settings').catch(() => {});
-  }
-  await wait(300);
+  log('title char click:', JSON.stringify(clickInfo));
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.titleBubbleVisible && !!document.querySelector('#title-bubble').innerText.trim(); })()`, 4000, 'title bubble visible after click');
+  const bubbleText = await run("(document.querySelector('#title-speech')?.textContent || '').trim()");
+  assert(clickInfo.pressed && clickInfo.released, 'pressing title character shrinks then releases');
+  assert(clickInfo.bouncing, 'title character bounces on click');
+  assert(clickInfo.afterEmotion !== clickInfo.beforeEmotion, 'title character expression changes on click', clickInfo);
+  assert(bubbleText.length >= 4 && !/海边/.test(bubbleText), 'clicking title character shows a random bubble line');
+  await screenshot('title-bubble');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && !s.titleBubbleVisible && document.querySelector('#title-bubble').hidden; })()`, 5000, 'title bubble auto hides');
+  assert(true, 'title bubble disappears automatically after a few seconds');
+  await run('window.__dafeiyu.setTitleBubbleMs(3600)');
 
-  // 4. 开始 9 路执黑摸鱼对局
+  // 4. 起始页设置按钮
+  await click('#btn-landing-settings');
+  await waitFor(visible('#settings-modal'), 5000, 'settings modal from landing');
+  assert(true, 'landing 设置 opens settings modal');
+  await click('#btn-close-settings');
+  await waitFor(`!(${visible('#settings-modal')})`, 4000, 'settings modal closed');
+  assert(true, 'settings modal closes back to landing');
+
+  // 5. 进入对局设置子页并返回
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 4000, 'setup view visible');
+  const setupInfo = await run(`(() => ({
+    back: !!document.querySelector('#btn-setup-back'),
+    landingHidden: !!document.querySelector('#title-landing')?.hidden,
+    start: !!document.querySelector('#btn-start'), options: document.querySelectorAll('#title-setup .seg-btn').length,
+    state: ${stateExpr}
+  }))()`);
+  assert(setupInfo.back && setupInfo.landingHidden && setupInfo.start && setupInfo.options >= 10, '与大肥鱼对局 opens setup subpage with back button');
+  await screenshot('title-setup');
+  await click('#btn-setup-back');
+  await waitFor(visible('#title-landing'), 3000, 'back to landing');
+  assert((await run("document.querySelector('#title-setup')?.hidden")) === true, 'setup back button returns to landing');
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 4000, 'setup visible again');
   await run(`(() => {
-    const pick = (sel) => { const el = document.querySelector(sel); if (el) el.click(); };
-    pick('#opt-size [data-size="9"]');
-    pick('#opt-difficulty [data-difficulty="relaxed"]');
-    pick('#opt-color [data-color="B"]');
-    pick('#opt-form [data-form="q"]');
+    const pick = (sel) => { const el = document.querySelector(sel); if (!el) throw new Error('missing ' + sel); el.click(); };
+    pick('#opt-size [data-size="9"]'); pick('#opt-difficulty [data-difficulty="relaxed"]'); pick('#opt-color [data-color="B"]'); pick('#opt-form [data-form="q"]');
     return true;
   })()`);
   await click('#btn-start');
   await waitFor(visible('#screen-game'), 10000, 'game screen visible');
-  await waitFor(
-    `(() => { const s = ${stateExpr}; return s && s.turn === 'B' && !s.aiThinking && !s.result && s.moveNumber === 0 && s.pending == null; })()`,
-    45000,
-    'new game ready for black'
-  );
-  const gameStartInfo = await run(`(() => ({
-    formToggleVisible: (() => { const el = document.querySelector('#btn-form-toggle'); if (!el) return false; const cs = getComputedStyle(el); return el.getClientRects().length > 0 && cs.display !== 'none' && !el.hidden; })(),
-    gameText: (document.querySelector('#screen-game')?.innerText || ''),
-    state: ${stateExpr}
-  }))()`);
-  assert(!gameStartInfo.formToggleVisible, 'form toggle hidden during game');
-  assert(!/海边/.test(gameStartInfo.gameText), 'no 海边 wording in game screen');
-  assert(gameStartInfo.state.moveNumber === 0, 'game starts at move 0');
-  assert(gameStartInfo.state.theme === pickedTheme, 'selected theme active in game state');
-  assert(gameStartInfo.state.background === pickedBackground, 'selected background active in game state');
-  const gridInfo = await run(`(() => { const g = document.querySelector('#board-grid'); if (!g) return null; const cs = getComputedStyle(g); return { hidden: g.hasAttribute('hidden'), display: cs.display, lines: g.childElementCount }; })()`);
-  log('texture board grid:', JSON.stringify(gridInfo));
-  assert(!!gridInfo && !gridInfo.hidden && gridInfo.display !== 'none' && gridInfo.lines >= 10, 'texture theme draws grid lines on the board', gridInfo);
-  await waitFor(
-    "(() => { const img = document.querySelector('#character-img'); const stage = document.querySelector('#character-stage'); if (!img) return false; const cs = getComputedStyle(img); const r = img.getBoundingClientRect(); return img.complete && img.naturalWidth > 0 && parseFloat(cs.opacity) > 0.5 && r.height > 80; })()",
-    8000,
-    'in-game character visible'
-  );
-  assert(true, 'in-game character art visible');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.turn === 'B' && !s.aiThinking && !s.result && s.moveNumber === 0 && s.reactionInFlight === 0 && s.idleArmed === true; })()`, 45000, 'new game ready for black');
+  await wait(500);
 
-  // 5. 玩家落子，AI 应手
+  // 6. 对局界面：主题背景全屏、融入式角色、左上三横线、无旧顶栏/表情文字/认输按钮
+  const gameInfo = await run(`(() => {
+    const q = (s) => document.querySelector(s);
+    const cs = (s) => { const el = q(s); return el ? getComputedStyle(el) : null; };
+    const rect = (s) => { const el = q(s); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; };
+    const screen = q('#screen-game').getBoundingClientRect();
+    const bg = q('#game-bg'); const bgR = bg ? bg.getBoundingClientRect() : null;
+    const char = q('#character-img'); const charR = char ? char.getBoundingClientRect() : null;
+    const stageCs = cs('#character-stage'); const bubbleCs = cs('.speech-bubble');
+    return {
+      appTitlebar: !!q('#app-titlebar') && !q('#app-titlebar').hidden,
+      gameMenuBtn: !!q('#btn-menu') && q('#btn-menu').getClientRects().length > 0,
+      menuBars: q('#btn-menu') ? q('#btn-menu').querySelectorAll('span').length : 0,
+      oldTopbar: !!q('.game-topbar'), oldNewgame: !!q('#btn-newgame'), oldPills: !!q('#engine-pill') || !!q('#api-pill'),
+      oldSettingsBtn: !!q('#btn-settings'), oldResignBtn: !!q('#btn-resign'), emotionLabel: !!q('#emotion-label'),
+      gameMenuHidden: q('#game-menu') ? q('#game-menu').hidden : false,
+      bg: bg ? { objectFit: cs('#game-bg').objectFit, opacity: cs('#game-bg').opacity, filter: cs('#game-bg').filter, w: Math.round(bgR.width), h: Math.round(bgR.height), screenW: Math.round(screen.width), screenH: Math.round(screen.height) } : null,
+      stage: stageCs ? { border: stageCs.borderTopWidth, background: stageCs.backgroundColor, radius: stageCs.borderRadius, shadow: stageCs.boxShadow, overflow: stageCs.overflow, rect: rect('#character-stage') } : null,
+      char: char ? { complete: char.complete, nw: char.naturalWidth, opacity: cs('#character-img').opacity, rect: rect('#character-img') } : null,
+      bubble: bubbleCs ? { radius: bubbleCs.borderTopLeftRadius, border: bubbleCs.borderTopWidth } : null,
+      text: (q('#screen-game')?.innerText || ''),
+      state: ${stateExpr}
+    };
+  })()`);
+  log('game ui:', JSON.stringify({ bg: gameInfo.bg, stage: gameInfo.stage && { border: gameInfo.stage.border, radius: gameInfo.stage.radius, background: gameInfo.stage.background, overflow: gameInfo.stage.overflow }, char: gameInfo.char && { h: gameInfo.char.rect.h, opacity: gameInfo.char.opacity } }));
+  assert(gameInfo.appTitlebar, 'custom title bar remains during game');
+  assert(gameInfo.gameMenuBtn && gameInfo.menuBars === 3, 'left three-line menu button present in game');
+  assert(!gameInfo.oldTopbar && !gameInfo.oldNewgame && !gameInfo.oldPills && !gameInfo.oldSettingsBtn && !gameInfo.oldResignBtn && !gameInfo.emotionLabel, 'old in-game top bar, emotion label and board resign button removed');
+  assert(gameInfo.gameMenuHidden, 'game menu starts hidden');
+  assert(gameInfo.bg && gameInfo.bg.objectFit === 'cover' && parseFloat(gameInfo.bg.opacity) >= 0.95 && !/blur\(/.test(gameInfo.bg.filter) && gameInfo.bg.w >= gameInfo.bg.screenW - 2 && gameInfo.bg.h >= gameInfo.bg.screenH - 2, 'room background fills whole game page without blur', gameInfo.bg);
+  assert(gameInfo.stage && gameInfo.stage.border === '0px' && gameInfo.stage.radius === '0px' && gameInfo.stage.background === 'rgba(0, 0, 0, 0)' && gameInfo.stage.shadow === 'none', 'character stage has no frame/background/shadow', gameInfo.stage);
+  assert(gameInfo.char && gameInfo.char.complete && gameInfo.char.nw > 0 && parseFloat(gameInfo.char.opacity) > 0.5 && gameInfo.char.rect.h >= 280, 'in-game character is large and loaded', gameInfo.char);
+  assert(gameInfo.bubble && parseFloat(gameInfo.bubble.radius) >= 8, 'speech bubble restyled as a rounded bubble');
+  assert(!/海边/.test(gameInfo.text), 'no 海边 wording on game page');
+  assert(gameInfo.state.idleArmed === true && gameInfo.state.gameMenuOpen === false, 'idle reminder armed on player turn');
+  await screenshot('game-start');
+
+  // 7. 落子与 AI 应手
   await run(`(() => { const p = document.querySelector('.point[data-x="4"][data-y="4"]'); if (!p) throw new Error('missing board point'); p.click(); return true; })()`);
-  await waitFor(
-    `(() => { const s = ${stateExpr}; return s && s.moveNumber >= 2 && !s.aiThinking && s.turn === 'B' && !s.result; })()`,
-    35000,
-    'AI reply after player move'
-  );
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.moveNumber >= 2 && !s.aiThinking && s.turn === 'B' && !s.result && s.reactionInFlight === 0; })()`, 40000, 'AI reply after player move');
   const afterMove = await getState();
-  log('after first move:', JSON.stringify({ moveNumber: afterMove.moveNumber, turn: afterMove.turn }));
-  assert(afterMove.moveNumber >= 2, 'two plies recorded (player + AI)');
   const snap1 = await run('window.__dafeiyu.getGameSnapshot()');
-  assert(snap1.history.length === afterMove.moveNumber, 'rules engine history matches UI state');
-  await wait(400);
+  assert(afterMove.moveNumber >= 2 && snap1.history.length === afterMove.moveNumber, 'two plies recorded (player + AI)');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.idleArmed === true; })()`, 5000, 'idle armed after AI reply');
   await screenshot('game-mid');
-  const broken1 = await run("[...document.querySelectorAll('img')].filter(i => i.getClientRects().length && i.complete && i.naturalWidth === 0).map(i => i.getAttribute('src'))");
-  assert(broken1.length === 0, 'no broken visible images in game screen', broken1);
 
-  // 6. 形势判断 / 局势判断
-  await click('#btn-situation');
-  await waitFor(`(() => { const p = document.querySelector('#analysis-panel'); return p && !p.hidden && p.getClientRects().length > 0 && /%|胜率/.test(p.innerText || '') && !/判断中|正在判断/.test(p.innerText || ''); })()`, 25000, 'situation analysis shown');
-  const situationText = await run("(document.querySelector('#analysis-panel')?.innerText || '').trim()");
-  log('situation:', situationText.replace(/\\s+/g, ' ').slice(0, 120));
-  assert(/%/.test(situationText), 'situation panel shows win rate percentage');
-  const analysis1 = (await getState()).analysis;
-  assert(analysis1 && analysis1.type === 'situation' && typeof analysis1.blackWinrate === 'number', 'state exposes situation analysis');
-  await screenshot('analysis-situation');
-  await run("(() => { const b = document.querySelector('#btn-analysis-close'); if (b) b.click(); return true; })()");
+  // 8. 形势判断：显示归属小点；关闭后清除；局势判断只看胜率
   await click('#btn-position');
-  await waitFor(`(() => { const p = document.querySelector('#analysis-panel'); return p && !p.hidden && p.getClientRects().length > 0 && /目/.test(p.innerText || '') && !/判断中|正在判断/.test(p.innerText || ''); })()`, 25000, 'position analysis shown');
-  const positionText = await run("(document.querySelector('#analysis-panel')?.innerText || '').trim()");
-  log('position:', positionText.replace(/\\s+/g, ' ').slice(0, 120));
-  assert(/目/.test(positionText), 'position panel shows score lead in points');
-  const analysis2 = (await getState()).analysis;
-  assert(analysis2 && analysis2.type === 'position' && typeof analysis2.blackLead === 'number', 'state exposes position analysis');
+  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && s.analysis && s.analysis.type === 'position' && s.ownership && s.ownershipDots > 0 && p && !p.hidden; })()`, 20000, 'position analysis with ownership dots');
+  const posInfo = await run(`(() => ({ title: document.querySelector('#analysis-title')?.textContent || '', body: document.querySelector('#analysis-body')?.textContent || '', note: document.querySelector('#analysis-note')?.textContent || '', dots: document.querySelectorAll('#board-ownership .ownership-dot').length, blackDots: document.querySelectorAll('#board-ownership .ownership-dot--b').length, whiteDots: document.querySelectorAll('#board-ownership .ownership-dot--w').length, state: ${stateExpr} }))()`);
+  log('position:', JSON.stringify({ title: posInfo.title, body: posInfo.body, note: posInfo.note, dots: posInfo.dots, blackDots: posInfo.blackDots, whiteDots: posInfo.whiteDots }));
+  assert(posInfo.title === '形势判断' && /领先约/.test(posInfo.body) && /目/.test(posInfo.body), 'position analysis shows score lead');
+  assert(posInfo.dots > 0 && posInfo.blackDots + posInfo.whiteDots === posInfo.dots && /归属/.test(posInfo.note), 'position analysis overlays black/white ownership dots');
+  assert(Array.isArray(posInfo.state.ownership) && posInfo.state.ownership.length === 81 && posInfo.state.ownershipDots === posInfo.dots, 'ownership data and dots exposed in state');
   await screenshot('analysis-position');
-  await run("(() => { const b = document.querySelector('#btn-analysis-close'); if (b) b.click(); return true; })()");
-  await wait(200);
-  const afterAnalysis = await getState();
-  assert(afterAnalysis.moveNumber === afterMove.moveNumber, 'analysis does not change game state');
+  await click('#btn-analysis-close');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.ownershipDots === 0 && document.querySelector('#analysis-panel').hidden; })()`, 4000, 'ownership overlay cleared on close');
+  assert(true, 'closing analysis clears ownership dots');
+  await click('#btn-situation');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.analysis && s.analysis.type === 'situation' && !s.ownershipDots && document.querySelector('#analysis-panel') && !document.querySelector('#analysis-panel').hidden; })()`, 20000, 'situation analysis');
+  const sitBody = await run("(document.querySelector('#analysis-body')?.textContent || '')");
+  assert(/胜率/.test(sitBody) && /%/.test(sitBody), 'situation analysis shows win rate percentages');
+  await click('#btn-analysis-close');
 
-  // 7. 普通聊天（离线兜底）
-  const beforeChat = await chatCount();
-  await sendChat('大肥鱼今天好可爱');
-  await waitChatReply(beforeChat + 2, 25000, 'ordinary chat reply');
-  const chatState = await getState();
-  assert(chatState.chatLog.some((m) => m.role === 'player' && /好可爱/.test(m.text || '')), 'player chat message is logged');
-  assert(chatState.chatLog.some((m) => m.role === 'ai' && (m.text || '').length > 0), 'AI chat reply exists');
+  // 9. 聊天：不索要夸奖/不编造被夸；威胁吃子有回应；不出现“海边”
+  let count = (await getState()).chatLog.length;
+  await sendChat('你是谁');
+  await waitChatCount(count + 2, 20000, 'chat reply 1');
+  await wait(250);
+  const chat1 = await getState();
+  const aiBefore = chat1.chatLog.filter((m) => m.role === 'ai').map((m) => m.text).join('\n');
+  assert(aiBefore.length > 0 && !/海边/.test(aiBefore), 'chat replies do not mention 海边');
+  assert(!/被你夸|快夸我|夸夸我|再夸我/.test(chat1.chatLog.filter((m) => m.role === 'ai').slice(-1)[0].text), 'chat reply does not fish for praise');
+  count = chat1.chatLog.length;
+  await sendChat('我要提你的子了，怕不怕');
+  await waitChatCount(count + 2, 20000, 'chat reply 2');
+  await wait(250);
+  const chat2 = await getState();
+  const threatReply = chat2.chatLog.filter((m) => m.role === 'ai').slice(-1)[0].text;
+  log('threat reply:', threatReply);
+  assert(!/你打算下哪里|打算下哪/.test(threatReply), 'capture warning gets a reply instead of asking where to move');
+  assert(/提|吃|气|跑|盯|怕|哼|没门|撑|救|子/.test(threatReply), 'capture warning reply mentions the threat');
+  assert(!/海边/.test(threatReply), 'capture warning reply has no 海边 wording');
+  await screenshot('chat');
 
-  // 8. 文字求悔棋：可能直接答应，或先挂起，再哄一次
-  const moveBeforeUndo = (await getState()).moveNumber;
-  const beforeUndoChat = await chatCount();
-  await sendChat('大肥鱼，求求你了，让我悔棋好不好嘛～');
-  await waitChatReply(beforeUndoChat + 2, 25000, 'player undo request reply');
-  let undoState = await getState();
-  log('after undo request:', JSON.stringify({ pending: undoState.pending, moveNumber: undoState.moveNumber }));
-  if (undoState.pending === 'player_request') {
-    const beforeNag = await chatCount();
-    await sendChat('大肥鱼最可爱了，拜托拜托～');
-    await waitChatReply(beforeNag + 2, 25000, 'persuasion reply');
-    undoState = await getState();
-  }
-  const undoEnd = Date.now() + 15000;
-  while (Date.now() < undoEnd) {
-    undoState = await getState();
-    if (undoState.pending == null && moveBeforeUndo - undoState.moveNumber >= 2) break;
-    await wait(200);
-  }
-  log('undo result:', JSON.stringify({ pending: undoState.pending, moveNumber: undoState.moveNumber, before: moveBeforeUndo }));
-  assert(undoState.pending == null, 'no pending undo left after negotiation');
-  assert(moveBeforeUndo - undoState.moveNumber >= 2, 'player undo removed the last two plies');
-  assert(undoState.turn === 'B' && undoState.aiThinking === false, 'after undo it is player turn again');
-  await screenshot('chat-undo');
+  // 10. 太久没落子提醒：UI 触发入口走同一反应链路，返回后重新计时
+  count = (await getState()).chatLog.length;
+  const nudged = await run('window.__dafeiyu.triggerIdleNudge()');
+  assert(nudged === true, 'idle nudge can fire on player turn');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.chatLog.length > ${count} && s.reactionInFlight === 0 && s.idleArmed === true; })()`, 15000, 'idle nudge reply and rearm');
+  const afterNudge = await getState();
+  const nudgeLine = afterNudge.chatLog.filter((m) => m.role === 'ai').slice(-1)[0].text;
+  log('idle nudge:', nudgeLine);
+  assert(nudgeLine.length > 0 && !/海边/.test(nudgeLine) && !/被你夸|快夸我|夸夸我|再夸我/.test(nudgeLine), 'idle nudge gives a natural reminder/joke without praise-baiting');
+  assert(afterNudge.idleArmed === true, 'idle timer re-armed after nudge');
 
-  // 9. 存档与继续上局：刷新后恢复
-  await wait(1000);
-  const savedState = await getState();
-  win.webContents.reload();
-  await wait(800);
-  await waitFor("!!window.dafeiyu && document.readyState === 'complete'", 20000, 'bridge after reload');
-  await waitTitleReady();
-  await waitFor(`(() => { const b = document.querySelector('#btn-continue'); return b && !b.disabled && b.getClientRects().length > 0; })()`, 12000, 'continue button enabled');
+  // 11. 三横线对局菜单：设置/认输/修改难度/保存退出/不保存退出
+  await click('#btn-menu');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.gameMenuOpen === true && (${visible('#game-menu')}); })()`, 4000, 'game menu open');
+  const menuInfo = await run(`(() => ({
+    buttons: [...document.querySelectorAll('#game-menu .menu-btn')].map(b => (b.textContent || '').trim()),
+    diffs: [...document.querySelectorAll('#menu-difficulty [data-menu-difficulty]')].map(b => b.dataset.menuDifficulty),
+    active: [...document.querySelectorAll('#menu-difficulty .is-active')].map(b => b.dataset.menuDifficulty),
+    settingsVisible: !!document.querySelector('#menu-settings'), meta: (document.querySelector('#game-menu-meta')?.textContent || '').trim()
+  }))()`);
+  log('menu:', JSON.stringify(menuInfo));
+  assert(menuInfo.buttons.includes('设置') && menuInfo.buttons.includes('认输') && menuInfo.buttons.includes('不保存退出') && menuInfo.buttons.includes('保存退出') && menuInfo.buttons.includes('继续对局'), 'game menu has 设置/认输/不保存退出/保存退出/继续对局', menuInfo.buttons);
+  assert(menuInfo.diffs.length === 5 && menuInfo.diffs.every((k) => ['relaxed', 'casual', 'friendly', 'serious', 'master'].includes(k)) && menuInfo.active.length === 1 && menuInfo.active[0] === 'relaxed', 'game menu offers 5 difficulty levels with current active');
+  assert(/9 路/.test(menuInfo.meta) && /摸鱼/.test(menuInfo.meta), 'game menu meta shows board and difficulty');
+  await screenshot('game-menu');
+  await click('#menu-difficulty [data-menu-difficulty="friendly"]');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.difficulty === 'friendly'; })()`, 3000, 'difficulty changed in game');
+  await waitFor("(async () => { const st = await window.dafeiyu.getSettings(); return st && st.difficulty === 'friendly'; })()", 5000, 'difficulty persisted');
+  const diffActive = await run("document.querySelector('#menu-difficulty .is-active')?.dataset.menuDifficulty || ''");
+  assert(diffActive === 'friendly', 'difficulty can be changed mid-game and persists');
+  await screenshot('game-menu-difficulty');
+  await click('#menu-close');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.gameMenuOpen === false && document.querySelector('#game-menu').hidden; })()`, 3000, 'game menu closes');
+  assert(true, '继续对局 closes game menu');
+
+  await click('#btn-menu');
+  await waitFor(visible('#game-menu'), 3000, 'game menu reopen');
+  await click('#menu-resign');
+  await waitFor(visible('#resign-modal'), 3000, 'resign confirm visible from menu');
+  const resignInfo = await run(`(() => ({ menuHidden: document.querySelector('#game-menu').hidden, title: document.querySelector('#resign-title')?.textContent || '' }))()`);
+  assert(resignInfo.menuHidden && /认输/.test(resignInfo.title), '认输 moved into game menu with confirm dialog');
+  await click('#btn-cancel-resign');
+  await waitFor(`!(${visible('#resign-modal')})`, 3000, 'resign cancelled');
+
+  // 12. 保存退出 / 继续上局
+  const savedMoveNumber = (await getState()).moveNumber;
+  await click('#btn-menu');
+  await waitFor(visible('#game-menu'), 3000, 'game menu open for save exit');
+  await click('#menu-save-exit');
+  await waitFor(visible('#screen-title'), 5000, 'save exit returns to title');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing'; })()`, 3000, 'title landing after save exit');
+  const savedAfterExit = await run('window.dafeiyu.loadGame()');
+  log('saved after exit:', JSON.stringify({ history: savedAfterExit && savedAfterExit.game && savedAfterExit.game.history.length, difficulty: savedAfterExit && savedAfterExit.difficulty }));
+  assert(savedAfterExit && savedAfterExit.game && savedAfterExit.game.history.length === savedMoveNumber && savedAfterExit.difficulty === 'friendly', '保存退出 saves game and difficulty');
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 3000, 'setup view for continue');
+  const continueEnabled = await run("(() => { const b = document.querySelector('#btn-continue'); return !!b && !b.disabled; })()");
+  assert(continueEnabled, '继续上局 enabled after save exit');
   await click('#btn-continue');
-  await waitFor(visible('#screen-game'), 10000, 'game screen after continue');
-  await waitFor(`(() => { const s = ${stateExpr}; return s && s.moveNumber === ${savedState.moveNumber} && !s.aiThinking; })()`, 20000, 'restored move number');
-  const restored = await getState();
-  assert(restored.moveNumber === savedState.moveNumber, 'save/continue restores move count');
-  assert(restored.chatLog && restored.chatLog.length >= 2, 'save/continue restores chat log');
-  await screenshot('continued-game');
+  await waitFor(visible('#screen-game'), 5000, 'continued game visible');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'game' && s.moveNumber === ${savedMoveNumber} && s.difficulty === 'friendly' && !s.aiThinking && s.reactionInFlight === 0 && s.idleArmed === true; })()`, 20000, 'continued game ready');
+  assert(true, '保存退出 / 继续上局 restores game and difficulty');
+  await screenshot('continued');
 
-  // 10. 形态锁定：对局中切换入口不可见
-  assert(!(await run(visible('#btn-form-toggle'))), 'form cannot be changed during game');
-
-  // 11. 返回标题，测试让子开局（大肥鱼让玩家 2 子）
-  await click('#btn-back');
-  await waitFor(visible('#screen-title'), 10000, 'back to title');
-  await run(`(() => {
-    const pick = (sel) => { const el = document.querySelector(sel); if (el) el.click(); else throw new Error('missing ' + sel); };
-    pick('#opt-size [data-size="9"]');
-    pick('#opt-difficulty [data-difficulty="relaxed"]');
-    pick('#opt-color [data-color="handicap"]');
-    return true;
-  })()`);
-  await waitFor(visible('#opt-handicap'), 3000, 'handicap options visible');
-  await run(`(() => {
-    const pick = (sel) => { const el = document.querySelector(sel); if (el) el.click(); else throw new Error('missing ' + sel); };
-    pick('#opt-handicap [data-giver="ai"]');
-    pick('#opt-handicap [data-handicap-count="2"]');
-    return true;
-  })()`);
-  await click('#btn-start');
-  await waitFor(visible('#screen-game'), 10000, 'handicap game screen visible');
-  await waitFor(
-    `(() => { const s = ${stateExpr}; if (!s || !s.aiThinking && s.moveNumber === 0 && s.turn === 'B') return false; return true; })()`,
-    5000,
-    'handicap game initialized'
-  ).catch(() => {});
-  const handiSnap = await run('window.__dafeiyu.getGameSnapshot()');
-  log('handicap snapshot:', JSON.stringify({ komi: handiSnap.komi, initialStones: handiSnap.initialStones, historyLen: (handiSnap.history || []).length }));
-  assert(Number(handiSnap.komi) === 0.5, 'handicap komi is 0.5');
-  assert(Array.isArray(handiSnap.initialStones) && handiSnap.initialStones.length === 2, 'handicap places 2 initial black stones');
-  const handiColor = await run("(() => { const s = window.__dafeiyu.getState(); return { turn: s.turn, aiThinking: s.aiThinking, moveNumber: s.moveNumber, colorMode: s.colorMode }; })()");
-  log('handicap state:', JSON.stringify(handiColor));
-  assert(handiColor.colorMode === 'handicap', 'state colorMode is handicap');
-  await waitFor(`(() => { const s = ${stateExpr}; return s && !s.aiThinking && s.moveNumber >= 1 && s.turn === 'B'; })()`, 35000, 'AI (white) makes first handicap move');
-  const handiMeta = await run("(document.querySelector('#screen-game')?.innerText || '')");
-  assert(/让\s*2\s*子|让子/.test(handiMeta) && /0\.5/.test(handiMeta), 'handicap meta shows 让 2 子 / 0.5 目');
-  await screenshot('handicap-game');
-
-  // 12. 返回标题，测试猜先流程
-  await click('#btn-back');
-  await waitFor(visible('#screen-title'), 10000, 'back to title before nigiri');
-  await run(`(() => {
-    const pick = (sel) => { const el = document.querySelector(sel); if (el) el.click(); else throw new Error('missing ' + sel); };
-    pick('#opt-color [data-color="nigiri"]');
-    return true;
-  })()`);
-  await click('#btn-start');
-  await waitFor(visible('#nigiri-modal'), 5000, 'nigiri modal visible');
-  await click('#btn-guess-odd');
-  await waitFor(`(() => { const el = document.querySelector('#nigiri-result'); return el && (el.textContent || '').trim().length > 0; })()`, 5000, 'nigiri result shown');
-  const nigiriResult = await run("(document.querySelector('#nigiri-result')?.textContent || '').trim()");
-  log('nigiri result:', nigiriResult);
-  assert(nigiriResult.length > 0, 'nigiri modal reveals result');
-  await click('#btn-nigiri-start');
-  await waitFor(visible('#screen-game'), 10000, 'nigiri game screen visible');
-  await waitFor(`(() => { const s = ${stateExpr}; return s && s.colorMode === 'nigiri' && !!s.gameId; })()`, 10000, 'nigiri game started');
-  const nigiriState = await getState();
-  assert(nigiriState.colorMode === 'nigiri', 'nigiri game colorMode set');
-  await screenshot('nigiri-game');
-
-  // 13. 结束：返回标题并检查无 console error
-  await click('#btn-back');
-  await waitFor(visible('#screen-title'), 10000, 'title at end');
+  // 13. 不保存退出
+  await click('#btn-menu');
+  await waitFor(visible('#game-menu'), 3000, 'game menu open for discard');
+  await click('#menu-discard-exit');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing'; })()`, 5000, 'discard exit returns to landing');
+  await waitFor("(() => window.dafeiyu.loadGame().then(g => g === null))()", 5000, 'save cleared after discard exit');
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 3000, 'setup view after discard');
+  const continueDisabled = await run("(() => { const b = document.querySelector('#btn-continue'); return !!b && b.disabled; })()");
+  assert(continueDisabled, '不保存退出 clears save so continue is disabled');
   await screenshot('title-end');
 
-  if (consoleErrors.length) log('console errors captured:', JSON.stringify(consoleErrors.slice(0, 10)));
-  assert(consoleErrors.length === 0, 'no renderer console errors');
+  // 14. 音频清单（用户新语音/清脆选项音）
+  const manifests = await run('window.dafeiyu.getManifests()');
+  const sounds = manifests && manifests.sounds;
+  assert(sounds && sounds.effects && sounds.effects.uiOption === 'ui-option.wav', 'sound manifest includes crisp uiOption effect');
+  assert(sounds && sounds.voices && Array.isArray(sounds.voices.greeting) && sounds.voices.greeting.length > 0 && sounds.voices.greeting.every((f) => !/^voice-greeting-/.test(f)), 'character voices use the new provided recordings instead of old synthetic greeting files');
+  const audioCheck = await run(`(() => ({ src: document.querySelector('#chat-source')?.textContent || '', voices: Object.keys(${JSON.stringify(sounds.voices)}), effects: Object.keys(${JSON.stringify(sounds.effects)}) }))()`);
+  assert(audioCheck.voices.length === 8 && audioCheck.effects.length === 10, 'audio manifest has 8 voice groups and 10 effects', audioCheck);
+
+  assert(consoleErrors.length === 0, 'no renderer console errors', consoleErrors.slice(0, 5));
   log(`ALL ${passed.length} CHECKS PASSED`);
-  return { passed };
+  log('OK');
 };

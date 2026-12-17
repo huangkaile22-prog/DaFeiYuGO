@@ -1,4 +1,4 @@
-/*! 大肥鱼GO v0.2 渲染进程（经典脚本，无外网依赖） */
+/*! 大肥鱼GO v0.3 渲染进程（经典脚本，无外网依赖） */
 (function () {
   'use strict';
 
@@ -46,13 +46,31 @@
     handicap: ['好吧，这几颗子先摆上。可别以为我会因此手下留情。', '让子归让子，棋盘上我可不认输。', '摆好了。白先——该不会还要我让你先喝口茶吧？'],
     mature: ['坐吧，今天想认真下一盘，还是专门来逗我的？', '棋子已经摆好了，慢慢来。', '茶还热着。猜先、让子，还是直接开始？'],
   };
+  // 首页点击大肥鱼时随机弹出一句（不自动出现，几秒后消失）。
+  const TITLE_LINES = [
+    '嗯？戳我做什么……想下棋就直说嘛。',
+    '别光戳我呀，棋盘可不会自己摆好。',
+    '鱼尾可不是随便碰的——要负责的哦。',
+    '今天想认真一点，还是陪我摸鱼？',
+    '我刚刚只是在想……你会先下哪里。',
+    '手谈之前，先听你一句好话也不算过分吧？',
+    '唔……再戳，我可要假装生气了。',
+    '棋子凉凉的，茶还热着，慢慢来。',
+    '你一来，这间棋室就热闹了。',
+    '先说好，输的人可别找借口不喝茶。',
+    '大肥鱼今天心情不错——看你表现了。',
+    '点我一下就够了，别把我当鼓敲呀。',
+  ];
+  const TITLE_EMOTIONS = ['happy', 'smirk', 'surprised', 'coquettish', 'pout', 'thinking', 'holding'];
+  const IDLE_NUDGE_MS = 45000;
 
   const state = {
     api: null,
-    info: { version: '0.2.0' },
+    info: { version: '0.3.0' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
+    appReady: false, titleView: 'landing', titleEmotion: 'welcome', titleLastLine: '',
     form: 'q', difficulty: 'relaxed', boardSize: 9, colorMode: 'B',
     handicapGiver: 'ai', handicapCount: 2, theme: 'classic', background: 'golden-bay',
     windowMode: 'window', resolution: '1360x860', sound: true, voice: true,
@@ -65,6 +83,7 @@
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
     result: null, resultLine: '', resultEngine: false,
     analysis: null, analysisBusy: false, lastEval: null, preEval: null, moveEvalBefore: null,
+    ownership: null, gameMenuOpen: false,
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
     aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0,
@@ -75,6 +94,11 @@
   let clickBusy = false;
   let audioLast = {};
   let lastResultReactionSeq = 0;
+  let idleTimer = null;
+  let titleBubbleTimer = null;
+  let titleBubbleHideTimer = null;
+  let titleBounceTimer = null;
+  let titleBubbleMs = 3600;
 
   const $ = (id) => document.getElementById(id);
   const qs = (sel, root) => (root || document).querySelector(sel);
@@ -125,7 +149,8 @@
   }
   function renderTitleCharacter() {
     const img = $('title-character-img'); if (!img) return;
-    const src = ART_BASE + FORM_DIR[state.form] + '/01_迎接.png';
+    const emotion = EMOTIONS[state.titleEmotion] ? state.titleEmotion : 'welcome';
+    const src = ART_BASE + FORM_DIR[state.form] + '/' + EMOTIONS[emotion].file;
     if (img.dataset.currentSrc !== src) { img.dataset.currentSrc = src; setArtImage(img, src); }
   }
 
@@ -219,21 +244,23 @@
     if (box) { box.classList.toggle('is-ready', ready); box.classList.toggle('is-error', !!(state.engine && state.engine.status === 'error')); }
   }
   function applyWindowChrome() {
-    document.body.classList.toggle('frameless', state.windowMode === 'frameless');
-    const wc = $('window-controls'); if (wc) wc.hidden = state.windowMode !== 'frameless';
+    const fullscreen = state.windowMode === 'fullscreen';
+    document.body.classList.toggle('is-fullscreen', fullscreen);
+    document.body.classList.remove('frameless');
+    const bar = $('app-titlebar'); if (bar) bar.hidden = !state.appReady || fullscreen;
+    const wc = $('window-controls'); if (wc) wc.hidden = fullscreen;
   }
 
   // ------------------------------------------------------------------ 屏幕切换
   function switchScreen(name) {
     hideToast();
+    clearIdleReminder();
     state.screen = name;
+    if (name === 'title') { state.titleView = 'landing'; hideTitleBubble(); }
+    if (name !== 'game' && state.gameMenuOpen) closeGameMenu(false);
     const title = $('screen-title'); const game = $('screen-game');
     if (title) title.hidden = name !== 'title';
     if (game) game.hidden = name !== 'game';
-    const slot = name === 'title' ? $('title-hud-slot') : $('game-hud-slot');
-    const cluster = $('hud-cluster');
-    if (slot && cluster && cluster.parentNode !== slot) slot.appendChild(cluster);
-    const formBtn = $('btn-form-toggle'); if (formBtn) formBtn.hidden = name !== 'title';
     applyWindowChrome();
     if (name === 'title') { renderTitle(); }
     renderHud();
@@ -261,7 +288,47 @@
     setText($('btn-start-text'), state.colorMode === 'nigiri' ? '猜先开局' : state.colorMode === 'handicap' ? '让子开局' : '开始对局');
     applyBackground();
     renderTitleCharacter();
+    renderTitleView();
     renderHud();
+  }
+
+  function renderTitleView() {
+    const landing = $('title-landing'); const setup = $('title-setup');
+    if (landing) landing.hidden = state.titleView !== 'landing';
+    if (setup) setup.hidden = state.titleView !== 'setup';
+    document.body.dataset.titleView = state.titleView || 'landing';
+  }
+
+  function hideTitleBubble() {
+    clearTimeout(titleBubbleTimer); clearTimeout(titleBubbleHideTimer); clearTimeout(titleBounceTimer);
+    const b = $('title-bubble'); if (b) { b.classList.remove('is-visible'); b.hidden = true; }
+    const img = $('title-character-img'); if (img) img.classList.remove('is-pressed', 'is-bouncing');
+  }
+  function showTitleBubble(line) {
+    const b = $('title-bubble'); if (!b) return;
+    setText($('title-speech'), line);
+    clearTimeout(titleBubbleTimer); clearTimeout(titleBubbleHideTimer);
+    b.hidden = false;
+    requestAnimationFrame(() => { if (b && !b.hidden) b.classList.add('is-visible'); });
+    titleBubbleTimer = setTimeout(() => {
+      b.classList.remove('is-visible');
+      titleBubbleHideTimer = setTimeout(() => { b.hidden = true; }, 280);
+    }, titleBubbleMs);
+  }
+  function onTitleCharacterClick() {
+    if (state.screen !== 'title') return;
+    const img = $('title-character-img');
+    let emotion = TITLE_EMOTIONS[randInt(TITLE_EMOTIONS.length)];
+    if (emotion === state.titleEmotion) emotion = TITLE_EMOTIONS[(TITLE_EMOTIONS.indexOf(emotion) + 1) % TITLE_EMOTIONS.length];
+    state.titleEmotion = emotion;
+    renderTitleCharacter();
+    if (img) { img.classList.remove('is-bouncing'); void img.offsetWidth; img.classList.add('is-bouncing'); clearTimeout(titleBounceTimer); titleBounceTimer = setTimeout(() => img.classList.remove('is-bouncing'), 560); }
+    let line = TITLE_LINES[randInt(TITLE_LINES.length)];
+    if (line === state.titleLastLine) line = TITLE_LINES[(TITLE_LINES.indexOf(line) + 1) % TITLE_LINES.length];
+    state.titleLastLine = line;
+    showTitleBubble(line);
+    playEffect('uiOption');
+    playVoice(emotion);
   }
 
   function persistTitlePrefs() {
@@ -275,12 +342,12 @@
     renderTitle(); persistTitlePrefs(); renderHud();
   }
   function bindTitleOptions() {
-    qsa('#opt-size [data-size]').forEach((b) => b.addEventListener('click', () => { state.boardSize = Number(b.dataset.size); playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
-    qsa('#opt-difficulty [data-difficulty]').forEach((b) => b.addEventListener('click', () => { if (!DIFFICULTY[b.dataset.difficulty]) return; state.difficulty = b.dataset.difficulty; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
-    qsa('#opt-color [data-color]').forEach((b) => b.addEventListener('click', () => { state.colorMode = b.dataset.color; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
-    qsa('#opt-form [data-form]').forEach((b) => b.addEventListener('click', () => { if (state.screen !== 'title') return; state.form = b.dataset.form === 'mature' ? 'mature' : 'q'; renderTitle(); persistTitlePrefs(); }));
-    qsa('#opt-handicap [data-giver]').forEach((b) => b.addEventListener('click', () => { state.handicapGiver = b.dataset.giver === 'player' ? 'player' : 'ai'; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
-    qsa('#opt-handicap [data-handicap-count]').forEach((b) => b.addEventListener('click', () => { const n = Number(b.dataset.handicapCount); if ([2, 3, 4, 5].includes(n)) state.handicapCount = n; playEffect('uiClick'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-size [data-size]').forEach((b) => b.addEventListener('click', () => { state.boardSize = Number(b.dataset.size); playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-difficulty [data-difficulty]').forEach((b) => b.addEventListener('click', () => { if (!DIFFICULTY[b.dataset.difficulty]) return; state.difficulty = b.dataset.difficulty; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-color [data-color]').forEach((b) => b.addEventListener('click', () => { state.colorMode = b.dataset.color; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-form [data-form]').forEach((b) => b.addEventListener('click', () => { if (state.screen !== 'title') return; state.form = b.dataset.form === 'mature' ? 'mature' : 'q'; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-handicap [data-giver]').forEach((b) => b.addEventListener('click', () => { state.handicapGiver = b.dataset.giver === 'player' ? 'player' : 'ai'; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-handicap [data-handicap-count]').forEach((b) => b.addEventListener('click', () => { const n = Number(b.dataset.handicapCount); if ([2, 3, 4, 5].includes(n)) state.handicapCount = n; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
   }
 
   // ------------------------------------------------------------------ 猜先弹窗
@@ -322,6 +389,7 @@
     state.aiMoveSeq++; state.chatSeq++; state.reactionSeq++;
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    clearIdleReminder();
   }
   function makeConfig(overrides) {
     const o = overrides || {};
@@ -364,11 +432,12 @@
     state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
     state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
     state.analysis = null; state.analysisBusy = false; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
+    state.ownership = null; state.gameMenuOpen = false; state.titleEmotion = 'welcome';
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
     state.savedGame = null; state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
     closeOverlays(); hideResultOverlay(); hideAnalysis();
     switchScreen('game');
-    buildBoard(); renderGameChrome(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping();
+    buildBoard(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping(); renderAllGame();
     requestGreeting();
     scheduleSave();
     if (g.turn === state.aiColor) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 260);
@@ -378,6 +447,8 @@
     closeNigiriModal();
     setHidden($('resign-modal'), true);
     setHidden($('settings-modal'), true);
+    setHidden($('game-menu'), true);
+    state.gameMenuOpen = false;
     state.settingsOpen = false;
   }
   function continueGame() {
@@ -405,10 +476,11 @@
     state.recentLines = Array.isArray(saved.recentLines) ? saved.recentLines.slice(-5) : [];
     state.lastGreeting = typeof saved.lastGreeting === 'string' ? saved.lastGreeting : '';
     state.result = null; state.resultLine = ''; state.analysis = null; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
+    state.ownership = null; state.gameMenuOpen = false;
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.analysisBusy = false;
     state.apiSource = state.hasApiKey ? 'deepseek' : 'fallback';
     switchScreen('game');
-    buildBoard(); renderGameChrome(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping();
+    buildBoard(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping(); renderAllGame();
     if (g.turn === state.aiColor && !g.result) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 200);
     else schedulePreEval();
     showToast('已继续上次的棋局', 'ok');
@@ -827,7 +899,8 @@
     const pool = event === 'player_blunder' ? ['嘿嘿……这手我可就不客气地收下啦。', '这一步是不是走神啦？我可看见咯。']
       : event === 'player_good' ? ['咦？这一手有点东西，再让我看一眼。', '好手！我刚刚还真没料到。']
       : event === 'ai_blunder' ? ['哎呀，这手走急了……', '等等，刚才那颗子能不能当没看见呀？']
-      : event === 'ai_good' ? ['这手我可是认真想过的。', '先别急着夸我，后面还长着呢。']
+      : event === 'ai_good' ? ['这手我可是认真想过的。', '嘿嘿，这手还算有点把握。']
+      : event === 'idle_nudge' ? ['……你这手棋想得也太久了吧？茶都要凉了。', '喂，还在看棋盘吗？再不落子我可要当你认输咯。', '想这么久，是不是偷偷在算什么大手段？落子给我看看呀。']
       : ['……嗯，我听着呢。'];
     const line = pool[randInt(pool.length)];
     return { emotion: EMOTION_FALLBACK[event] || 'thinking', line: line };
@@ -836,7 +909,7 @@
     const g = state.game; if (!g || !state.api || typeof state.api.reaction !== 'function') return;
     const seq = ++state.reactionSeq; const gid = state.gameId;
     const payload = buildReactionPayload({ event: 'greeting', allowUndoRequest: false });
-    state.reactionInFlight++; renderTyping();
+    clearIdleReminder(); state.reactionInFlight++; renderTyping();
     let res = null;
     try { res = await state.api.reaction(payload); } catch (e) { res = null; }
     state.reactionInFlight = Math.max(0, state.reactionInFlight - 1);
@@ -876,7 +949,7 @@
     }
     const seq = ++state.reactionSeq; const gid = state.gameId;
     const payload = buildReactionPayload(choice);
-    state.reactionInFlight++; renderTyping();
+    clearIdleReminder(); state.reactionInFlight++; renderTyping();
     let res = null;
     try { res = await state.api.reaction(payload); } catch (e) { res = null; }
     state.reactionInFlight = Math.max(0, state.reactionInFlight - 1);
@@ -1005,25 +1078,133 @@
     g.resign(state.playerColor);
     await finishGame();
   }
+
+  // ------------------------------------------------------------------ 对局菜单（左上三横线）
+  function renderGameMenu() {
+    const g = state.game; if (!g) return;
+    setText($('game-menu-meta'), g.size + ' 路 · 第 ' + g.moveNumber + ' 手 · 当前难度：' + ((DIFFICULTY[state.difficulty] || DIFFICULTY.relaxed).label));
+    qsa('#menu-difficulty [data-menu-difficulty]').forEach((b) => {
+      const on = b.dataset.menuDifficulty === state.difficulty;
+      b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function openGameMenu() {
+    if (state.screen !== 'game' || !state.game) return;
+    clearIdleReminder();
+    state.gameMenuOpen = true;
+    renderGameMenu();
+    const m = $('game-menu');
+    if (m) { m.hidden = false; m.setAttribute('aria-hidden', 'false'); }
+    const btn = $('btn-menu'); if (btn) btn.setAttribute('aria-expanded', 'true');
+    playEffect('uiOpen');
+  }
+  function closeGameMenu(resumeIdle = true) {
+    state.gameMenuOpen = false;
+    const m = $('game-menu');
+    if (m) { m.hidden = true; m.setAttribute('aria-hidden', 'true'); }
+    const btn = $('btn-menu'); if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (resumeIdle && state.screen === 'game' && idleAllowed()) scheduleIdleReminder();
+  }
+  function changeGameDifficulty(key) {
+    if (!DIFFICULTY[key] || state.difficulty === key) return;
+    state.difficulty = key;
+    if (state.settings) state.settings.difficulty = key;
+    playEffect('uiOption');
+    renderGameMenu();
+    setText($('option-hint'), DIFFICULTY[key].hint);
+    if (state.api) state.api.saveSettings({ difficulty: key }).then((s) => { if (s) state.settings = s; }).catch(() => {});
+    scheduleSave();
+    showToast('难度已改为「' + DIFFICULTY[key].label + '」，从下一手起生效。', 'ok');
+  }
+  async function exitGameFromMenu(save) {
+    const g = state.game; if (!g) return;
+    playEffect('uiOption');
+    closeGameMenu(false);
+    invalidateAsync();
+    clearIdleReminder();
+    hideAnalysis(); state.analysis = null; state.analysisBusy = false;
+    if (save) await flushSave();
+    else {
+      state.savedGame = null;
+      try { if (state.api) await state.api.clearGame(); } catch (e) { /* 忽略清档失败 */ }
+    }
+    const savedOk = save && !!state.savedGame;
+    hideResultOverlay();
+    setHidden($('resign-modal'), true); setHidden($('settings-modal'), true); state.settingsOpen = false;
+    state.result = null; state.pending = null; state.game = null; state.ownership = null;
+    switchScreen('title');
+    renderTitle();
+    showToast(save ? (savedOk ? '已保存并退出对局' : '已退出对局（保存失败）') : '已退出，本局未保存', savedOk || !save ? (save ? 'ok' : 'warn') : 'warn');
+  }
   function renderAllGame() {
     if (!state.game) return;
     renderGameChrome();
     renderCharacter(); renderSpeech(); renderTyping(); renderComposer(); renderQuickReplies(); renderHud();
+    if (idleAllowed()) scheduleIdleReminder();
+    else if (!idleAllowed()) clearIdleReminder();
+  }
+
+  // ------------------------------------------------------------------ 太久没落子时的提醒
+  function idleAllowed() {
+    const g = state.game;
+    return !!(g && state.screen === 'game' && !g.result && !state.result && g.turn === state.playerColor &&
+      !state.aiThinking && !state.chatBusy && !state.counting && state.reactionInFlight === 0 &&
+      !state.gameMenuOpen && !state.settingsOpen && !state.analysisBusy);
+  }
+  function clearIdleReminder() {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  }
+  function scheduleIdleReminder() {
+    clearIdleReminder();
+    if (!idleAllowed()) return;
+    const g = state.game; const gid = state.gameId; const len = g.history.length;
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (!idleAllowed() || state.game !== g || state.gameId !== gid || g.history.length !== len) return;
+      playEffect('notify');
+      fireReaction({ event: 'idle_nudge', allowUndoRequest: false }, { historyLen: len });
+    }, IDLE_NUDGE_MS);
   }
 
   // ------------------------------------------------------------------ 形势/局势判断
-  function hideAnalysis() { const p = $('analysis-panel'); if (p) p.hidden = true; }
+  function clearOwnership() {
+    state.ownership = null;
+    const box = $('board-ownership'); if (box) box.innerHTML = '';
+  }
+  function renderOwnership(ownership, g) {
+    const box = $('board-ownership'); if (!box) return;
+    box.innerHTML = '';
+    if (!Array.isArray(ownership) || !g || ownership.length !== g.size * g.size) return;
+    const size = g.size;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (g.board[y][x] !== 0) continue; // 只在空交叉点标出归属范围，避免盖住棋子
+        const v = Number(ownership[y * size + x]);
+        if (!Number.isFinite(v) || Math.abs(v) < 0.18) continue;
+        const dot = document.createElement('span');
+        dot.className = 'ownership-dot ' + (v > 0 ? 'ownership-dot--b' : 'ownership-dot--w');
+        dot.style.left = ((x + 1) / (size + 1) * 100) + '%';
+        dot.style.top = ((y + 1) / (size + 1) * 100) + '%';
+        const strength = Math.min(1, Math.abs(v));
+        dot.style.opacity = String(Math.round((0.26 + strength * 0.68) * 100) / 100);
+        dot.style.setProperty('--own-scale', String(0.7 + strength * 0.45));
+        box.appendChild(dot);
+      }
+    }
+  }
+  function hideAnalysis() { const p = $('analysis-panel'); if (p) p.hidden = true; clearOwnership(); }
   function clearAnalysisPanel() { hideAnalysis(); state.analysis = null; state.analysisBusy = false; state.analysisType = null; renderGameChrome(); }
   async function requestAnalysis(type) {
     const g = state.game; if (!g || g.result || state.aiThinking || state.analysisBusy || state.counting || !state.api) return;
     const gid = state.gameId; const len = g.history.length;
     state.analysisBusy = true; state.analysisType = type;
+    clearOwnership();
     const panel = $('analysis-panel'); if (panel) { panel.hidden = false; }
     setText($('analysis-title'), type === 'position' ? '形势判断' : '局势判断');
     setText($('analysis-body'), '正在判断…'); setText($('analysis-note'), 'KataGo 正在看这盘棋……');
     renderGameChrome();
     let res = null;
-    try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120 }); } catch (e) { res = null; }
+    try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
     if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result) return;
     state.analysisBusy = false;
     if (!res || !res.ok || !res.root) {
@@ -1038,8 +1219,15 @@
       const leadText = blackLead >= 0 ? ('黑棋领先约 ' + fmt(blackLead) + ' 目') : ('白棋领先约 ' + fmt(-blackLead) + ' 目');
       setText($('analysis-title'), '形势判断');
       setText($('analysis-body'), leadText);
-      setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 已计贴目 ' + g.komi + ' 目（估算，仅供参考）');
-      state.analysis = { type: 'position', blackLead: Math.round(blackLead * 10) / 10 };
+      const own = Array.isArray(res.ownership) ? res.ownership.slice() : null;
+      if (own) {
+        state.ownership = own;
+        renderOwnership(own, g);
+        setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 小点表示空点归属：越深越确定（估算，仅供参考）');
+      } else {
+        setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 已计贴目 ' + g.komi + ' 目（估算，仅供参考）');
+      }
+      state.analysis = { type: 'position', blackLead: Math.round(blackLead * 10) / 10, ownership: !!own };
     } else {
       const b = pct(blackWinrate); const w = 100 - b; const aiW = state.aiColor === 'B' ? b : w;
       setText($('analysis-title'), '局势判断');
@@ -1072,13 +1260,22 @@
     if (ctx.pending === 'player_request') {
       if (cancel) return R('pout', '好嘛，不悔就不悔，我们继续下。', 'decline_player_undo');
       if ((accept || praise) && ctx.canUndo) return R('happy', '这还差不多……好啦，棋盘退回去，我们重新来。', 'accept_player_undo');
-      return R('coquettish', '再夸我一句嘛，就一句——我考虑考虑。', 'hold_player_request');
+      return R('coquettish', '想悔棋呀？先说说你准备怎么补偿我——光说好听的还不够哦。', 'hold_player_request');
     }
     if (/(悔棋|悔一步|重下|拿回|悔一?手|退回)/.test(msg)) {
       if (!ctx.canUndo) return R('thinking', '现在可悔不了哦，得等你下过一手、而且轮到你的时候才行。', 'none');
-      return R('coquettish', '想悔棋呀？先夸我一句听听，我心情好了就考虑。', 'hold_player_request');
+      return R('coquettish', '想悔棋呀？先说说你准备怎么补偿我——光说好听的还不够哦。', 'hold_player_request');
     }
-    if (praise) return R('happy', '嘿嘿，再夸一遍——刚刚那句我可没听够！', 'none');
+    if (/(吃|提|断|围|征|杀|紧气|收气)/.test(msg) && /(你|你的|大肥鱼|子|棋|龙)/.test(msg)) {
+      const lines = [
+        '想提我的子？哼，先看看你自己的气够不够长——我可盯着呢。',
+        '想吃我？没门，这几颗子我还要留着过年呢。',
+        '哎呀，被你发现了……别急，我这就带着它们跑路。',
+        '威胁我？我偏要在这里多撑一口气给你看。',
+      ];
+      return R(randInt(2) ? 'pout' : 'surprised', lines[randInt(lines.length)], 'none');
+    }
+    if (praise) return R('happy', '嘿嘿，谢谢你——不过我可不会因为一句好话就让棋哦。', 'none');
     if (cancel) return R('thinking', '嗯嗯，那就继续下吧，我等着你的下一手。', 'none');
     return R('happy', '我在听呢。棋盘上可别走神，我可不会手下留情哦。', 'none');
   }
@@ -1245,6 +1442,7 @@
   function closeSettings() {
     const modal = $('settings-modal'); if (modal) { modal.hidden = true; modal.setAttribute('aria-hidden', 'true'); }
     state.settingsOpen = false; state.draft = null;
+    if (state.screen === 'game' && state.game && !state.result) renderAllGame();
   }
   function renderThemeOptions() {
     const box = $('theme-options'); if (!box) return;
@@ -1375,8 +1573,20 @@
 
   // ------------------------------------------------------------------ 全局事件 / 启动
   function bindGlobalEvents() {
-    const start = $('btn-start'); if (start) start.addEventListener('click', () => { playEffect('uiClick'); if (state.colorMode === 'nigiri') openNigiriModal(); else beginGame(makeConfig({})); });
+    const start = $('btn-start'); if (start) start.addEventListener('click', () => { playEffect('uiOption'); if (state.colorMode === 'nigiri') openNigiriModal(); else beginGame(makeConfig({})); });
     const cont = $('btn-continue'); if (cont) cont.addEventListener('click', () => { playEffect('uiClick'); continueGame(); });
+    const landingPlay = $('btn-landing-play'); if (landingPlay) landingPlay.addEventListener('click', () => { playEffect('uiOption'); state.titleView = 'setup'; renderTitleView(); playEffect('uiOpen'); });
+    const landingSettings = $('btn-landing-settings'); if (landingSettings) landingSettings.addEventListener('click', () => { playEffect('uiOption'); openSettings('provider'); });
+    const landingExit = $('btn-landing-exit'); if (landingExit) landingExit.addEventListener('click', () => { playEffect('uiOption'); if (state.api) state.api.closeWindow(); });
+    const setupBack = $('btn-setup-back'); if (setupBack) setupBack.addEventListener('click', () => { playEffect('uiClick'); state.titleView = 'landing'; renderTitleView(); });
+    const titleChar = $('title-character-img');
+    if (titleChar) {
+      titleChar.addEventListener('pointerdown', (e) => { if (state.screen !== 'title') return; titleChar.classList.add('is-pressed'); if (e.pointerId !== undefined) { try { titleChar.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ } } });
+      const release = () => titleChar.classList.remove('is-pressed');
+      titleChar.addEventListener('pointerup', release); titleChar.addEventListener('pointercancel', release); titleChar.addEventListener('pointerleave', release);
+      titleChar.addEventListener('click', onTitleCharacterClick);
+      titleChar.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTitleCharacterClick(); } });
+    }
     const setBtn = $('btn-settings'); if (setBtn) setBtn.addEventListener('click', () => openSettings('provider'));
     const formBtn = $('btn-form-toggle'); if (formBtn) formBtn.addEventListener('click', toggleForm);
     bindTitleOptions();
@@ -1391,6 +1601,13 @@
     const newGame = $('btn-newgame'); if (newGame) newGame.addEventListener('click', () => { playEffect('uiClick'); newGameFromCurrentSettings(); });
     const passBtn = $('btn-pass'); if (passBtn) passBtn.addEventListener('click', () => { playEffect('uiClick'); handlePass(); });
     const resignBtn = $('btn-resign'); if (resignBtn) resignBtn.addEventListener('click', handleResign);
+    const menuBtn = $('btn-menu'); if (menuBtn) menuBtn.addEventListener('click', openGameMenu);
+    const menuClose = $('menu-close'); if (menuClose) menuClose.addEventListener('click', () => { playEffect('uiClick'); closeGameMenu(); });
+    const menuSettings = $('menu-settings'); if (menuSettings) menuSettings.addEventListener('click', () => { playEffect('uiOption'); closeGameMenu(false); openSettings('provider'); });
+    const menuResign = $('menu-resign'); if (menuResign) menuResign.addEventListener('click', () => { playEffect('uiOption'); closeGameMenu(false); handleResign(); });
+    const menuSaveExit = $('menu-save-exit'); if (menuSaveExit) menuSaveExit.addEventListener('click', () => { exitGameFromMenu(true); });
+    const menuDiscardExit = $('menu-discard-exit'); if (menuDiscardExit) menuDiscardExit.addEventListener('click', () => { exitGameFromMenu(false); });
+    qsa('#menu-difficulty [data-menu-difficulty]').forEach((b) => b.addEventListener('click', () => changeGameDifficulty(b.dataset.menuDifficulty)));
     const cancelResign = $('btn-cancel-resign'); if (cancelResign) cancelResign.addEventListener('click', () => setHidden($('resign-modal'), true));
     const confirmResign = $('btn-confirm-resign'); if (confirmResign) confirmResign.addEventListener('click', confirmResign);
     const posBtn = $('btn-position'); if (posBtn) posBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('position'); });
@@ -1404,7 +1621,13 @@
     const splash = $('screen-splash'); if (splash) splash.addEventListener('click', () => { if (state.booted) finishSplashNow(); });
     const retry = $('btn-splash-retry'); if (retry) retry.addEventListener('click', (e) => { e.stopPropagation(); startBoot(); });
     const chatInput = $('chat-input'); if (chatInput) chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const text = chatInput.value; chatInput.value = ''; sendChatText(text, false); } });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (state.settingsOpen) closeSettings(); else if (!$('nigiri-modal').hidden) closeNigiriModal(); else if (!$('resign-modal').hidden) setHidden($('resign-modal'), true); } });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (state.settingsOpen) closeSettings();
+      else if (!$('nigiri-modal').hidden) closeNigiriModal();
+      else if (!$('resign-modal').hidden) setHidden($('resign-modal'), true);
+      else if (state.gameMenuOpen) closeGameMenu();
+    });
   }
 
   let bootPromise = null;
@@ -1421,6 +1644,8 @@
     setTimeout(() => { if (s) s.hidden = true; afterSplash(); }, 440);
   }
   function afterSplash() {
+    state.appReady = true;
+    applyWindowChrome();
     const resume = new URLSearchParams(location.search).get('resume') === '1';
     if (resume && state.savedGame) { continueGame(); if (state.screen !== 'game') { switchScreen('title'); renderTitle(); } }
     else { switchScreen('title'); renderTitle(); }
@@ -1441,7 +1666,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-        if (info) { state.info = { version: info.version || '0.2.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+        if (info) { state.info = { version: info.version || '0.3.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         state.savedGame = saved || null;
         if (manifests) {
@@ -1476,13 +1701,26 @@
           colorMode: state.colorMode, theme: state.theme, background: state.background, windowMode: state.windowMode,
           pending: state.pending, turn: g ? g.turn : null, moveNumber: g ? g.moveNumber : 0,
           historyLength: g ? g.history.length : 0, aiThinking: state.aiThinking, chatBusy: state.chatBusy,
+          reactionInFlight: state.reactionInFlight,
           chatLog: state.chatLog.map((m) => ({ role: m.role, text: m.text })), result: state.result || null,
           analysis: state.analysis || null, lastGreeting: state.lastGreeting || '', hasApiKey: state.hasApiKey,
           apiSource: state.apiSource, engineReady: !!(state.engine && state.engine.ready), playerColor: state.playerColor,
-          aiColor: state.aiColor, chatBusy: state.chatBusy,
+          aiColor: state.aiColor, titleView: state.titleView, titleEmotion: state.titleEmotion,
+          titleBubbleVisible: !!($('title-bubble') && !$('title-bubble').hidden && $('title-bubble').classList.contains('is-visible')),
+          gameMenuOpen: state.gameMenuOpen, idleArmed: !!idleTimer, ownership: state.ownership || null,
+          ownershipDots: $('board-ownership') ? qsa('.ownership-dot', $('board-ownership')).length : 0,
+          appTitlebarVisible: !!($('app-titlebar') && !$('app-titlebar').hidden),
+          titlebarCustom: state.appReady && !!($('app-titlebar') && !$('app-titlebar').hidden),
         };
       },
       getGameSnapshot: function () { return state.game ? state.game.toJSON() : null; },
+      setTitleBubbleMs: function (ms) { titleBubbleMs = Math.max(100, Math.min(10000, Number(ms) || 3600)); },
+      triggerIdleNudge: function () {
+        if (!idleAllowed()) return false;
+        clearIdleReminder();
+        fireReaction({ event: 'idle_nudge', allowUndoRequest: false }, { historyLen: state.game.history.length });
+        return true;
+      },
     };
   }
 

@@ -199,7 +199,8 @@ function getWindowConfig() {
   }
   const windowMode = ['window', 'fullscreen', 'frameless'].includes(settings.windowMode) ? settings.windowMode : 'window';
   const [width, height] = RESOLUTIONS[settings.resolution] || RESOLUTIONS['1360x860'];
-  return { windowMode, width, height, framed: windowMode !== 'frameless' };
+  // v0.3：所有窗口模式都用应用自绘标题栏（不再显示 Windows 原生顶栏）。
+  return { windowMode, width, height, framed: false };
 }
 
 function createWindow(options = {}) {
@@ -212,7 +213,7 @@ function createWindow(options = {}) {
     minHeight: 720,
     useContentSize: true,
     show: false,
-    frame: cfg.framed,
+    frame: false,
     fullscreen: cfg.windowMode === 'fullscreen',
     backgroundColor: '#0b0a09',
     title: '大肥鱼GO',
@@ -227,7 +228,7 @@ function createWindow(options = {}) {
       backgroundThrottling: false,
     },
   });
-  win.__framed = cfg.framed;
+  win.__framed = false;
   win.__windowMode = cfg.windowMode;
   mainWindow = win;
 
@@ -479,26 +480,14 @@ function registerIpc() {
       if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, error: '窗口不存在' };
       const cfg = getWindowConfig();
       const [w, h] = [cfg.width, cfg.height];
-      const wasFramed = mainWindow.__framed !== false;
-      if (wasFramed !== cfg.framed) {
-        // 框架有无变化只能重建窗口；稍后执行，让调用方收到响应并完成保存。
-        setTimeout(() => {
-          try { recreateWindow(true); } catch (err) { console.error('[window] recreate failed:', safeError(err)); }
-        }, 100);
-        return { ok: true, recreated: true };
-      }
       if (cfg.windowMode === 'fullscreen') {
         mainWindow.setFullScreen(true);
-        return { ok: true };
+        return { ok: true, recreated: false };
       }
-      mainWindow.setFullScreen(false);
-      if (!cfg.framed) {
-        // 无边框窗口保持当前尺寸即可
-        return { ok: true };
-      }
+      if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
       if (mainWindow.isMaximized()) mainWindow.unmaximize();
       mainWindow.setContentSize(w, h);
-      return { ok: true };
+      return { ok: true, recreated: false };
     } catch (err) {
       return { ok: false, error: safeError(err) };
     }
