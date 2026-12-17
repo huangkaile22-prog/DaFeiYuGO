@@ -133,7 +133,7 @@ function handleReaction(res, system, user) {
     case 'game_end':
       obj = /玩家获胜/.test(user)
         ? { emotion: 'pout', line: '这盘你赢了，下一盘我可不让了。', wantsUndo: false }
-        : { emotion: 'happy', line: '嘿嘿，这盘归我啦，快夸我！', wantsUndo: false };
+        : { emotion: 'happy', line: '这盘归我啦，下一盘再来。', wantsUndo: false };
       break;
     default:
       obj = { emotion: 'happy', line: '嗯，我在呢。', wantsUndo: false };
@@ -524,6 +524,12 @@ async function main() {
       assert.ok(chatPrompt.user.includes('【累计提子】黑方 5 颗，白方 3 颗；玩家 5 颗，大肥鱼 3 颗'));
       assert.ok(chatPrompt.user.includes('【最近提子】玩家刚提掉大肥鱼 2 颗子：E5、F5（提子方执黑）'));
       assert.ok(chatPrompt.user.includes('黑棋落后约 2.4 目（白棋领先）'));
+      // v0.3：身份/悔棋方向写清；玩家最新一句优先；无旧场景词
+      assert.ok(chatPrompt.system.includes('玩家是人类，大肥鱼是 AI 围棋娘'));
+      assert.ok(chatPrompt.system.includes('pending="ai_request" 是“大肥鱼请求玩家允许大肥鱼悔棋”'));
+      assert.ok(chatPrompt.system.includes('pending="player_request" 是“玩家请求大肥鱼允许玩家悔棋”'));
+      assert.ok(chatPrompt.user.includes('【回应优先级】'));
+      assert.ok(!/海边|海景|海湾/.test(chatPrompt.system + chatPrompt.user));
 
       // greeting：让子开局（大肥鱼让玩家 3 子）与猜先（玩家猜错）——提示词带开局方式，台词与场景匹配
       const gh = await dialogue.reaction({

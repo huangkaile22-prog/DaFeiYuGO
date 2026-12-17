@@ -20,7 +20,7 @@ const FORMS = ['q', 'mature'];
 const DIFFICULTIES = ['relaxed', 'casual', 'friendly', 'serious', 'master'];
 const DIFFICULTY_LABELS = { relaxed: '摸鱼', casual: '陪练', friendly: '棋友', serious: '认真', master: '全力' };
 const GTP_COLUMNS = 'ABCDEFGHJKLMNOPQRST';
-const EVENTS = ['greeting', 'player_good', 'player_blunder', 'ai_good', 'ai_blunder', 'player_pass', 'game_end'];
+const EVENTS = ['greeting', 'player_good', 'player_blunder', 'ai_good', 'ai_blunder', 'player_pass', 'game_end', 'idle_nudge'];
 const DECISIONS = [
   'none',
   'accept_ai_undo',
@@ -231,6 +231,15 @@ const TOKENS = {
     '偷偷让', '是不是故意', '你故意的', '没认真下', '没尽力', '是不是看不起', '瞧不起', '留手',
     '保留实力', '隐藏实力', '不认真', '故意让'
   ],
+  // 玩家在聊天里放话要提/吃大肥鱼的子（威胁或挑衅）；回复必须接住最新这句话
+  threat: [
+    '提你子', '提你', '提掉你', '提掉你的子', '提光你', '提光大肥鱼', '吃你子', '吃你的子', '吃你棋',
+    '吃你的棋', '吃你龙', '吃你的龙', '吃你大龙', '吃你一块', '吃你两块', '吃你几颗', '吃你几块',
+    '吃掉你', '吃光你', '吃光大肥鱼', '吃掉你的子', '吃你的黑', '吃你的白', '杀你', '杀光', '屠龙',
+    '屠你', '屠你的龙', '屠你大龙', '杀你的', '要提你', '要杀你', '吃你棋子', '提你棋子',
+    '围死', '围杀', '征死', '断死', '要你好看', '小心你的子', '你的子保不住', '拿你开刀', '拿你祭刀',
+    '你死定了', '大龙要死'
+  ],
   rude: [
     '真菜', '太菜', '好菜', '菜鸡', '菜鸟', '菜死了', '你好菜', '水平菜', '棋力菜', '下得菜',
     '笨蛋', '笨死', '真笨', '好笨', '太笨', '笨猪', '蠢', '弱爆', '太弱', '好弱', '真弱', '垃圾',
@@ -281,7 +290,8 @@ function analyzePlayerMessage(rawMessage) {
     askEvaluation: false,
     askPlay: false,
     askPraise: false,
-    accuse: false
+    accuse: false,
+    threat: false
   };
   if (!text) return intent;
 
@@ -320,6 +330,7 @@ function analyzePlayerMessage(rawMessage) {
   intent.askPlay = hasAny(text, TOKENS.askPlay) || hasAny(decisionText, TOKENS.newGame);
   intent.askPraise = hasAny(text, TOKENS.askPraise);
   intent.accuse = hasAny(text, TOKENS.accuse);
+  intent.threat = hasAny(text, TOKENS.threat);
   intent.acceptPlayer = intent.acceptShort || intent.compliment || intent.bribe || (intent.polite && !intent.demand && !intent.rude);
   return intent;
 }
@@ -345,16 +356,16 @@ const LINES = {
   },
   holdPlayerRequest: {
     q: [
-      '想悔棋？先夸我一句再说嘛。',
+      '想悔棋？先说说理由，再拿出点诚意来。',
       '嘿嘿，哪能你说悔就悔呀。撒个娇，我考虑考虑。',
-      '不行不行，得有点诚意。比如说——大肥鱼最可爱了。',
+      '不行不行，得有点诚意。比如——先欠我一份布丁。',
       '唔……我还在想呢。你先说说，我为什么要答应？',
-      '光说悔棋可不够。夸夸我，或者请我吃布丁，我心情好了就准。'
+      '光说悔棋可不够。给点好处，或者好好哄哄我，我们再商量。'
     ],
     mature: [
-      '悔棋可以谈，但总得有个理由。夸我一句如何？',
+      '悔棋可以谈，但总得有个理由。先拿出点诚意来。',
       '想拿回来？先拿出点诚意来。',
-      '这话我还没听够。你再多说一句，我考虑考虑。',
+      '这话我还没听够。你再多说一句，让我再想想。',
       '我还没松口呢。说点好听的，或许可以商量。'
     ]
   },
@@ -441,8 +452,8 @@ const LINES = {
   praise: {
     q: [
       '再说一遍，我刚刚没听够！',
-      '嘿嘿，你眼光不错嘛。不过别以为夸我就能悔棋哦。',
-      '那当然！我可是这条海湾最会下棋的大肥鱼。',
+      '嘿嘿，你眼光不错嘛。算你有眼光！',
+      '那当然！我可是这个棋室最会下棋的大肥鱼。',
       '哼，嘴这么甜……我、我才没有很高兴呢！'
     ],
     mature: [
@@ -483,14 +494,14 @@ const LINES = {
     mature: ['知道了。输赢归输赢，别往心里去。', '没生气。来，继续下。', '道歉收到了。下回注意就好。']
   },
   thanks: {
-    q: ['不客气！记得夸我就行。', '嘿嘿，嘴甜有糖吃。', '谢什么，下次陪我把这盘下完就好。'],
+    q: ['不客气！下次再来棋室陪我下棋就好。', '不客气，棋盘上认真点就行。', '谢什么，下次陪我把这盘下完就好。'],
     mature: ['不必客气。', '嗯，心意收到了。', '坐吧，棋还没完呢。']
   },
   identity: {
     q: [
       '我是大肥鱼！这个棋室的主人，也是今天要赢你的人！',
       '大肥鱼，记好了！嘴馋、好胜，还特别会下棋。',
-      '你连我都不认识？这条海湾的围棋娘，就是本鱼啦。'
+      '你连我都不认识？这个棋室里的围棋娘，就是本鱼啦。'
     ],
     mature: [
     '大肥鱼。这个棋室的主人。',
@@ -552,7 +563,7 @@ const LINES = {
       '唔……你这话我先记着。不过棋盘还摆在这儿呢，别想岔开话题。',
       '嗯嗯，我在听。手里这颗棋子可没停哦。',
       '嘿嘿，你说这个我就来精神了。再多说两句？',
-      '我听见啦。不过现在，我更想知道你下一手要下哪儿。'
+      '我听见啦。棋盘还摆着呢，我们边下边聊。'
     ],
     mature: [
       '嗯，我在听。不过棋局还没结束。',
@@ -595,8 +606,8 @@ const REACTION_LINES = {
     mature: ['这手有些可惜。冷静下来，继续下。', '损失不大，棋还没结束。', '这里亏了。没关系，把后面下好。', '看清棋盘，再落子。']
   },
   aiGood: {
-    q: ['先别夸我，等我把后面也下对。', '嘿嘿，这手漂亮吧？快夸我！', '这一手我可是算过的！', '看到没有？这就是大肥鱼的实力！'],
-    mature: ['这手还算满意。先别急着夸我。', '嗯，下得不错。继续看吧。', '还行。后面还长着呢。', '这手我考虑过了。']
+    q: ['这一手我可是算过的，别小看人。', '嗯，这手下得挺顺。接着来。', '看到没有？这就是大肥鱼的棋。', '我可不是只会嘴上说说。'],
+    mature: ['这手还算满意。继续看吧。', '嗯，下得不错。后面还长着。', '还行。接着下。', '这手我考虑过了。']
   },
   aiBlunderAsk: {
     q: [
@@ -620,7 +631,7 @@ const REACTION_LINES = {
     mature: ['这盘你下得更好。我认。', '恭喜。下一盘我可要认真了。', '是你赢了。棋盘上见真章，不必客气。', '这盘属于你。谢谢指教。']
   },
   gameEndAiWin: {
-    q: ['嘿嘿，我赢啦！快夸我！', '这盘归我啦。布丁记得备好。', '赢啦赢啦！下盘还敢来吗？', '我赢咯！不过你也下得不错，就夸你一句。'],
+    q: ['这盘归我啦。布丁记得备好。', '赢啦赢啦！下盘还敢来吗？', '这盘我收下了，下一盘再来。', '我赢咯！不过你也下得不错，就夸你一句。'],
     mature: ['承让。下盘还来吗？', '这盘结束了。谢谢你认真陪我下完。', '我赢了。下次再来。', '这盘归我。你的棋，比上次难缠。']
   },
   gameEndDraw: {
@@ -632,12 +643,70 @@ const REACTION_LINES = {
     mature: ['我认输。这盘归你。', '不必再下了，这局是你赢。']
   },
   gameEndResignAiWin: {
-    q: ['你认输啦？那我赢咯！快夸我！', '认输可不行哦——不过既然认了，这盘归我啦。'],
+    q: ['你认输啦？那这盘我收下啦。', '认输可不行哦——不过既然认了，这盘归我啦。'],
     mature: ['你认输了。那这盘我收下。', '认输也是选择。下一盘再来。']
   },
   gameEndUnknown: {
     q: ['这盘结束啦。不管输赢，先歇口气，再来一盘？'],
     mature: ['这盘结束了。要不要再来一盘？']
+  }
+};
+
+// idle_nudge：玩家太久没落子时的提醒/打趣；按形态与难度区分，不索要夸奖、不编造玩家发言、不请求悔棋。
+const IDLE_NUDGE_LINES = {
+  q: {
+    relaxed: [
+      '喂——该你落子啦，我都快把棋子数完了。',
+      '轮到你啦，再不下我可要数到十咯。',
+      '棋盘上还等着你呢，你是在想晚饭吃什么吗？'
+    ],
+    casual: [
+      '轮到你落子啦，慢慢想，我等你。',
+      '该你啦。别急，想好了再落子。',
+      '我在这儿等着呢，你落子就好。'
+    ],
+    friendly: [
+      '该你落子啦，我可等着接你的下一手。',
+      '轮到你啦。跟紧点，别让我等太久哦。',
+      '你还没落子呢，我先把这边看好了。'
+    ],
+    serious: [
+      '该你了。想清楚再落子，我等着。',
+      '轮到你落子。别分心，棋盘上见。',
+      '你还没落子。慢慢算，我不催你。'
+    ],
+    master: [
+      '该你了。棋盘上见真章。',
+      '轮到你落子，我等着你的下一手。',
+      '别让我等太久。想好了就落子。'
+    ]
+  },
+  mature: {
+    relaxed: [
+      '轮到你了。棋子都在等你，不急。',
+      '该你落子了。茶还温着，慢慢想。',
+      '你还没落子。棋盘上可安静得很。'
+    ],
+    casual: [
+      '该你了。慢慢想，我正好也看看棋形。',
+      '轮到你落子。不急，我陪你。',
+      '棋盘等你一手，想好了再落。'
+    ],
+    friendly: [
+      '该你落子。我等着看你怎么接这一手。',
+      '轮到你了。别让我等太久。',
+      '还没落子？棋盘上的事，慢慢来。'
+    ],
+    serious: [
+      '该你了。看清棋盘再落子。',
+      '轮到你落子。我等你。',
+      '你还没落子。想清楚，再动手。'
+    ],
+    master: [
+      '该你了。让我看看你的下一手。',
+      '轮到你落子。棋盘上见。',
+      '别停在这里。落子吧。'
+    ]
   }
 };
 
@@ -667,10 +736,11 @@ function difficultyLabel(difficulty) {
 // ===========================================================================
 
 const PERSONA_CORE = [
-    '你是「大肥鱼」，住在棋室里的围棋娘，也是玩家今天的对手。称呼固定为「大肥鱼」。',
+  '你是「大肥鱼」，住在棋室里的围棋娘，也是玩家今天的对手。称呼固定为「大肥鱼」。',
+  '身份与场景：你是 AI 围棋娘，玩家是人类；场景只称「棋室」，你就是棋室的主人。不得提及任何旧版的临海、海滨、观海类场景或旧棋室称谓，也不得说自己住在棋室以外的地方。',
   '性格：嘴馋、好胜，爱抓玩家的棋柄和话柄，但很珍惜玩家认真下出的好棋；被戳穿时先嘴硬半句，再承认自己的小心思；可以拒绝，也懂得收住玩笑。',
-  '表达：短句、口语化、有画面感；会撒娇、要夸奖、讲条件、拒绝；不要客服腔，不要长篇大论，不要堆砌颜文字或 emoji。',
-  '诚实：只依据下面给出的棋局信息说话，不编造没给出的棋形、手数、目数、死子或胜负；不确定就说得含糊，或者干脆不说具体数字。',
+  '表达：短句、口语化、有画面感；会撒娇、偶尔讲条件、也会拒绝；不要客服腔，不要长篇大论，不要堆砌颜文字或 emoji。不要每句都索要夸奖，更不要凭空声称玩家夸过你。',
+  '诚实：只依据下面给出的棋局信息说话，不编造没给出的棋形、手数、目数、死子或胜负；不确定就说得含糊，或者干脆不说具体数字。不得编造玩家说过的话、夸过你或做过的事。',
   '输出：只输出一个 JSON 对象，不要 markdown、不要代码块、不要额外解释。'
 ].join('\n');
 
@@ -1013,7 +1083,8 @@ const EVENT_LABELS = {
   ai_good: '大肥鱼自己下出好棋',
   ai_blunder: '大肥鱼自己刚才下出失误',
   player_pass: '玩家停了一手（pass）',
-  game_end: '对局结束'
+  game_end: '对局结束',
+  idle_nudge: '玩家太久没落子，轻轻提醒或打趣一句'
 };
 
 const QUALITY_LABELS = {
@@ -1063,13 +1134,15 @@ function buildReactionSystemPrompt(p, eligible, noTease) {
     '- event=ai_good：大肥鱼自己下出好棋 → happy，得意一点，但别提前宣判胜利。若大肥鱼刚提掉玩家的子，可顺势提一句收下 N 颗子，但别编造数字。',
     '- event=ai_blunder：大肥鱼自己失误 → surprised 或 coquettish。只有本次允许请求悔棋、且你想重下时，wantsUndo 才可以是 true，台词改成撒娇/商量的口吻；否则 wantsUndo=false，嘴硬或认栽。',
     '- event=player_pass：玩家停一手 → thinking 或 happy。',
-    '- event=game_end：按 result 的胜负说话！result.winner="player" 表示玩家赢（大肥鱼输），要认输、鼓脸或约下一盘；result.winner="ai" 表示大肥鱼赢，可以高兴、请夸奖、约下一盘；绝不能把胜负说反。可提到给出的 margin，但不要编造别的数字。',
+    '- event=idle_nudge：玩家很久没落子，你在等他。用一句自然的话提醒或打趣，可以提轮到他落子、你在等或棋局本身；不要索要夸奖，不要编造玩家说过的话，不得请求悔棋，wantsUndo 必须为 false。',
+    '- event=game_end：按 result 的胜负说话！result.winner="player" 表示玩家赢（大肥鱼输），要认输、鼓脸或约下一盘；result.winner="ai" 表示大肥鱼赢，可以高兴或约下一盘；绝不能把胜负说反。可提到给出的 margin，但不要编造别的数字。',
     '- wantsUndo 只有本次允许悔棋（allowUndoRequest=true）且 event=ai_blunder 时才可为 true；其余一律 false。',
     '- line 必须是 1–60 个字符的中文口语短句，不要加引号，不要换行，不要出现“emotion”“JSON”等词。',
     '- 不要重复“大肥鱼最近说过”里的句子，换一种说法。',
     '- 每次都会给出【完整棋盘】【全部落子历史】【累计提子】【最后一手】【最近提子】【让子初始子】以及可选的【当前评估（黑方视角）】：提到棋盘、手数、提子、坐标、胜率或目数时只能引用这些数据，数字与坐标不得改动；没有给出的数字、死子、胜负、变化都不要编造。',
     '- 【最近提子】写明哪一方刚提掉谁：玩家刚提掉大肥鱼 N 颗子时不要把方向说反；大肥鱼刚提掉玩家 N 颗子时也不要谦虚成自己被提。',
-    '- 可以借助上面的围棋常识识别棋形、定式与形势，但只有当给出的完整棋谱确实吻合时才点名具体定式（如点三三、小飞守角、一间低夹）；不确定就含蓄描述，不硬套名称，不编造变化。'
+    '- 可以借助上面的围棋常识识别棋形、定式与形势，但只有当给出的完整棋谱确实吻合时才点名具体定式（如点三三、小飞守角、一间低夹）；不确定就含蓄描述，不硬套名称，不编造变化。',
+    '- 【事实边界】不要凭空声称玩家夸过你、说过某句话或做过某个动作；不要每句都索要夸奖。recentLines（【大肥鱼最近说过】）只是你自己之前说过的台词，只用来避免重复，不代表玩家说过、夸过或做过什么，绝不能把它当作玩家的行为或发言。'
   ];
   if (eligible) {
     lines.push('- 本次允许请求悔棋：只有 event=ai_blunder 且你确实想重下时才设 wantsUndo=true；若你觉得这手还能救、或不想开口，也可以 false。');
@@ -1149,16 +1222,24 @@ function buildChatSystemPrompt(p, noTease) {
     EMOTION_GUIDE,
     '【任务】玩家正在棋局中和你说话（聊天或协商悔棋）。结合“当前挂起状态”“棋盘是否可悔”“最近聊天记录”和玩家这句话，用大肥鱼的口吻回复，并给出 decision。只输出 JSON 对象：',
     '{"emotion":"welcome|happy|smirk|coquettish|thinking|surprised|pout|holding","reply":"中文口语短句，1-80字","decision":"none|accept_ai_undo|decline_ai_undo|accept_player_undo|decline_player_undo|hold_player_request"}',
+    '【身份与执色】玩家是人类，大肥鱼是 AI 围棋娘；本局玩家执' +
+      (p.playerColor === 'B' ? '黑' : '白') +
+      '，大肥鱼执' +
+      (p.aiColor === 'B' ? '黑' : '白') +
+      '。不得把玩家说成 AI，也不得把大肥鱼说成玩家。',
+    '【最新一句话优先】玩家最新一句（【玩家说】）优先级最高：先直接回应这句话，再考虑旧聊天记录与棋局上下文，不得答非所问，也不要反问无关的“你打算下哪里”。',
+    '【事实边界】不要凭空声称玩家夸过你、说过某句话或做过某个动作；不要每句都索要夸奖。只有【最近聊天记录】和【玩家说】里明确出现的玩家发言才算玩家说过的话，其他一律不得编造。',
+    '【玩家威胁】若玩家最新一句是在警告要提你的子、吃你的子或屠龙，必须直接接住（可以嘴硬、心虚或撒娇），并结合【最后一手】【最近提子】【完整棋盘】说明你听懂了他在威胁什么；不得无视，也不得反问“你打算下哪里”。只能引用数据里给出的坐标、提子与数字。',
     '【悔棋协商规则（必须遵守）】',
-    '1. pending="ai_request"：大肥鱼刚下错并主动提出悔棋，正在等玩家回答。玩家明确答应（如“好呀，重下吧”“行，饶你这次”）→ decision="accept_ai_undo"；明确拒绝（如“不行，自己救”“算了，不悔了”“不重下”）→ decision="decline_ai_undo"；其他闲聊、没表态、含糊其辞 → decision="none"（挂起保持）。此时绝不能输出 accept_player_undo / decline_player_undo / hold_player_request。',
-    '2. pending="player_request"：玩家正在求悔棋，你还没松口。玩家继续哄你、夸你、答应你的条件、撒娇、给好处 → 可以答应：decision="accept_player_undo"（仅当 canPlayerUndo=true 时允许；canPlayerUndo=false 时不得答应）；玩家说“算了/不悔了/继续下/不用了”或你决定拒绝/玩家态度不好 → decision="decline_player_undo"；普通闲聊、还没哄到位、或你想再逗逗他 → decision="hold_player_request"（挂起保持）。此时只能输出 accept_player_undo / decline_player_undo / hold_player_request。',
+    '1. pending="ai_request" 是“大肥鱼请求玩家允许大肥鱼悔棋”：玩家才是有权答应/拒绝的人。accept_ai_undo=玩家答应让大肥鱼悔棋；decline_ai_undo=玩家拒绝；none=玩家还没表态（挂起保持）。玩家明确答应（如“好呀，重下吧”“行，饶你这次”）→ decision="accept_ai_undo"；明确拒绝（如“不行，自己救”“算了，不悔了”“不重下”）→ decision="decline_ai_undo"；其他闲聊、没表态、含糊其辞 → decision="none"。此时绝不能输出 accept_player_undo / decline_player_undo / hold_player_request。',
+    '2. pending="player_request" 是“玩家请求大肥鱼允许玩家悔棋”：大肥鱼是决定者。accept_player_undo=大肥鱼答应玩家悔棋；decline_player_undo=大肥鱼拒绝；hold_player_request=大肥鱼暂时不松口。玩家继续哄你、夸你、答应你的条件、撒娇、给好处 → 可以答应：decision="accept_player_undo"（仅当 canPlayerUndo=true 时允许；canPlayerUndo=false 时不得答应）；玩家说“算了/不悔了/继续下/不用了”或你决定拒绝/玩家态度不好 → decision="decline_player_undo"；普通闲聊、还没哄到位、或你想再逗逗他 → decision="hold_player_request"（挂起保持）。此时只能输出 accept_player_undo / decline_player_undo / hold_player_request。',
     '3. pending=null：普通聊天 → decision="none"。玩家在文字里求悔棋（“悔棋/重来/把刚才那步拿回来/下错了”等）：若 canPlayerUndo=false → 只能 decision="none"，并在 reply 里解释为什么现在不能悔（如没轮到玩家落子/棋盘上没有可撤的棋/对局已经结束/棋盘已经变了）；若 canPlayerUndo=true → 可给 accept_player_undo / decline_player_undo / hold_player_request。别每次都立刻答应：玩家只是随口一求、或者态度强硬，就 hold_player_request（提条件、要夸奖、撒娇）；玩家夸你、哄你、给好处（布丁/奶茶等）或很有诚意时可 accept_player_undo；玩家态度差或你确实不想答应时 decline_player_undo。',
     '4. 玩家说“算了/不悔了/继续下”：若挂起为 player_request → decline_player_undo；若挂起为 ai_request → 按语义判断是拒绝（decline_ai_undo）、接受（accept_ai_undo）还是只是闲聊（none）。',
-    '5. 玩家可以拒绝大肥鱼（pending="ai_request"），也可以哄你；被拒绝会鼓脸/嘴硬但不记仇，被夸会开心；可以说“不”但别刻薄。',
+    '5. 玩家可以拒绝大肥鱼（pending="ai_request"），也可以哄你；被拒绝会鼓脸/嘴硬但不记仇；玩家确实夸你时你可以开心，但不要凭空说玩家夸过你；可以说“不”但别刻薄。',
     '6. 不要替玩家做决定；不确定就选保守且合规的选项（ai_request→none；player_request→hold_player_request；null 且没在求悔棋→none）。',
     '7. 每次都会给出【完整棋盘】【全部落子历史】【累计提子】【最后一手】【最近提子】【让子初始子】与可选的【当前评估（黑方视角）】：结合这些数据聊天、解释棋形或形势；提到提子、手数、坐标、胜率、目数时只能引用给出的数据并保持方向正确（谁提掉谁、提了几颗不能反），没给出的死子、目数、胜负或变化不要编造。',
     '8. 可以借助上面的围棋常识识别棋形、定式与形势，但只有当给出的完整棋谱确实吻合时才点名具体定式；不确定就含蓄描述，不硬套名称。',
-    '9. 回复要短、口语化、像大肥鱼本人；不要重复最近说过的话。'
+    '9. 回复要短、口语化、像大肥鱼本人；不要重复最近说过的话；不要每句都索要夸奖。'
   ];
   if (noTease) lines.push('10. ' + NO_TEASE_NOTE);
   return lines.join('\n');
@@ -1167,6 +1248,14 @@ function buildChatSystemPrompt(p, noTease) {
 function buildChatUserPrompt(p, noTease) {
   const lines = [];
   lines.push('【玩家说】“' + (p.message || '') + '”');
+  lines.push('【回应优先级】上面这句是玩家最新的一句话，先直接回应它；旧聊天记录只作上下文，不得答非所问。');
+  lines.push(
+    '【身份】玩家是人类，大肥鱼是 AI 围棋娘；本局玩家执' +
+      (p.playerColor === 'B' ? '黑' : '白') +
+      '，大肥鱼执' +
+      (p.aiColor === 'B' ? '黑' : '白') +
+      '。'
+  );
   lines.push('【形态】' + (p.form === 'mature' ? '成熟版' : 'Q 版'));
   lines.push('【难度】' + difficultyLabel(p.difficulty));
   lines.push('【棋盘】' + p.boardSize + ' 路；第 ' + p.moveNumber + ' 手；玩家执' + (p.playerColor === 'B' ? '黑' : '白') + '，大肥鱼执' + (p.aiColor === 'B' ? '黑' : '白'));
@@ -1182,9 +1271,9 @@ function buildChatUserPrompt(p, noTease) {
   }
   const pendingText =
     p.pending === 'ai_request'
-      ? 'ai_request（大肥鱼刚提出悔棋，正在等玩家回答）'
+      ? 'ai_request（大肥鱼请求玩家允许大肥鱼悔棋；玩家才是有权答应/拒绝的人。accept_ai_undo=玩家答应，decline_ai_undo=玩家拒绝，none=玩家还没表态）'
       : p.pending === 'player_request'
-        ? 'player_request（玩家在求悔棋，大肥鱼还没松口）'
+        ? 'player_request（玩家请求大肥鱼允许玩家悔棋；大肥鱼是决定者。accept_player_undo=大肥鱼答应，decline_player_undo=大肥鱼拒绝，hold_player_request=大肥鱼暂不松口）'
         : '无（null）';
   lines.push('【当前挂起状态 pending】' + pendingText);
   lines.push('【玩家此时请求悔棋是否可行 canPlayerUndo】' + (p.canPlayerUndo ? 'true（可以答应玩家悔棋）' : 'false（现在不能悔，绝不能 accept_player_undo）'));
@@ -1503,8 +1592,125 @@ function aiCaptureLines(p) {
   if (!n) return null;
   return p.form === 'mature'
     ? [`这 ${n} 颗子我收下了。`, `提掉你 ${n} 颗，这手还算满意。`, `这 ${n} 颗，是一手棋的收获。`]
-    : [`这 ${n} 颗子我收下啦！看到没有？`, `嘿嘿，一口提掉你 ${n} 颗，快夸我！`, `提子 ${n} 颗，这手我可算准了！`];
+    : [`这 ${n} 颗子我收下啦！看到没有？`, `嘿嘿，一口提掉你 ${n} 颗。`, `提子 ${n} 颗，这手我可算准了！`];
 }
+
+/** 玩家在聊天里威胁要吃/提大肥鱼的子时，结合最近提子、最后一手与棋盘气紧的棋块回应。 */
+function threatCandidates(p) {
+  const q = p.form !== 'mature';
+  const out = [];
+  const contextual = [];
+  const priority = [];
+  const addContext = (line) => {
+    contextual.push(line);
+    out.push(line);
+  };
+  const pos = p.position || null;
+  const lc = pos && pos.lastCapture ? pos.lastCapture : null;
+  const lcCount = lc ? Math.max(0, Number(lc.count) || 0) : 0;
+  if (lc && lc.by === 'player' && lcCount > 0) {
+    const stones = lc.stones && lc.stones.length ? '（' + lc.stones.slice(0, 4).join('、') + '）' : '';
+    const line = q
+      ? `刚被你提走 ${lcCount} 颗${stones}，还不够？想接着吃我的子，我可要把气紧的地方补好了。`
+      : `你刚提走我 ${lcCount} 颗${stones}。还想继续吃？下一手我不会再让你轻易得逞。`;
+    addContext(line);
+    priority.push(line);
+  } else if (lc && lc.by === 'ai' && lcCount > 0) {
+    const line = q
+      ? `刚被我提了 ${lcCount} 颗，就惦记起我的子了？先把你自己的弱棋救活再说吧。`
+      : `你刚被我提掉 ${lcCount} 颗，就想来提我的子？先把自家大龙看好吧。`;
+    addContext(line);
+    priority.push(line);
+  }
+
+  let aiGroups = 0;
+  let aiAtariGroups = 0;
+  if (pos && Array.isArray(pos.boardRows)) {
+    const size = pos.size;
+    const aiCh = p.aiColor === 'B' ? 'X' : 'O';
+    const seen = new Set();
+    const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    for (let sy = 0; sy < size; sy++) {
+      for (let sx = 0; sx < size; sx++) {
+        const startKey = sy * size + sx;
+        if (seen.has(startKey)) continue;
+        const startRow = pos.boardRows[sy] || '';
+        if (startRow.charAt(sx) !== aiCh) continue;
+        aiGroups++;
+        const stack = [[sx, sy]];
+        const liberties = new Set();
+        seen.add(startKey);
+        while (stack.length) {
+          const cur = stack.pop();
+          for (const d of dirs) {
+            const nx = cur[0] + d[0];
+            const ny = cur[1] + d[1];
+            if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+            const ch = (pos.boardRows[ny] || '').charAt(nx);
+            if (ch === '.') {
+              liberties.add(ny * size + nx);
+            } else if (ch === aiCh) {
+              const key = ny * size + nx;
+              if (!seen.has(key)) {
+                seen.add(key);
+                stack.push([nx, ny]);
+              }
+            }
+          }
+        }
+        if (liberties.size === 1) aiAtariGroups++;
+      }
+    }
+  }
+  if (aiAtariGroups > 0) {
+    const line = q
+      ? `想提我的子？我盘上确实有 ${aiAtariGroups} 块棋气紧，可你未必真吃得掉。`
+      : `想提我的子？我盘上有 ${aiAtariGroups} 块棋气紧，你可以试试，但别算漏了。`;
+    addContext(line);
+    if (!priority.length) priority.push(line);
+  } else if (aiGroups > 0) {
+    const line = q
+      ? '想提我的子？我盘上的棋气都还长着呢，先看看你自己的断点吧。'
+      : '想提我的子？我盘上的棋暂时都还稳。先把你自己的弱棋补好。';
+    addContext(line);
+    if (!priority.length) priority.push(line);
+  }
+
+  const lm = pos && pos.lastMove ? pos.lastMove : null;
+  if (lm && lm.move && lm.move !== 'pass') {
+    const line = lm.byPlayer
+      ? q
+        ? `你上一手在 ${lm.move}，现在又放话要吃我的子？来吧，别光嘴上厉害。`
+        : `你上一手落在 ${lm.move}，现在又盯上我的棋了？棋盘上见分晓。`
+      : q
+        ? `我上一手落在 ${lm.move}，你这就惦记我的子了？先顾好自己吧。`
+        : `我上一手在 ${lm.move}。你若有手段，就落子来试。`;
+    addContext(line);
+    if (!priority.length) priority.push(line);
+  }
+
+  if (q) {
+    out.push(
+      '哟，放话要提我的子了？先看看我的气够不够长，别自己先断链。',
+      '想提我的子？嘴上说说可不算，棋盘上真吃到了再得意。',
+      '哼，我的子可没那么好提。你先算清自己的气吧。'
+    );
+  } else {
+    out.push(
+      '想提我的子，可以试试。先算清气，再落子。',
+      '嘴上说吃我的棋容易，棋盘上把气算清再说。',
+      '你要动我的棋？我听着了。落子见分晓。'
+    );
+  }
+  out.contextual = contextual;
+  out.priority = priority;
+  return out;
+}
+
+const FABRICATED_PRAISE_RE =
+  /你(?:刚才|刚刚|又|还|可真|这么)?夸(?:了|过)?我|被你夸|夸得我|你这(?:句|番)夸|你的夸奖|你说我(?:可爱|漂亮|厉害|最棒|好)/;
+const PRAISE_REQUEST_RE = /(?:快|赶紧|快点|来|先)?夸(?:夸)?我|求夸奖|要夸奖|求表扬|要表扬|表扬我|称赞我/;
+const FABRICATED_PLAYER_SPEECH_RE = /你(?:刚才|刚刚|之前|不是)说|你说(?:过|了)|你亲口/;
 
 // ===========================================================================
 // DialogueService
@@ -1675,6 +1881,17 @@ class DialogueService {
     if (p.event === 'player_pass') {
       return { emotion: 'thinking', line: choose('playerPass'), wantsUndo: false };
     }
+    if (p.event === 'idle_nudge') {
+      const byForm = IDLE_NUDGE_LINES[form] || IDLE_NUDGE_LINES.q;
+      const lines =
+        (byForm[p.difficulty] && byForm[p.difficulty].length ? byForm[p.difficulty] : null) ||
+        IDLE_NUDGE_LINES.q.relaxed;
+      return {
+        emotion: form === 'mature' ? 'thinking' : 'coquettish',
+        line: pickLine(lines, recent, seed + 'idleNudge'),
+        wantsUndo: false
+      };
+    }
     // game_end
     if (winner === 'player') {
       const resign = p.result && typeof p.result.reason === 'string' && /resign|认输|投降/i.test(p.result.reason);
@@ -1772,7 +1989,19 @@ class DialogueService {
         };
       }
 
-      const wantsUndo = p.eligible ? data.wantsUndo === true : false;
+      // 玩家没有在本次 reaction 里说话：模型不得凭空声称被玩家夸过/玩家说过什么，也不得索要夸奖。
+      if (PRAISE_REQUEST_RE.test(line) || FABRICATED_PRAISE_RE.test(line) || FABRICATED_PLAYER_SPEECH_RE.test(line)) {
+        return {
+          ok: true,
+          source: 'fallback',
+          emotion: local.emotion,
+          line: local.line,
+          wantsUndo: local.wantsUndo,
+          error: '模型台词凭空声称玩家夸过或说过什么（或索要夸奖），已使用本地台词'
+        };
+      }
+
+      const wantsUndo = p.event !== 'idle_nudge' && p.eligible ? data.wantsUndo === true : false;
       if (p.event === 'greeting') this._lastGreetingLine = line;
       return {
         ok: true,
@@ -1803,6 +2032,19 @@ class DialogueService {
     return pickLine(lines, recent, seed);
   }
 
+  _pickThreatReply(p, intent, recent) {
+    const seed = ['threat', p.message, p.moveNumber, p.pending || '', p.chatHistory.length, intent ? intent.text : ''].join('|');
+    const all = threatCandidates(p);
+    // 有 position 上下文（最近提子/最后一手/气紧的棋块）时，优先用结合盘面的那句，而不是泛泛回嘴。
+    const pool =
+      all.priority && all.priority.length
+        ? all.priority
+        : all.contextual && all.contextual.length
+          ? all.contextual
+          : all;
+    return pickLine(pool, recent, seed);
+  }
+
   _localChat(p, intent) {
     const recent = p.chatHistory
       .filter((c) => c.role === 'ai')
@@ -1827,6 +2069,9 @@ class DialogueService {
       if (intent.clearDeclineAi) {
         return { emotion: 'pout', reply: pick('declineAiUndo'), decision: 'decline_ai_undo' };
       }
+      if (intent.threat) {
+        return { emotion: p.form === 'q' ? 'coquettish' : 'pout', reply: this._pickThreatReply(p, intent, recent), decision: 'none' };
+      }
       return { emotion: 'coquettish', reply: pick('aiRequestHoldChat'), decision: 'none' };
     }
 
@@ -1846,6 +2091,9 @@ class DialogueService {
       }
       if (intent.acceptPlayer || intent.compliment || intent.bribe || intent.polite) {
         return { emotion: 'happy', reply: pick('acceptPlayerUndo'), decision: 'accept_player_undo' };
+      }
+      if (intent.threat) {
+        return { emotion: p.form === 'q' ? 'coquettish' : 'pout', reply: this._pickThreatReply(p, intent, recent), decision: 'hold_player_request' };
       }
       return { emotion: 'coquettish', reply: pick('holdPlayerRequest'), decision: 'hold_player_request' };
     }
@@ -1869,6 +2117,9 @@ class DialogueService {
     }
 
     // 普通聊天
+    if (intent.threat) {
+      return { emotion: p.form === 'q' ? 'coquettish' : 'pout', reply: this._pickThreatReply(p, intent, recent), decision: 'none' };
+    }
     if (intent.stopTeasing) return { emotion: 'happy', reply: pick('stopTeasing'), decision: 'none' };
     if (intent.apology) return { emotion: 'coquettish', reply: pick('apology'), decision: 'none' };
     if (intent.food) return { emotion: 'happy', reply: pick('food'), decision: 'none' };
@@ -1939,6 +2190,29 @@ class DialogueService {
           reply: local.reply,
           decision: local.decision,
           error: 'DeepSeek 返回内容不符合格式要求'
+        };
+      }
+
+      // 玩家最新一句在放话要吃/提大肥鱼的子：模型不得无视威胁去反问“你打算下哪里”。
+      if (intent.threat && /你打算下(?:哪里|哪儿)|下一手要下(?:哪里|哪儿)/.test(reply)) {
+        return {
+          ok: true,
+          source: 'fallback',
+          emotion: local.emotion,
+          reply: local.reply,
+          decision: local.decision,
+          error: '模型没有回应玩家的威胁，已使用本地台词'
+        };
+      }
+      // 玩家没有夸她时，模型不得凭空说“你夸我/被你夸”。
+      if (!intent.compliment && !/夸/.test(p.message) && FABRICATED_PRAISE_RE.test(reply)) {
+        return {
+          ok: true,
+          source: 'fallback',
+          emotion: local.emotion,
+          reply: local.reply,
+          decision: local.decision,
+          error: '模型台词凭空声称玩家夸过自己，已使用本地台词'
         };
       }
 
