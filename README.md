@@ -101,7 +101,7 @@ npm run dist              # 打包 Windows NSIS 安装包（旧 electron-builder
 
 e2e 截图与日志在 `test-results/`（`DAFEIYU_SHOT_DIR` 可指定目录）。CI/本地自动测试默认不访问真实 DeepSeek；真实调用只会在用户填了自己的 Key 后发生。e2e 默认使用「人类」落子速度：会真实等待 1–5 秒再让 AI 应手，并断言“人类速度下 AI 不会立即落子”。
 
-**v0.6.0 成品验证**：开发版真实 Electron e2e **184/184 通过**（40 张截图，`test-results/v060-dev-e2e.log`、`test-results/v060-dev-shots/`）；单测 **117/117**；KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 **134 项**。打包版/启动器/安装包验证与哈希见交付说明（将在打包验证完成后补全）。
+**v0.6.0 成品验证**：开发版、打包版核心、安装后的 e2e 均 **184/184 通过**（各 40 张流程截图；日志 `test-results/v060-dev-e2e.log`、`v060-pack-log.txt`、`v060-installed-log.txt`，对应截图目录 `v060-dev-shots/`、`v060-pack-shots/`、`v060-installed-shots/`）；启动器在强制 `ELECTRON_RUN_AS_NODE=1` 下成功拉起核心并跑完 184/184、40 张截图（`test-results/v060-wrapper-log.txt`、`v060-wrapper-shots/`，核心进程全部退出）；安装向导可打开（标题「安装 大肥鱼GO」，文件版本 0.6.0.0；核心文件版本 0.6.0.0）、静默安装退出码 0（目录 94 文件、桌面与开始菜单快捷方式/卸载项齐全）、安装后 e2e 184/184、静默卸载退出码 0 后安装目录/桌面快捷方式/开始菜单文件夹/卸载注册表项全部清除。单测 **117/117**；KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 **134 项**。哈希与完整记录见 `deliverables\DaFeiYuGO-0.6.0-交付说明.txt` 及 `docs/CHANGELOG.md`。
 
 ## 目录
 
