@@ -1,4 +1,4 @@
-/*! 大肥鱼GO v0.4 渲染进程（经典脚本，无外网依赖） */
+/*! 大肥鱼GO v0.5 渲染进程（经典脚本，无外网依赖） */
 (function () {
   'use strict';
 
@@ -11,8 +11,8 @@
   const FORM_DIR = { q: '02_Q版', mature: '03_成熟版' };
   const AI_DELAY = {
     instant: { label: '即时', minMs: 0, maxMs: 0 },
-    human: { label: '人类', minMs: 3000, maxMs: 10000 },
-    long: { label: '长考', minMs: 5000, maxMs: 20000 },
+    human: { label: '人类', minMs: 1000, maxMs: 5000 },
+    long: { label: '长考', minMs: 3000, maxMs: 10000 },
   };
   const EMOTIONS = {
     welcome: { label: '迎接', file: '01_迎接.png' },
@@ -70,7 +70,7 @@
 
   const state = {
     api: null,
-    info: { version: '0.4.0' },
+    info: { version: '0.5.0' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
@@ -83,10 +83,12 @@
     engine: { ready: false, status: 'idle', message: '正在准备棋盘…', backend: '', model: '' },
     game: null, gameId: 0, gameConfig: null, playerColor: 'B', aiColor: 'W', opening: null, handicap: null,
     pending: null, undoRequestsLeft: 2, aiUndoAskedMoves: [], aiUndoAvoidMoves: [],
+    proposal: null, proposalBusy: false, aiProposalAsked: { resign: false, count: false },
+    countRequestBusy: false, recordSaved: false,
     chatLog: [], recentLines: [], speech: '……', emotion: 'welcome', lastGreeting: '',
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
     result: null, resultLine: '', resultEngine: false,
-    analysis: null, analysisBusy: false, lastEval: null, preEval: null, moveEvalBefore: null,
+    analysis: null, analysisBusy: false, analysisPos: null, lastEval: null, preEval: null, moveEvalBefore: null,
     ownership: null, gameMenuOpen: false,
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
@@ -266,6 +268,8 @@
     const fullscreen = state.windowMode === 'fullscreen';
     document.body.classList.toggle('is-fullscreen', fullscreen);
     document.body.classList.remove('frameless');
+    const minimal = state.screen === 'title' || state.screen === 'study';
+    document.body.classList.toggle('is-chrome-minimal', minimal);
     const bar = $('app-titlebar'); if (bar) bar.hidden = !state.appReady || fullscreen;
     const wc = $('window-controls'); if (wc) wc.hidden = fullscreen;
   }
@@ -277,12 +281,36 @@
     state.screen = name;
     if (name === 'title') { state.titleView = 'landing'; hideTitleBubble(); }
     if (name !== 'game' && state.gameMenuOpen) closeGameMenu(false);
-    const title = $('screen-title'); const game = $('screen-game');
+    const title = $('screen-title'); const game = $('screen-game'); const study = $('study-root');
     if (title) title.hidden = name !== 'title';
     if (game) game.hidden = name !== 'game';
+    if (study && name !== 'study') {
+      study.hidden = true;
+      if (window.DafeiyuStudy && typeof window.DafeiyuStudy.close === 'function') {
+        try { window.DafeiyuStudy.close(); } catch (e) { /* 忽略模块清理异常 */ }
+      }
+    }
     applyWindowChrome();
     if (name === 'title') { renderTitle(); }
     renderHud();
+  }
+  function openStudyRoot(view) {
+    playEffect('uiOpen');
+    switchScreen('study');
+    const root = $('study-root'); if (root) root.hidden = false;
+    const mod = window.DafeiyuStudy;
+    if (!mod || typeof mod.open !== 'function') {
+      showToast('学棋模块还没有准备好', 'warn');
+      switchScreen('title'); renderTitle();
+      return;
+    }
+    try { mod.open({ view: view === 'records' ? 'records' : 'menu', onExit: exitStudyRoot }); }
+    catch (e) { showToast('打开学棋页面时出了点问题', 'error'); switchScreen('title'); renderTitle(); }
+  }
+  function exitStudyRoot() {
+    playEffect('uiClick');
+    switchScreen('title');
+    renderTitle();
   }
 
   // ------------------------------------------------------------------ 标题页
@@ -400,6 +428,7 @@
     cancelAiDelay();
     state.aiMoveSeq++; state.chatSeq++; state.reactionSeq++;
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
+    state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     clearIdleReminder();
   }
@@ -446,6 +475,8 @@
       handicapCount: cfg.handicap ? cfg.handicap.count : (Number(state.handicapCount) || 2),
     };
     state.pending = null; state.undoRequestsLeft = 2; state.aiUndoAskedMoves = []; state.aiUndoAvoidMoves = [];
+    state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
+    state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false;
     state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
     state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
     state.analysis = null; state.analysisBusy = false; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
@@ -489,6 +520,8 @@
     };
     state.chatLog = Array.isArray(saved.chatLog) ? saved.chatLog.filter((m) => m && typeof m.text === 'string').map((m) => ({ role: ['player', 'ai', 'system'].includes(m.role) ? m.role : 'ai', text: m.text })) : [];
     state.pending = ['ai_request', 'player_request'].includes(saved.pending) ? saved.pending : null;
+    state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
+    state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false;
     state.undoRequestsLeft = Number.isInteger(saved.undoRequestsLeft) ? saved.undoRequestsLeft : 2;
     state.aiUndoAskedMoves = Array.isArray(saved.aiUndoAskedMoves) ? saved.aiUndoAskedMoves : [];
     state.aiUndoAvoidMoves = [];
@@ -591,7 +624,8 @@
   }
   function canPlayerAct() {
     const g = state.game;
-    return !!(g && state.screen === 'game' && !g.result && !state.aiThinking && !state.result && g.turn === state.playerColor && !state.counting);
+    return !!(g && state.screen === 'game' && !g.result && !state.aiThinking && !state.result && g.turn === state.playerColor &&
+      !state.counting && !state.proposal && !state.proposalBusy && !state.countRequestBusy);
   }
   function onPointHover(x, y, b, enter) {
     const g = state.game; if (!g) return;
@@ -654,12 +688,18 @@
     const pcAi = $('player-card-ai'); if (pcAi) pcAi.classList.toggle('is-turn', !g.result && g.turn === state.aiColor);
     const passBtn = $('btn-pass'); const resignBtn = $('btn-resign');
     if (passBtn) passBtn.disabled = !canPlayerAct();
+    const countBtn = $('btn-count');
+    if (countBtn) {
+      countBtn.disabled = !canPlayerAct() || state.proposalBusy || state.countRequestBusy;
+      setText(countBtn, state.countRequestBusy ? '申请中…' : '申请数子');
+    }
     if (resignBtn) resignBtn.disabled = !g || !!g.result || state.aiThinking || state.counting;
     const pos = $('btn-position'); const sit = $('btn-situation');
-    const aDisabled = !g || !!g.result || state.aiThinking || state.analysisBusy || state.counting;
+    const aDisabled = !g || !!g.result || state.aiThinking || state.analysisBusy || state.counting || !!state.proposal || state.proposalBusy || state.countRequestBusy;
     if (pos) pos.disabled = aDisabled; if (sit) sit.disabled = aDisabled;
     setText($('btn-position-text'), state.analysisBusy && state.analysisType === 'position' ? '判断中…' : '形势判断');
     setText($('btn-situation-text'), state.analysisBusy && state.analysisType === 'situation' ? '判断中…' : '局势判断');
+    renderProposalBar();
     // character + speech
     renderCharacter(); renderSpeech(); renderTyping(); renderComposer(); renderQuickReplies(); renderHud();
   }
@@ -670,22 +710,24 @@
     const stage = $('character-stage'); if (stage) stage.dataset.emotion = state.emotion;
     const ai = $('ai-avatar-img'); if (ai) ai.src = ART_BASE + FORM_DIR[state.form] + '/' + EMOTIONS[state.emotion].file;
   }
-  function typingVisible() { return !!(state.game && !state.result && (state.aiThinking || state.chatBusy || state.reactionInFlight > 0 || state.counting)); }
+  function typingVisible() { return !!(state.game && !state.result && (state.aiThinking || state.chatBusy || state.reactionInFlight > 0 || state.counting || state.proposalBusy || state.countRequestBusy)); }
   function renderSpeech() { setText($('speech-text'), state.speech || '……'); }
   function renderTyping() {
     const box = $('typing'); if (!box) return;
     const show = typingVisible(); box.hidden = !show;
-    if (show) setText($('typing-text'), state.aiThinking ? '大肥鱼正在想……' : state.counting ? '大肥鱼正在数子……' : '大肥鱼正在琢磨……');
+    if (show) setText($('typing-text'), state.counting ? '大肥鱼正在数子……' : (state.aiThinking || state.proposalBusy || state.countRequestBusy) ? '大肥鱼正在想……' : '大肥鱼正在琢磨……');
   }
   function renderComposer() {
     const input = $('chat-input'); const btn = $('btn-send'); if (!input || !btn) return;
     const g = state.game;
-    const locked = !g || state.screen !== 'game' || !!state.result || state.aiThinking || state.chatBusy || state.counting;
+    const locked = !g || state.screen !== 'game' || !!state.result || state.aiThinking || state.chatBusy || state.counting || !!state.proposal || state.proposalBusy || state.countRequestBusy;
     input.disabled = locked; btn.disabled = locked;
     let ph = '和大肥鱼说点什么…';
     if (g && g.result || state.result) ph = '本局已经结束啦';
     else if (state.aiThinking) ph = '大肥鱼正在想这手棋……';
     else if (state.chatBusy) ph = '大肥鱼正在琢磨你的话……';
+    else if (state.proposal) ph = (state.proposal.type === 'resign' ? '大肥鱼想认输——请在上方选择同意或继续下' : '大肥鱼想数子——请在上方选择同意或继续下');
+    else if (state.proposalBusy || state.countRequestBusy) ph = '大肥鱼正在想……';
     else if (state.pending === 'ai_request') ph = '答复她：好呀 / 不行…';
     else if (state.pending === 'player_request') ph = '再哄哄她，或者说“算了”…';
     if (input.placeholder !== ph) input.placeholder = ph;
@@ -693,7 +735,7 @@
   function renderQuickReplies() {
     const box = $('quick-replies'); if (!box) return;
     box.innerHTML = '';
-    if (!state.game || state.result || state.aiThinking || state.chatBusy || state.screen !== 'game') return;
+    if (!state.game || state.result || state.aiThinking || state.chatBusy || state.screen !== 'game' || state.proposal || state.proposalBusy || state.countRequestBusy) return;
     let items = [];
     if (state.pending === 'ai_request') items = ['好呀，重下吧', '不行，自己救'];
     else if (state.pending === 'player_request') items = ['大肥鱼最可爱了，拜托嘛～', '算了，不悔了'];
@@ -806,6 +848,9 @@
       const pp = perspective(res.root, state.playerColor);
       state.preEval = { key: key, winrate: pp.winrate, lead: pp.lead };
       updateLastEvalFromRoot(res.root, state.playerColor);
+      const bw = state.playerColor === 'B' ? pp.winrate : 1 - pp.winrate;
+      const bl = state.playerColor === 'B' ? pp.lead : -pp.lead;
+      maybeAiProposal(g, gid, 1 - pp.winrate, -pp.lead, bw, bl);
     } catch (e) { /* 预评估失败不影响下棋 */ }
   }
   function schedulePreEval() { requestPreEval(); }
@@ -945,10 +990,15 @@
       : event === 'player_good' ? ['咦？这一手有点东西，再让我看一眼。', '好手！我刚刚还真没料到。']
       : event === 'ai_blunder' ? ['哎呀，这手走急了……', '等等，刚才那颗子能不能当没看见呀？']
       : event === 'ai_good' ? ['这手我可是认真想过的。', '嘿嘿，这手还算有点把握。']
+      : event === 'ai_resign_request' ? ['这盘我差得太远了……要不我认输吧？', '看这棋也没什么机会了，我认输，行不行？', '唔……我算来算去都差好多。要不这局算你赢？']
+      : event === 'ai_count_request' ? ['这盘差得有点多了，数子结束吧？', '差不多收完官子了，大肥鱼想数子啦。', '形势已经清楚啦，我们数子吧？']
+      : event === 'count_agree' ? ['行，数子吧。', '那就数子结束，我看看差多少。', '好，数目吧。']
+      : event === 'count_refuse' ? ['现在数目还早呢，再下几手看看？', '棋盘上还有很多地方没定，先别急嘛。', '形势还没定呢，再下一会儿吧。']
       : event === 'idle_nudge' ? ['……你这手棋想得也太久了吧？茶都要凉了。', '喂，还在看棋盘吗？再不落子我可要当你认输咯。', '想这么久，是不是偷偷在算什么大手段？落子给我看看呀。']
       : ['……嗯，我听着呢。'];
     const line = pool[randInt(pool.length)];
-    return { emotion: EMOTION_FALLBACK[event] || 'thinking', line: line };
+    const emo = EMOTION_FALLBACK[event] || (event === 'ai_resign_request' ? 'pout' : event === 'ai_count_request' ? 'happy' : event === 'count_agree' ? 'happy' : event === 'count_refuse' ? 'pout' : 'thinking');
+    return { emotion: emo, line: line };
   }
   async function requestGreeting() {
     const g = state.game; if (!g || !state.api || typeof state.api.reaction !== 'function') return;
@@ -1017,6 +1067,170 @@
       }
     }
     renderAllGame();
+  }
+
+  // ------------------------------------------------------------------ 申请数子 / 大肥鱼的认输·数子提议 / 保存棋谱
+  function renderProposalBar() {
+    const bar = $('proposal-bar'); if (!bar) return;
+    const p = state.proposal;
+    const show = !!(p && state.screen === 'game' && state.game && !state.result && !state.gameMenuOpen && !state.settingsOpen);
+    bar.hidden = !show;
+    if (!show) return;
+    setText($('proposal-message'), p.line || '');
+    const accept = $('btn-proposal-accept'); const decline = $('btn-proposal-decline');
+    if (accept) setText(accept, p.type === 'resign' ? '同意认输' : '同意数子');
+    if (decline) setText(decline, p.type === 'resign' ? '再下下' : '继续下');
+  }
+  function countLeadThreshold(size) { return size >= 19 ? 10 : size >= 13 ? 7 : 4.5; }
+  function countDecision(aiWinrate, aiLead, size) {
+    const wr = Number(aiWinrate); const lead = Number(aiLead);
+    const byWinrate = Number.isFinite(wr) && (wr >= 0.88 || wr <= 0.12);
+    const byLead = Number.isFinite(lead) && Math.abs(lead) >= countLeadThreshold(size);
+    return !!(byWinrate || byLead);
+  }
+  async function finishByCountingWithStats(g, blackWinrate, blackLead, reason) {
+    if (!g || g.result || state.game !== g) return;
+    const wr = Number(blackWinrate); const lead = Number(blackLead);
+    if (!Number.isFinite(lead)) { showToast('形势数据还没准备好，请稍后再试。', 'warn'); renderAllGame(); return; }
+    state.pending = null; state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
+    const ls = g.localScore(); const baseDiff = ls.blackScore - ls.whiteScore; const delta = lead - baseDiff;
+    const blackScore = Math.round((ls.blackScore + delta / 2) * 10) / 10;
+    const whiteScore = Math.round((ls.whiteScore - delta / 2) * 10) / 10;
+    const winner = lead > 0 ? 'B' : lead < 0 ? 'W' : 'draw';
+    g.setFinalResult({ winner: winner, reason: reason || 'count', margin: Math.round(Math.abs(lead) * 10) / 10, blackScore: blackScore, whiteScore: whiteScore, engine: true });
+    state.result = g.result; state.resultEngine = true;
+    if (Number.isFinite(wr)) state.lastEval = { blackWinrate: wr, blackLead: lead };
+    await finishGame();
+  }
+  async function fetchProposalLine(event, g) {
+    const payload = buildReactionPayload({ event: event, allowUndoRequest: false });
+    let res = null;
+    try { if (state.api && typeof state.api.reaction === 'function') res = await state.api.reaction(payload); } catch (e) { res = null; }
+    let line = res && typeof res.line === 'string' ? res.line.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+    let emo = res && EMOTIONS[res.emotion] ? res.emotion : null;
+    if (!line) { const fb = localReactionFallback(event); line = fb.line; emo = emo || fb.emotion; }
+    return { line: line, emotion: emo || 'thinking', source: res && res.source === 'deepseek' ? 'deepseek' : 'fallback' };
+  }
+  function presentProposal(type, line, emo, stats) {
+    state.proposal = {
+      type: type, line: line,
+      blackWinrate: stats && Number.isFinite(Number(stats.blackWinrate)) ? Number(stats.blackWinrate) : null,
+      blackLead: stats && Number.isFinite(Number(stats.blackLead)) ? Number(stats.blackLead) : null,
+    };
+    state.proposalBusy = false;
+    pushChatEntry('ai', line); state.speech = line; state.emotion = emo || 'thinking';
+    playVoice(state.emotion, { routine: true });
+    renderAllGame();
+  }
+  function maybeAiProposal(g, gid, aiWinrate, aiLead, blackWinrate, blackLead) {
+    if (!g || g.result || state.game !== g || state.gameId !== gid || state.screen !== 'game') return;
+    if (state.result || state.aiThinking || state.chatBusy || state.reactionInFlight > 0 || state.proposal || state.proposalBusy ||
+      state.pending || state.countRequestBusy || state.counting || state.gameMenuOpen || state.settingsOpen) return;
+    if (g.turn !== state.playerColor) return;
+    const minMoves = g.size >= 19 ? 16 : g.size >= 13 ? 10 : 7;
+    if (g.moveNumber < minMoves) return;
+    const wr = Number(aiWinrate); if (!Number.isFinite(wr)) return;
+    let type = null;
+    if (wr <= 0.08 && !state.aiProposalAsked.resign) type = 'resign';
+    else if (wr >= 0.90 && !state.aiProposalAsked.count) type = 'count';
+    if (!type) return;
+    if (randInt(100) >= 35) return; // 胜负明显时也只是“可能”提出，不每局都催
+    state.aiProposalAsked[type] = true;
+    state.proposalBusy = true;
+    const len = g.history.length;
+    renderAllGame();
+    (async () => {
+      const said = await fetchProposalLine(type === 'resign' ? 'ai_resign_request' : 'ai_count_request', g);
+      if (state.game !== g || state.gameId !== gid || state.result || g.result || state.aiThinking || g.history.length !== len ||
+        state.proposal || state.pending || state.gameMenuOpen || state.settingsOpen) {
+        if (state.game === g && state.gameId === gid) { state.proposalBusy = false; renderAllGame(); }
+        return;
+      }
+      presentProposal(type, said.line, said.emotion, { blackWinrate: blackWinrate, blackLead: blackLead });
+      scheduleSave();
+    })();
+  }
+  async function acceptProposal() {
+    const p = state.proposal; const g = state.game;
+    if (!p || !g || g.result || state.result) return;
+    playEffect('uiClick');
+    const type = p.type;
+    state.proposal = null;
+    if (type === 'resign') {
+      pushChatEntry('system', '你同意了大肥鱼认输。');
+      g.resign(state.aiColor);
+      await finishGame();
+      return;
+    }
+    if (!Number.isFinite(p.blackLead)) { showToast('形势数据还没准备好，请稍后再试。', 'warn'); renderAllGame(); return; }
+    pushChatEntry('system', '双方同意数子。');
+    await finishByCountingWithStats(g, p.blackWinrate, p.blackLead, 'count');
+  }
+  function declineProposal() {
+    const p = state.proposal; if (!p || !state.game) return;
+    playEffect('uiClick');
+    state.proposal = null;
+    pushChatEntry('system', p.type === 'resign' ? '你让大肥鱼继续下。' : '你选择继续下。');
+    renderAllGame(); scheduleSave();
+  }
+  async function requestCount() {
+    const g = state.game;
+    if (!g || g.result || state.result || state.screen !== 'game') return;
+    if (!state.api || typeof state.api.analyze !== 'function') { showToast('引擎暂时不可用，没法判断形势。', 'warn'); return; }
+    if (state.aiThinking || state.counting || state.chatBusy || state.proposal || state.proposalBusy || state.countRequestBusy) return;
+    if (g.turn !== state.playerColor) { showToast('轮到你落子时才能申请数子。', 'info'); return; }
+    const gid = state.gameId; const len = g.history.length;
+    state.countRequestBusy = true; renderAllGame();
+    let res = null;
+    try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 80 }); } catch (e) { res = null; }
+    if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result || state.result || state.gameMenuOpen || state.settingsOpen) {
+      if (state.game === g && state.gameId === gid) { state.countRequestBusy = false; renderAllGame(); }
+      return;
+    }
+    if (!res || !res.ok || !res.root) {
+      state.countRequestBusy = false; renderAllGame();
+      showToast('现在没法判断形势，等大肥鱼算清楚再说。', 'warn');
+      return;
+    }
+    const cp = res.root.currentPlayer || g.turn;
+    const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
+    const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
+    const aiWinrate = state.aiColor === 'B' ? blackWinrate : 1 - blackWinrate;
+    const aiLead = state.aiColor === 'B' ? blackLead : -blackLead;
+    const agree = countDecision(aiWinrate, aiLead, g.size);
+    const said = await fetchProposalLine(agree ? 'count_agree' : 'count_refuse', g);
+    if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result || state.result || state.aiThinking || state.gameMenuOpen || state.settingsOpen) {
+      if (state.game === g && state.gameId === gid) { state.countRequestBusy = false; renderAllGame(); }
+      return;
+    }
+    state.countRequestBusy = false;
+    pushChatEntry('ai', said.line); state.speech = said.line; state.emotion = said.emotion; state.apiSource = said.source;
+    playVoice(said.emotion, { routine: true });
+    if (agree) {
+      pushChatEntry('system', '大肥鱼同意数子。');
+      await finishByCountingWithStats(g, blackWinrate, blackLead, 'count');
+      return;
+    }
+    renderAllGame(); scheduleSave();
+  }
+  async function saveCurrentGameRecord() {
+    const g = state.game; if (!g || !state.result || state.recordSaved) return;
+    if (!state.api || typeof state.api.saveRecord !== 'function') { showToast('棋谱保存功能还没有准备好。', 'warn'); return; }
+    const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
+    const name = '对局 ' + g.size + ' 路 · ' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const record = {
+      name: name, source: 'game', boardSize: g.size, komi: g.komi,
+      initialStones: (g.initialStones || []).map((s) => ({ color: s.color, x: s.x, y: s.y })),
+      moves: g.history.map((h) => ({ color: h.color, move: h.move })),
+      result: state.result || null,
+    };
+    try {
+      const r = await state.api.saveRecord(record);
+      if (!r || !r.ok) { showToast('保存棋谱失败：' + ((r && r.error) || '未知错误'), 'error'); return; }
+      state.recordSaved = true;
+      const btn = $('btn-save-record'); if (btn) { btn.disabled = true; btn.textContent = '已保存到我的棋谱'; }
+      showToast('这局棋谱已保存到「我的棋谱」', 'ok'); playEffect('notify');
+    } catch (e) { showToast('保存棋谱失败，请稍后再试。', 'error'); }
   }
 
   // ------------------------------------------------------------------ 停一手 / 认输 / 终局
@@ -1100,6 +1314,7 @@
     setText($('result-eyebrow'), isDraw ? '这局下成了平手' : (playerWin ? '这一局，你赢了' : '这一局，大肥鱼赢了'));
     let sub = '';
     if (r.reason === 'resign') sub = (winner === state.playerColor ? '大肥鱼认输了' : '你认输了');
+    else if (r.reason === 'count') sub = '双方同意数子，终局结算';
     else sub = '双方连续停一手，终局数子';
     setText($('result-sub'), sub);
     let blackScore = r.blackScore, whiteScore = r.whiteScore;
@@ -1108,6 +1323,9 @@
     setText($('result-white'), '约 ' + fmt(whiteScore) + ' 目');
     setText($('result-note'), '含贴目 ' + g.komi + ' 目 · ' + (state.resultEngine ? '引擎判断' : '本地估算'));
     setText($('result-line-text'), '……');
+    state.recordSaved = false;
+    const saveBtn = $('btn-save-record');
+    if (saveBtn) { saveBtn.hidden = !(state.api && typeof state.api.saveRecord === 'function'); saveBtn.disabled = false; saveBtn.textContent = '保存棋谱'; }
     const typing = $('result-typing'); if (typing) typing.hidden = false;
     overlay.hidden = false;
   }
@@ -1215,6 +1433,7 @@
   function renderAllGame() {
     if (!state.game) return;
     renderGameChrome();
+    renderProposalBar();
     renderCharacter(); renderSpeech(); renderTyping(); renderComposer(); renderQuickReplies(); renderHud();
     if (idleAllowed()) scheduleIdleReminder();
     else if (!idleAllowed()) clearIdleReminder();
@@ -1225,7 +1444,8 @@
     const g = state.game;
     return !!(g && state.screen === 'game' && !g.result && !state.result && g.turn === state.playerColor &&
       !state.aiThinking && !state.chatBusy && !state.counting && state.reactionInFlight === 0 &&
-      !state.gameMenuOpen && !state.settingsOpen && !state.analysisBusy);
+      !state.gameMenuOpen && !state.settingsOpen && !state.analysisBusy &&
+      !state.proposal && !state.proposalBusy && !state.countRequestBusy);
   }
   function clearIdleReminder() {
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
@@ -1268,16 +1488,65 @@
       }
     }
   }
-  function hideAnalysis() { const p = $('analysis-panel'); if (p) p.hidden = true; clearOwnership(); }
+  function hideAnalysis() {
+    const p = $('analysis-panel'); if (p) p.hidden = true;
+    const t = $('analysis-territory'); if (t) { t.hidden = true; t.textContent = ''; }
+    clearOwnership();
+  }
   function clearAnalysisPanel() { hideAnalysis(); state.analysis = null; state.analysisBusy = false; state.analysisType = null; renderGameChrome(); }
+  function clampAnalysisPos(left, top) {
+    const p = $('analysis-panel'); if (!p) return { left: left, top: top };
+    const w = p.offsetWidth || 306; const h = p.offsetHeight || 150;
+    const pad = 8; const topPad = state.windowMode === 'fullscreen' ? 8 : 46;
+    return {
+      left: Math.round(Math.max(pad, Math.min(Math.max(pad, window.innerWidth - w - pad), left))),
+      top: Math.round(Math.max(topPad, Math.min(Math.max(topPad, window.innerHeight - h - pad), top))),
+    };
+  }
+  function ensureAnalysisPlacement(force) {
+    const p = $('analysis-panel'); if (!p) return;
+    if (!state.analysisPos || force) {
+      const w = Math.min(306, window.innerWidth - 24);
+      state.analysisPos = { left: Math.max(12, window.innerWidth - w - 20), top: state.windowMode === 'fullscreen' ? 16 : 92 };
+    }
+    const pos = clampAnalysisPos(state.analysisPos.left, state.analysisPos.top);
+    state.analysisPos = pos;
+    p.style.left = pos.left + 'px'; p.style.top = pos.top + 'px'; p.style.right = 'auto';
+  }
+  function bindAnalysisDrag() {
+    const head = qs('.analysis-head'); const panel = $('analysis-panel'); if (!head || !panel) return;
+    let drag = null;
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('#btn-analysis-close')) return;
+      const r = panel.getBoundingClientRect();
+      drag = { px: e.clientX, py: e.clientY, left: r.left, top: r.top };
+      try { head.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      e.preventDefault();
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      state.analysisPos = clampAnalysisPos(drag.left + (e.clientX - drag.px), drag.top + (e.clientY - drag.py));
+      panel.style.left = state.analysisPos.left + 'px'; panel.style.top = state.analysisPos.top + 'px'; panel.style.right = 'auto';
+    });
+    const end = () => { drag = null; };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+    window.addEventListener('resize', () => {
+      if (state.analysisPos && $('analysis-panel') && !$('analysis-panel').hidden) ensureAnalysisPlacement(false);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.screen === 'game' && state.analysis && !state.gameMenuOpen && !state.settingsOpen) hideAnalysis();
+    });
+  }
   async function requestAnalysis(type) {
     const g = state.game; if (!g || g.result || state.aiThinking || state.analysisBusy || state.counting || !state.api) return;
     const gid = state.gameId; const len = g.history.length;
     state.analysisBusy = true; state.analysisType = type;
     clearOwnership();
-    const panel = $('analysis-panel'); if (panel) { panel.hidden = false; }
+    const panel = $('analysis-panel'); if (panel) { panel.hidden = false; ensureAnalysisPlacement(); }
     setText($('analysis-title'), type === 'position' ? '形势判断' : '局势判断');
     setText($('analysis-body'), '正在判断…'); setText($('analysis-note'), 'KataGo 正在看这盘棋……');
+    const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
     renderGameChrome();
     let res = null;
     try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
@@ -1295,6 +1564,13 @@
       const leadText = blackLead >= 0 ? ('黑棋领先约 ' + fmt(blackLead) + ' 目') : ('白棋领先约 ' + fmt(-blackLead) + ' 目');
       setText($('analysis-title'), '形势判断');
       setText($('analysis-body'), leadText);
+      const ls = g.localScore(); const baseDiff = ls.blackScore - ls.whiteScore; const delta = blackLead - baseDiff;
+      const blackScore = Math.round((ls.blackScore + delta / 2) * 10) / 10;
+      const whiteScore = Math.round((ls.whiteScore - delta / 2) * 10) / 10;
+      if (terr) {
+        terr.hidden = false;
+        terr.textContent = '黑方约 ' + fmt(blackScore) + ' 目 · 白方约 ' + fmt(whiteScore) + ' 目（含贴目 ' + fmt(g.komi) + ' 目）';
+      }
       const own = Array.isArray(res.ownership) ? res.ownership.slice() : null;
       if (own) {
         state.ownership = own;
@@ -1303,7 +1579,7 @@
       } else {
         setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 已计贴目 ' + g.komi + ' 目（估算，仅供参考）');
       }
-      state.analysis = { type: 'position', blackLead: Math.round(blackLead * 10) / 10, ownership: !!own };
+      state.analysis = { type: 'position', blackLead: Math.round(blackLead * 10) / 10, blackScore: blackScore, whiteScore: whiteScore, ownership: !!own };
     } else {
       const b = pct(blackWinrate); const w = 100 - b; const aiW = state.aiColor === 'B' ? b : w;
       setText($('analysis-title'), '局势判断');
@@ -1311,6 +1587,7 @@
       setText($('analysis-note'), 'KataGo 胜率判断 · ' + g.size + ' 路（估算，仅供参考）');
       state.analysis = { type: 'situation', blackWinrate: Math.round(blackWinrate * 1000) / 1000 };
     }
+    ensureAnalysisPlacement(false);
     playEffect('uiClick');
     renderGameChrome();
   }
@@ -1673,6 +1950,8 @@
     const landingPlay = $('btn-landing-play'); if (landingPlay) landingPlay.addEventListener('click', () => { playEffect('uiOption'); state.titleView = 'setup'; renderTitleView(); playEffect('uiOpen'); });
     const landingSettings = $('btn-landing-settings'); if (landingSettings) landingSettings.addEventListener('click', () => { playEffect('uiOption'); openSettings('provider'); });
     const landingExit = $('btn-landing-exit'); if (landingExit) landingExit.addEventListener('click', () => { playEffect('uiOption'); if (state.api) state.api.closeWindow(); });
+    const landingStudy = $('btn-landing-study'); if (landingStudy) landingStudy.addEventListener('click', () => { playEffect('uiOption'); openStudyRoot('menu'); });
+    const landingRecords = $('btn-landing-records'); if (landingRecords) landingRecords.addEventListener('click', () => { playEffect('uiOption'); openStudyRoot('records'); });
     const setupBack = $('btn-setup-back'); if (setupBack) setupBack.addEventListener('click', () => { playEffect('uiClick'); state.titleView = 'landing'; renderTitleView(); });
     const titleChar = $('title-character-img');
     if (titleChar) {
@@ -1694,6 +1973,9 @@
     const back = $('btn-back'); if (back) back.addEventListener('click', async () => { playEffect('uiClick'); await flushSave(); hideResultOverlay(); switchScreen('title'); });
     const newGame = $('btn-newgame'); if (newGame) newGame.addEventListener('click', () => { playEffect('uiClick'); newGameFromCurrentSettings(); });
     const passBtn = $('btn-pass'); if (passBtn) passBtn.addEventListener('click', () => { playEffect('uiClick'); handlePass(); });
+    const countBtn = $('btn-count'); if (countBtn) countBtn.addEventListener('click', () => { playEffect('uiClick'); requestCount(); });
+    const acceptProposalBtn = $('btn-proposal-accept'); if (acceptProposalBtn) acceptProposalBtn.addEventListener('click', acceptProposal);
+    const declineProposalBtn = $('btn-proposal-decline'); if (declineProposalBtn) declineProposalBtn.addEventListener('click', declineProposal);
     const resignBtn = $('btn-resign'); if (resignBtn) resignBtn.addEventListener('click', handleResign);
     const menuBtn = $('btn-menu'); if (menuBtn) menuBtn.addEventListener('click', openGameMenu);
     const menuClose = $('menu-close'); if (menuClose) menuClose.addEventListener('click', () => { playEffect('uiClick'); closeGameMenu(); });
@@ -1704,11 +1986,13 @@
     const menuDiscardExit = $('menu-discard-exit'); if (menuDiscardExit) menuDiscardExit.addEventListener('click', () => { exitGameFromMenu(false); });
     qsa('#menu-difficulty [data-menu-difficulty]').forEach((b) => b.addEventListener('click', () => changeGameDifficulty(b.dataset.menuDifficulty)));
     const cancelResign = $('btn-cancel-resign'); if (cancelResign) cancelResign.addEventListener('click', () => setHidden($('resign-modal'), true));
-    const confirmResign = $('btn-confirm-resign'); if (confirmResign) confirmResign.addEventListener('click', confirmResign);
+    const confirmResignBtn = $('btn-confirm-resign'); if (confirmResignBtn) confirmResignBtn.addEventListener('click', () => { confirmResign(); });
     const posBtn = $('btn-position'); if (posBtn) posBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('position'); });
     const sitBtn = $('btn-situation'); if (sitBtn) sitBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('situation'); });
     const closeAnalysis = $('btn-analysis-close'); if (closeAnalysis) closeAnalysis.addEventListener('click', () => { hideAnalysis(); });
+    bindAnalysisDrag();
     const again = $('btn-again'); if (again) again.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); newGameFromCurrentSettings(); });
+    const saveRecordBtn = $('btn-save-record'); if (saveRecordBtn) saveRecordBtn.addEventListener('click', () => { saveCurrentGameRecord(); });
     const home = $('btn-result-home'); if (home) home.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); renderTitle(); });
     const minBtn = $('win-min'); if (minBtn) minBtn.addEventListener('click', () => state.api && state.api.minimizeWindow());
     const maxBtn = $('win-max'); if (maxBtn) maxBtn.addEventListener('click', () => state.api && state.api.toggleMaximizeWindow());
@@ -1761,7 +2045,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-        if (info) { state.info = { version: info.version || '0.4.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+        if (info) { state.info = { version: info.version || '0.5.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         state.savedGame = saved || null;
         if (manifests) {
@@ -1809,6 +2093,10 @@
           appTitlebarVisible: !!($('app-titlebar') && !$('app-titlebar').hidden),
           titlebarCustom: state.appReady && !!($('app-titlebar') && !$('app-titlebar').hidden),
           settingsOpen: !!state.settingsOpen, settingsTab: state.settingsTab || '',
+          proposal: state.proposal ? { type: state.proposal.type, line: state.proposal.line, blackLead: state.proposal.blackLead, blackWinrate: state.proposal.blackWinrate } : null,
+          proposalBusy: !!state.proposalBusy, countRequestBusy: !!state.countRequestBusy,
+          aiProposalAsked: Object.assign({}, state.aiProposalAsked), recordSaved: !!state.recordSaved,
+          analysisPos: state.analysisPos ? { left: state.analysisPos.left, top: state.analysisPos.top } : null,
         };
       },
       getGameSnapshot: function () { return state.game ? state.game.toJSON() : null; },
@@ -1822,6 +2110,17 @@
         if (!idleAllowed()) return false;
         clearIdleReminder();
         fireReaction({ event: 'idle_nudge', allowUndoRequest: false }, { historyLen: state.game.history.length });
+        return true;
+      },
+      countDecisionForTest: function (aiWinrate, aiLead, size) { return countDecision(aiWinrate, aiLead, size || state.boardSize || 9); },
+      debugForceProposal: function (type, blackWinrate, blackLead) {
+        const g = state.game; if (!g || g.result || state.result) return false;
+        const t = type === 'resign' ? 'resign' : 'count';
+        const fb = localReactionFallback(t === 'resign' ? 'ai_resign_request' : 'ai_count_request');
+        const ev = state.lastEval || { blackWinrate: 0.5, blackLead: 0 };
+        const wr = Number.isFinite(Number(blackWinrate)) ? Number(blackWinrate) : (Number.isFinite(Number(ev.blackWinrate)) ? Number(ev.blackWinrate) : 0.5);
+        const ld = Number.isFinite(Number(blackLead)) ? Number(blackLead) : (Number.isFinite(Number(ev.blackLead)) ? Number(ev.blackLead) : 0);
+        presentProposal(t, fb.line, fb.emotion, { blackWinrate: wr, blackLead: ld });
         return true;
       },
     };

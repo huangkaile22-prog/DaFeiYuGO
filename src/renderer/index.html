@@ -7,6 +7,7 @@
   <title>大肥鱼GO</title>
   <link rel="icon" href="../../assets/icons/icon.png">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="study.css">
 </head>
 <body>
 
@@ -41,7 +42,7 @@
       <button id="btn-splash-retry" class="btn splash-retry" type="button" hidden>重新连接</button>
       <p class="splash-skip" aria-hidden="true">轻点任意处跳过</p>
     </div>
-    <p id="splash-version" class="splash-version">v0.4.0 · 测试版本 · 作者QQ：2985039856</p>
+    <p id="splash-version" class="splash-version">v0.5.0 · 测试版本 · 作者QQ：2985039856</p>
   </section>
 
   <!-- ============================== 标题页 ============================== -->
@@ -61,9 +62,17 @@
           </div>
 
           <div class="landing-actions" role="group" aria-label="主菜单">
-            <button id="btn-landing-play" class="landing-btn landing-btn--primary" type="button">与大肥鱼对局</button>
-            <button id="btn-landing-settings" class="landing-btn" type="button">设置</button>
-            <button id="btn-landing-exit" class="landing-btn" type="button">退出</button>
+            <div class="landing-row landing-row--main">
+              <button id="btn-landing-play" class="landing-btn landing-btn--primary" type="button">与大肥鱼对局</button>
+              <button id="btn-landing-settings" class="landing-btn landing-btn--minor" type="button">设置</button>
+              <button id="btn-landing-exit" class="landing-btn landing-btn--minor" type="button">退出</button>
+            </div>
+            <div class="landing-row">
+              <button id="btn-landing-study" class="landing-btn landing-btn--row" type="button">和大肥鱼学棋</button>
+            </div>
+            <div class="landing-row">
+              <button id="btn-landing-records" class="landing-btn landing-btn--row" type="button">我的棋谱</button>
+            </div>
           </div>
         </div>
 
@@ -164,7 +173,7 @@
     </main>
 
     <footer class="title-footer-v03">
-      <span id="title-version">v0.4.0 · 测试版本</span>
+      <span id="title-version">v0.5.0 · 测试版本</span>
       <span class="foot-sep" aria-hidden="true">/</span>
       <span>作者QQ：2985039856</span>
       <span class="foot-sep" aria-hidden="true">/</span>
@@ -208,7 +217,19 @@
             <button id="btn-analysis-close" type="button" aria-label="关闭判断结果" title="关闭">×</button>
           </div>
           <p id="analysis-body" class="analysis-body"></p>
+          <p id="analysis-territory" class="analysis-territory" hidden></p>
           <p id="analysis-note" class="analysis-note"></p>
+        </div>
+
+        <div id="proposal-bar" class="proposal-bar" role="region" aria-live="polite" hidden>
+          <div class="proposal-text">
+            <span class="proposal-name">大肥鱼</span>
+            <p id="proposal-message"></p>
+          </div>
+          <div class="proposal-actions">
+            <button id="btn-proposal-accept" class="btn btn-cinnabar" type="button">同意</button>
+            <button id="btn-proposal-decline" class="btn btn-ghost" type="button">继续下</button>
+          </div>
         </div>
 
         <div class="board-shell">
@@ -235,6 +256,9 @@
             <button id="btn-pass" class="btn btn-ink-outline btn-action" type="button" title="停一手（连续两次停手终局）">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 9.2v5.6M14.5 9.2v5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
               <span>停一手</span>
+            </button>
+            <button id="btn-count" class="btn btn-ink-outline btn-action" type="button" title="向大肥鱼申请数子结束对局">
+              <span>申请数子</span>
             </button>
           </div>
           <div class="player-card player-card--ai" id="player-card-ai">
@@ -310,6 +334,7 @@
         </div>
         <div class="result-actions">
           <button id="btn-again" class="btn btn-cinnabar btn-lg" type="button">再来一盘</button>
+          <button id="btn-save-record" class="btn btn-ink-outline btn-lg" type="button">保存棋谱</button>
           <button id="btn-result-home" class="btn btn-ink-outline btn-lg" type="button">回到棋室</button>
         </div>
       </div>
@@ -436,8 +461,8 @@
               <span class="field-label" id="label-ai-delay">大肥鱼落子速度</span>
               <div id="opt-ai-delay" class="seg seg--three" role="group" aria-labelledby="label-ai-delay">
                 <button type="button" class="seg-btn" data-ai-delay="instant" aria-pressed="false"><span>即时</span><small>立刻落子</small></button>
-                <button type="button" class="seg-btn" data-ai-delay="human" aria-pressed="false"><span>人类</span><small>每手 3–10 秒</small></button>
-                <button type="button" class="seg-btn" data-ai-delay="long" aria-pressed="false"><span>长考</span><small>每手 5–20 秒</small></button>
+                <button type="button" class="seg-btn" data-ai-delay="human" aria-pressed="false"><span>人类</span><small>每手 1–5 秒</small></button>
+                <button type="button" class="seg-btn" data-ai-delay="long" aria-pressed="false"><span>长考</span><small>每手 3–10 秒</small></button>
               </div>
               <p class="field-hint">选择「人类」或「长考」时，会先显示大肥鱼正在思考，再按等待时间落子；默认「人类」。</p>
             </div>
@@ -529,7 +554,7 @@
             </div>
 
             <dl class="about-list">
-              <div><dt>版本</dt><dd id="about-version">v0.4.0 · 测试版本</dd></div>
+              <div><dt>版本</dt><dd id="about-version">v0.5.0 · 测试版本</dd></div>
               <div><dt>作者</dt><dd>测试版本 · 作者QQ：2985039856</dd></div>
               <div><dt>棋力引擎</dt><dd>KataGo（中国规则，黑贴 7.5 目 / 让子贴 0.5 目）</dd></div>
               <div><dt>主题与素材</dt><dd>木与石、卡通（geovens）；素木（Fohristiwhirl）；转播棋盘、欢乐玻璃子（upsided）——来自 Sabaki 社区，遵循各主题许可并署名作者。角色与场景素材为项目原创。</dd></div>
@@ -601,9 +626,14 @@
     </div>
   </div>
 
+  <!-- 学棋 / 棋谱复盘 / 我的棋谱（v0.5 新模块，由 study.js 渲染） -->
+  <div id="study-root" hidden></div>
+
   <div id="toast" class="toast" role="status" aria-live="assertive"></div>
 
   <script src="../main/go-engine.js"></script>
+  <script src="../main/sgf.js"></script>
+  <script src="study.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

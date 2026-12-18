@@ -1,30 +1,38 @@
 /* ==========================================================================
-   大肥鱼GO · 渲染进程样式（v0.4：现代编辑感 · 去掉古风/AI 腔）
-   木色 / 墨色 / 宣纸 / 朱砂 · 细线 · 克制阴影
-   字体：Noto Sans SC（正文）+ Smiley Sans 得意黑（标题/大字），本地 @font-face
+   大肥鱼GO · 渲染进程样式（字体恢复 v0.3：霞鹜文楷 + 马善政楷体）
+   木色 / 墨色 / 宣纸 / 朱砂 · 细线 · 印刷感标题 · 克制阴影
+   字体：霞鹜文楷（正文）+ 马善政楷体（标题/大字），全部本地 @font-face
    不使用任何外网字体、脚本或图片。
    ========================================================================== */
 
 @font-face {
-  font-family: "Noto Sans SC";
-  src: url("../../assets/fonts/NotoSansSC-VF.ttf") format("truetype");
-  font-weight: 100 900;
+  font-family: "LXGW WenKai";
+  src: url("../../assets/fonts/LXGWWenKai-Regular.ttf") format("truetype");
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Smiley Sans";
-  src: url("../../assets/fonts/SmileySans-Oblique.ttf") format("truetype");
+  font-family: "LXGW WenKai";
+  src: url("../../assets/fonts/LXGWWenKai-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Ma Shan Zheng";
+  src: url("../../assets/fonts/MaShanZheng-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
-  --font-body: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  --font-display: "Smiley Sans", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
-  --font-num: "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-body: "LXGW WenKai", "KaiTi", "STKaiti", "Kaiti SC", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-display: "Ma Shan Zheng", "LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif SC", "Songti SC", serif;
+  --font-num: Georgia, "Times New Roman", "Cambria", serif;
 
   --ink-950: #120e0b;
   --ink-900: #1a140f;
@@ -4998,8 +5006,8 @@ body.is-fullscreen .game-menu { inset: 0; }
 }
 
 /* ==========================================================================
-   v0.4 修订：字体换新（Noto Sans SC + 得意黑）/ 透明顶栏融入背景 /
-   分析条不遮棋盘 / 去掉装饰小字 / 对局设置与菜单重新对局
+   v0.4–v0.5 修订：透明顶栏融入背景（首页只保留窗口按钮）/ 可拖动悬浮判断窗 /
+   首页三行菜单 / 申请数子与提议条 / 保存棋谱 / 对局设置与菜单重新对局
    ========================================================================== */
 
 /* ---------- 透明顶栏：直接压在页面背景上，不再有独立底色与分隔线 ---------- */
@@ -5044,6 +5052,12 @@ body.is-fullscreen {
 .app-titlebar .window-controls #win-close:hover {
   background: rgba(168, 55, 42, 0.92);
 }
+/* 首页/学棋/我的棋谱：顶栏只保留右上角窗口按钮，不再出现应用名或栏体，彻底融入背景 */
+body.is-chrome-minimal .app-titlebar {
+  justify-content: flex-end;
+  padding-left: 0;
+}
+body.is-chrome-minimal .app-titlebar-brand { display: none; }
 
 /* 页面从 y=0 铺满（含顶栏下方），内容自行让出顶栏高度 */
 .screen {
@@ -5066,149 +5080,163 @@ body.is-fullscreen .game-main { padding-top: 12px; }
 }
 body.is-fullscreen .game-menu { inset: 0; padding-top: 0; }
 
-/* ---------- 新字体排版：去掉毛笔古风/AI 腔，改用现代干净的标题与正文 ---------- */
-body {
-  font-family: var(--font-body);
-  font-size: 14px;
-  line-height: 1.6;
-  font-feature-settings: "kern" 1;
-  text-rendering: optimizeLegibility;
-}
-.title-name {
-  gap: 0.08em;
-  font-family: var(--font-display);
-  font-weight: 400;
-  font-size: clamp(68px, 9vw, 124px);
-  line-height: 0.94;
-  letter-spacing: 0.015em;
-  color: #fffaf0;
-  text-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
-}
-.title-go {
-  font-size: 0.52em;
-  letter-spacing: 0.02em;
-  color: #ff6a55;
-  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-}
+/* ---------- 首页三行菜单（字体沿用 v0.3 的霞鹜文楷/马善政楷体） ---------- */
 .title-hero { margin-bottom: 0; }
 .title-eyebrow, .title-sub, .title-brush { display: none !important; }
 .title-view--landing {
-  gap: clamp(20px, 4vh, 38px);
+  gap: clamp(18px, 3.8vh, 36px);
   padding-left: clamp(0px, 1.8vw, 24px);
 }
 .landing-actions {
-  gap: 8px;
-  width: min(100%, 380px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(100%, 630px);
 }
-.landing-btn {
-  gap: 0;
-  padding: 7px 2px 8px;
+.landing-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px clamp(14px, 1.8vw, 26px);
+  width: 100%;
+}
+.landing-row--main {
+  align-items: baseline;
+  gap: 2px clamp(12px, 1.6vw, 22px);
+}
+.landing-btn { white-space: nowrap; }
+.landing-btn--primary { font-size: clamp(34px, 3.5vw, 48px); margin: 0; }
+.landing-btn--minor {
   font-family: var(--font-body);
-  font-weight: 500;
-  font-size: clamp(18px, 1.75vw, 22px);
-  letter-spacing: 0.06em;
-  color: rgba(250, 244, 232, 0.7);
+  font-size: clamp(18px, 1.75vw, 23px);
+  color: rgba(240, 228, 208, 0.7);
 }
-.landing-btn:hover {
-  color: #fffaf0;
-  transform: translateX(4px);
+.landing-btn--row {
+  font-size: clamp(25px, 2.55vw, 34px);
+  color: rgba(248, 236, 216, 0.86);
 }
-.landing-btn::after {
-  height: 2px;
-  background: linear-gradient(90deg, var(--cinnabar-bright), rgba(203, 86, 65, 0));
-}
-.landing-btn--primary {
-  margin-bottom: 6px;
-  font-family: var(--font-display);
-  font-weight: 400;
-  font-size: clamp(32px, 3.2vw, 42px);
-  letter-spacing: 0.02em;
-  color: #fffaf0;
-  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.55);
-}
-.landing-btn--primary::before { content: none; }
+.landing-btn--row:hover, .landing-btn--minor:hover { color: #fffaf0; }
 .title-footer-v03 {
   font-family: var(--font-body);
-  font-size: 11.5px;
-  letter-spacing: 0.03em;
   color: rgba(244, 234, 218, 0.55);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
 }
 
-/* 标题字体统一用得意黑的地方：收一点字距，发挥它本身的斜切力度 */
-.setup-title, .setup-nav-title, .game-menu h2, .analysis-head h3,
-.result-title, .settings-title-wrap h2, .modal-card h2,
-.confirm-card h2, .panel-head h3, .dialogue-title, .game-menu-kicker {
-  letter-spacing: 0.035em;
-}
-.setup-title { font-size: 27px; }
-.setup-nav-title { font-size: 23px; }
-.game-menu h2 { font-size: clamp(32px, 4vw, 44px); }
-.analysis-head h3 { font-size: 20px; }
-.panel-head h3 { font-size: 24px; }
-.dialogue-title { letter-spacing: 0.05em; }
-.title-bubble-name {
-  font-weight: 600;
-  letter-spacing: 0.1em;
-}
-#title-speech, .speech-bubble #speech-text, .chat-msg .bubble, .analysis-body {
-  font-family: var(--font-body);
-}
-.chat-msg .bubble { font-size: 14px; line-height: 1.65; }
-.chat-input, .input, .btn, .menu-btn, .seg-btn, .tab-btn, .switch-row, .source-chip,
-.meta-text, .turn-status, .player-info strong, .capture-count, .option-label, .field-hint,
-.settings-feedback, .about-list, .theme-meta strong, .bg-name {
-  font-family: var(--font-body);
-}
-.turn-status { font-weight: 600; letter-spacing: 0.02em; }
-.meta-text, .source-chip, .option-label, .field-label { letter-spacing: 0.03em; }
-.setup-rule, .handicap-hint, .option-hint, .setup-note, .field-hint, .analysis-note {
-  letter-spacing: 0.01em;
-}
-.board .coord { font-family: var(--font-num); letter-spacing: 0; }
-
-/* ---------- 形势/局势判断：改为棋盘上方的流式信息条，绝不盖住棋盘 ---------- */
+/* ---------- 形势/局势判断：统一的可拖动悬浮小窗口（不再挤压或遮挡棋盘） ---------- */
 .analysis-panel {
-  position: relative;
-  top: auto;
-  right: auto;
-  z-index: 5;
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1px 14px;
-  width: 100%;
-  margin: 0 0 8px;
-  padding: 8px 12px 7px 13px;
+  position: fixed;
+  top: 96px;
+  right: 20px;
+  left: auto;
+  z-index: 80;
+  display: block;
+  flex: none;
+  width: 306px;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: 0;
   pointer-events: auto;
-  border-left-width: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  border-left: 4px solid var(--cinnabar);
+  border-radius: 3px;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.58);
   animation: none;
+  background-color: var(--paper-100);
+  background-image: radial-gradient(120% 95% at 10% 0%, rgba(255, 253, 247, 0.8) 0%, rgba(255, 253, 247, 0) 55%), var(--paper-noise);
 }
 .analysis-panel[hidden] { display: none !important; }
 .analysis-head {
-  flex: 0 0 auto;
-  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  margin: 0;
+  padding: 8px 9px 7px 13px;
+  background: linear-gradient(180deg, #302318 0%, #21170f 100%);
+  border-bottom: 1px solid rgba(217, 180, 124, 0.32);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.analysis-head:active { cursor: grabbing; }
+.analysis-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  color: #f7ecd9;
 }
 .analysis-body {
-  flex: 1 1 220px;
   margin: 0;
-  font-size: 14px;
+  padding: 10px 13px 1px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink-900);
+}
+.analysis-territory {
+  margin: 5px 0 0;
+  padding: 0 13px;
+  font-size: 13.5px;
+  font-weight: 700;
   line-height: 1.45;
   color: var(--ink-900);
 }
+.analysis-territory[hidden] { display: none !important; }
 .analysis-note {
-  flex: 1 0 100%;
   margin: 0;
+  padding: 6px 13px 10px;
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.4;
+  color: var(--ink-450);
 }
 #btn-analysis-close {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  color: rgba(247, 236, 217, 0.75);
   font-family: var(--font-body);
   font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
 }
+#btn-analysis-close:hover { color: #fff; border-color: rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.08); }
+
+/* 申请认输/数子的提示条（棋盘列内流式显示，不遮棋盘） */
+.proposal-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  color: var(--ink-900);
+  background-color: var(--paper-100);
+  background-image: var(--paper-noise);
+  border: 1px solid rgba(72, 50, 30, 0.32);
+  border-left: 4px solid var(--cinnabar);
+  border-radius: 2px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.proposal-bar[hidden] { display: none !important; }
+.proposal-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.proposal-name {
+  flex: 0 0 auto;
+  font-family: var(--font-display);
+  font-size: 19px;
+  color: var(--cinnabar-deep);
+  white-space: nowrap;
+}
+#proposal-message { margin: 0; font-size: 14px; line-height: 1.5; }
+.proposal-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+.proposal-actions .btn { padding: 4px 11px; font-size: 12.5px; line-height: 1.4; }
+
+.result-actions { flex-wrap: wrap; justify-content: center; }
 
 /* ---------- 设置：对局页 ---------- */
 #settings-panel-match .field {
@@ -5235,15 +5263,19 @@ body {
 
 /* 窄窗 / 低高度保持不溢出 */
 @media (max-width: 1240px) {
-  .title-name { font-size: clamp(60px, 8vw, 100px); }
-  .landing-btn--primary { font-size: clamp(28px, 2.8vw, 36px); }
+  .landing-btn--primary { font-size: clamp(30px, 3.2vw, 40px); }
+  .landing-btn--row { font-size: clamp(22px, 2.3vw, 30px); }
+  .landing-btn--minor { font-size: clamp(17px, 1.6vw, 20px); }
 }
 @media (max-height: 800px) {
   .title-main { padding-top: calc(var(--titlebar-h) + 4px); }
   .game-main { padding-top: calc(var(--titlebar-h) + 10px); }
   .title-view--landing { gap: clamp(14px, 3vh, 26px); }
-  .landing-btn { font-size: 20px; padding: 5px 2px 6px; }
-  .landing-btn--primary { font-size: 32px; }
+  .landing-actions { gap: 5px; }
+  .landing-btn { padding: 4px 2px 5px; }
+  .landing-btn--primary { font-size: 34px; }
+  .landing-btn--row { font-size: 26px; }
+  .landing-btn--minor { font-size: 18px; }
   .game-menu-actions { gap: 5px; }
   .menu-btn { height: 38px; font-size: 14px; }
   .menu-btn--ghost { height: 30px; }
