@@ -1,0 +1,1741 @@
+/*!
+ * 大肥鱼GO · 与大肥鱼学棋 / 棋谱复盘 / 我的棋谱（v0.5）
+ * 纯原生经典脚本，无外网依赖；全部 UI 渲染在 #study-root 内。
+ *
+ * 对外接口：
+ *   window.DafeiyuStudy.open({ view: 'menu' | 'records', onExit: function () {} })
+ *   window.DafeiyuStudy.close()
+ *
+ * 依赖（均为可选、缺失时给出中文提示而不抛错）：
+ *   window.DafeiyuGoRules.GoGame、window.DafeiyuSgf.parseSgf、
+ *   window.dafeiyu.analyze / listRecords / saveRecord / deleteRecord / getSettings
+ */
+(function () {
+  'use strict';
+
+  var LETTERS = 'ABCDEFGHJKLMNOPQRST';
+  var BACKGROUND_FILES = {
+    'golden-bay': 'golden-bay.png',
+    'morning-sails': 'morning-sails.png',
+    'rainy-bay': 'rainy-bay.png',
+    'moon-lighthouse': 'moon-lighthouse.png',
+    'quiet-dojo': 'quiet-dojo.png',
+    'lotus-garden': 'lotus-garden.png',
+    'snow-fireplace': 'snow-fireplace.png',
+    'cloud-cafe': 'cloud-cafe.png'
+  };
+  var BOARD_ART = {
+    9: '../../assets/art/08_棋具/05_9路棋盘.svg',
+    13: '../../assets/art/08_棋具/06_13路棋盘.svg',
+    19: '../../assets/art/08_棋具/07_19路棋盘.svg'
+  };
+  var SOURCE_LABELS = { game: '对局', review: '复盘', import: '导入' };
+  var ANALYZE_DEBOUNCE_MS = 260;
+  var ANALYZE_TIMEOUT_MS = 35000; // 主进程引擎单次请求超时为 30 秒，这里略长作为兜底，避免误报「引擎未响应」
+  var MAX_CANDIDATES = 5;
+  var CANDIDATE_RGB = '26, 102, 138';
+  var BACK_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ARROW_ICON =
+    '<svg class="study-menu-entry-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  var root = null;
+  var GoGameCtor = null;
+
+  var state = {
+    active: false,
+    session: 0,
+    view: 'menu',
+    onExit: null,
+    backgroundId: 'golden-bay',
+
+    // 我的棋谱
+    records: [],
+    recordsLoading: false,
+    recordsError: '',
+    recordsSeq: 0,
+    deleteConfirmId: null,
+    deleteConfirmBtn: null,
+    deleteTimer: null,
+    deletingId: null,
+    importingRecords: false,
+
+    // 复盘
+    reviewOrigin: 'menu',
+    boardSize: 19,
+    komi: 7.5,
+    initialStones: [],
+    moves: [],
+    viewIndex: 0,
+    game: null,
+    replayFailedAt: -1,
+    name: '',
+    originSource: 'review',
+    recordId: null,
+    dirty: false,
+    savedStamp: false,
+    analysis: { status: 'idle', candidates: [], blackWinrate: null, blackLead: null, currentPlayer: null, error: '', visits: 0 },
+    analysisSeq: 0,
+    analysisTimer: null,
+    saving: false,
+    importingReview: false,
+    saveModalOpen: false,
+
+    toastTimer: null
+  };
+
+  // ------------------------------------------------------------------ 基础工具
+  function byId(id) {
+    return root ? root.querySelector('#' + id) : null;
+  }
+  function qs(sel) {
+    return root ? root.querySelector(sel) : null;
+  }
+  function qsa(sel) {
+    return root ? Array.prototype.slice.call(root.querySelectorAll(sel)) : [];
+  }
+  function clamp(n, lo, hi) {
+    return Math.max(lo, Math.min(hi, n));
+  }
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+  function formatDateTime(value) {
+    var d = value instanceof Date ? value : new Date(value);
+    if (!d || isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function formatCount(n) {
+    var v = Math.max(0, Math.round(Number(n) || 0));
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function safeErr(err) {
+    var s = err && err.message ? String(err.message) : String(err || '未知错误');
+    s = s.replace(/\s+/g, ' ').trim();
+    if (!s) s = '请稍后再试';
+    return s.length > 120 ? s.slice(0, 120) + '…' : s;
+  }
+  function bridgeFn(name) {
+    var api = window.dafeiyu;
+    if (!api || typeof api[name] !== 'function') return null;
+    try {
+      return api[name].bind(api);
+    } catch (e) {
+      return null;
+    }
+  }
+  function refreshGoGameCtor() {
+    if (window.DafeiyuGoRules && typeof window.DafeiyuGoRules.GoGame === 'function') {
+      GoGameCtor = window.DafeiyuGoRules.GoGame;
+    }
+    return GoGameCtor;
+  }
+  function normalizeBoardSize(v) {
+    var n = Number(v);
+    return n === 9 || n === 13 || n === 19 ? n : 19;
+  }
+  function normalizeKomi(v) {
+    if (v === null || v === undefined || v === '') return 7.5;
+    var n = Number(v);
+    return Number.isFinite(n) ? clamp(n, 0, 50) : 7.5;
+  }
+  function normalizeWinrate(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    if (n > 1.5) n = n / 100;
+    return clamp(n, 0, 1);
+  }
+
+  function coordsToGtp(x, y, size) {
+    if (GoGameCtor && typeof GoGameCtor.coordsToGtp === 'function') {
+      try {
+        var g = GoGameCtor.coordsToGtp(x, y, size);
+        if (g) return String(g).toUpperCase();
+      } catch (e) { /* 继续用本地换算 */ }
+    }
+    if (x < 0 || y < 0 || x >= size || y >= size) return '';
+    return LETTERS.charAt(x) + String(size - y);
+  }
+  function gtpToXY(move, size) {
+    if (move === null || move === undefined) return null;
+    var s = String(move).trim().toUpperCase();
+    if (!s || s === 'PASS') return null;
+    if (GoGameCtor && typeof GoGameCtor.gtpToCoords === 'function') {
+      try {
+        var c = GoGameCtor.gtpToCoords(s, size);
+        if (c && Number.isFinite(c.x) && Number.isFinite(c.y)) return { x: c.x, y: c.y };
+      } catch (e) { /* 继续用本地换算 */ }
+    }
+    var m = /^([A-HJ-T])(\d{1,2})$/.exec(s);
+    if (!m) return null;
+    var x = LETTERS.indexOf(m[1]);
+    var y = size - parseInt(m[2], 10);
+    if (x < 0 || x >= size || y < 0 || y >= size) return null;
+    return { x: x, y: y };
+  }
+
+  function normalizeInitialStones(raw, size) {
+    var out = [];
+    var seen = {};
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i++) {
+      var s = raw[i];
+      if (!s || typeof s !== 'object') continue;
+      var color = String(s.color || '').toUpperCase();
+      if (color !== 'B' && color !== 'W') continue;
+      var x = Number(s.x);
+      var y = Number(s.y);
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= size || y >= size) continue;
+      var key = x + ',' + y;
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push({ color: color, x: x, y: y });
+    }
+    return out;
+  }
+
+  function normalizeMoveEntry(m, size) {
+    if (!m || typeof m !== 'object') return null;
+    var color = String(m.color || '').toUpperCase();
+    if (color !== 'B' && color !== 'W') return null;
+    var raw = m.move === null || m.move === undefined ? '' : String(m.move).trim();
+    if (raw && raw.toLowerCase() === 'pass') return { color: color, move: 'pass' };
+    if (raw) {
+      var c = gtpToXY(raw, size);
+      if (c) return { color: color, move: coordsToGtp(c.x, c.y, size), x: c.x, y: c.y };
+    }
+    var x = Number(m.x);
+    var y = Number(m.y);
+    if (Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < size && y < size) {
+      return { color: color, move: coordsToGtp(x, y, size), x: x, y: y };
+    }
+    return null;
+  }
+
+  function normalizeMoves(raw, size) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i++) {
+      var n = normalizeMoveEntry(raw[i], size);
+      if (n) out.push(n);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ 背景
+  function bgSrc() {
+    var file = BACKGROUND_FILES[state.backgroundId] || BACKGROUND_FILES['golden-bay'];
+    return '../../assets/backgrounds/' + file;
+  }
+  function bindBgImages() {
+    qsa('.study-bg').forEach(function (img) {
+      if (img.dataset.bgBound === '1') return;
+      img.dataset.bgBound = '1';
+      var fallback = '../../assets/backgrounds/golden-bay.png';
+      img.addEventListener('error', function () {
+        if (img.dataset.bgFb !== '1') {
+          img.dataset.bgFb = '1';
+          if (img.getAttribute('src') !== fallback) img.src = fallback;
+          else img.style.display = 'none';
+        } else {
+          img.style.display = 'none';
+        }
+      });
+      img.src = img.dataset.bgSrc || bgSrc();
+    });
+  }
+  function applyBackgroundToDom() {
+    qsa('.study-bg').forEach(function (img) {
+      img.style.display = '';
+      img.dataset.bgFb = '';
+      img.dataset.bgSrc = bgSrc();
+      img.src = bgSrc();
+    });
+  }
+  function loadBackgroundPreference() {
+    var getSettings = bridgeFn('getSettings');
+    if (!getSettings) return;
+    try {
+      Promise.resolve(getSettings()).then(function (settings) {
+        if (!state.active) return;
+        var rawId = settings && typeof settings.background === 'string' ? settings.background : '';
+        var id = BACKGROUND_FILES[rawId] ? rawId : 'golden-bay';
+        if (id === state.backgroundId) return;
+        state.backgroundId = id;
+        applyBackgroundToDom();
+      }).catch(function () { /* 背景读取失败继续用默认金色海湾 */ });
+    } catch (e) { /* ignore */ }
+  }
+  function bgHtml(mode) {
+    var cls = 'study-bg';
+    if (mode === 'records') cls += ' study-bg--dim';
+    else if (mode === 'review') cls += ' study-bg--dim study-bg--review';
+    return (
+      '<div class="study-bg-wrap" aria-hidden="true">' +
+      '<img class="' + cls + '" alt="" data-bg-src="' + esc(bgSrc()) + '">' +
+      '<div class="study-veil study-veil--' + mode + '"></div>' +
+      '</div>'
+    );
+  }
+
+  // ------------------------------------------------------------------ Toast
+  function showToast(text, tone) {
+    var el = byId('study-toast');
+    if (!el) return;
+    el.textContent = String(text === null || text === undefined ? '' : text).slice(0, 180);
+    el.dataset.tone = tone || 'info';
+    el.classList.add('is-visible');
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function () {
+      state.toastTimer = null;
+      var again = byId('study-toast');
+      if (again) again.classList.remove('is-visible');
+    }, 2400);
+  }
+
+  // ------------------------------------------------------------------ 生命周期
+  function cleanupPending() {
+    cancelAnalysis();
+    clearDeleteConfirmState();
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    state.saveModalOpen = false;
+    state.saving = false;
+    state.importingReview = false;
+    state.importingRecords = false;
+    state.deletingId = null;
+  }
+
+  function deactivate() {
+    state.active = false;
+    state.session++;
+    state.onExit = null;
+    state.saveModalOpen = false;
+    cleanupPending();
+    try {
+      document.removeEventListener('keydown', onDocKeydown);
+    } catch (e) { /* ignore */ }
+  }
+
+  function open(opts) {
+    opts = opts || {};
+    refreshGoGameCtor();
+    deactivate();
+    root = document.getElementById('study-root');
+    if (!root) return;
+    state.active = true;
+    state.session++;
+    state.onExit = typeof opts.onExit === 'function' ? opts.onExit : null;
+    root.hidden = false;
+    root.removeAttribute('hidden');
+    try {
+      document.addEventListener('keydown', onDocKeydown);
+    } catch (e) { /* ignore */ }
+    loadBackgroundPreference();
+    var view = opts.view === 'records' ? 'records' : opts.view === 'review' ? 'review' : 'menu';
+    if (view === 'records') showRecords();
+    else if (view === 'review') enterReview(null, 'menu');
+    else showMenu();
+  }
+
+  function close() {
+    deactivate();
+  }
+
+  function handleExit() {
+    if (!state.active) return;
+    var cb = state.onExit;
+    var sessionRoot = root;
+    deactivate();
+    if (typeof cb === 'function') {
+      try {
+        cb();
+      } catch (e) {
+        if (sessionRoot) sessionRoot.hidden = true;
+      }
+    } else if (sessionRoot) {
+      sessionRoot.hidden = true;
+    }
+  }
+
+  function onDocKeydown(ev) {
+    if (!state.active) return;
+    if (ev.key === 'Escape') {
+      if (state.saveModalOpen) {
+        ev.preventDefault();
+        closeSaveModal();
+        return;
+      }
+      if (state.view === 'records' && state.deleteConfirmId) {
+        clearDeleteConfirmState();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ 学棋菜单
+  function showMenu() {
+    cleanupPending();
+    state.view = 'menu';
+    root.innerHTML =
+      '<div class="study-view study-menu" data-view="menu">' +
+      bgHtml('menu') +
+      '<header class="study-topbar">' +
+      '<button id="btn-study-back" class="study-back-btn" type="button" title="返回首页">' + BACK_ICON + '<span>返回</span></button>' +
+      '</header>' +
+      '<main id="study-menu-view" class="study-menu-main">' +
+      '<h1 class="study-hero-title">与大肥鱼学棋</h1>' +
+      '<div class="study-menu-rule" aria-hidden="true"></div>' +
+      '<button id="btn-study-sgf" class="study-menu-entry" type="button" aria-label="棋谱"><span>棋谱</span>' + ARROW_ICON + '</button>' +
+      '</main>' +
+      '<div id="study-toast" class="study-toast" role="status" aria-live="polite"></div>' +
+      '</div>';
+    bindBgImages();
+    var back = byId('btn-study-back');
+    if (back) back.addEventListener('click', handleExit);
+    var entry = byId('btn-study-sgf');
+    if (entry) entry.addEventListener('click', function () { enterReview(null, 'menu'); });
+  }
+
+  // ------------------------------------------------------------------ 我的棋谱
+  function recordsHtml() {
+    return (
+      '<div class="study-view study-records" data-view="records">' +
+      bgHtml('records') +
+      '<header class="study-topbar study-topbar--records">' +
+      '<button id="btn-records-back" class="study-back-btn" type="button" title="返回首页">' + BACK_ICON + '<span>返回</span></button>' +
+      '<h1 class="study-topbar-title">我的棋谱</h1>' +
+      '<div class="study-topbar-actions">' +
+      '<button id="btn-records-import" class="st-btn st-btn--cinnabar" type="button">导入外部棋谱</button>' +
+      '<input id="records-sgf-input" type="file" accept=".sgf,.SGF,text/plain" hidden>' +
+      '</div>' +
+      '</header>' +
+      '<main id="study-records-view" class="study-records-main">' +
+      '<div class="study-records-inner">' +
+      '<div id="records-status" class="records-status" role="status" aria-live="polite"></div>' +
+      '<div id="records-list" class="records-list"></div>' +
+      '</div>' +
+      '</main>' +
+      '<div id="study-toast" class="study-toast" role="status" aria-live="polite"></div>' +
+      '</div>'
+    );
+  }
+
+  function showRecords() {
+    cleanupPending();
+    state.view = 'records';
+    root.innerHTML = recordsHtml();
+    bindBgImages();
+    var back = byId('btn-records-back');
+    if (back) back.addEventListener('click', handleExit);
+    var importBtn = byId('btn-records-import');
+    var input = byId('records-sgf-input');
+    if (importBtn && input) {
+      importBtn.addEventListener('click', function () {
+        if (state.importingRecords) return;
+        input.click();
+      });
+      input.addEventListener('change', function () {
+        var file = input.files && input.files[0];
+        try { input.value = ''; } catch (e) { /* ignore */ }
+        if (file) handleRecordsImport(file);
+      });
+    }
+    var list = byId('records-list');
+    if (list) {
+      list.addEventListener('click', onRecordsListClick);
+      list.addEventListener('keydown', onRecordsListKeydown);
+    }
+    loadRecords();
+  }
+
+  function setImportButtonsBusy(busy) {
+    if (state.view === 'records') {
+      var btn = byId('btn-records-import');
+      if (btn) {
+        btn.disabled = !!busy;
+        btn.textContent = busy ? '导入中…' : '导入外部棋谱';
+      }
+    } else if (state.view === 'review') {
+      var rbtn = byId('btn-review-import');
+      if (rbtn) {
+        rbtn.disabled = !!busy;
+        rbtn.textContent = busy ? '导入中…' : '导入 SGF 棋谱';
+      }
+    }
+  }
+
+  function setRecordsStatus(text, cls) {
+    var el = byId('records-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'records-status' + (cls ? ' is-' + cls : '');
+  }
+
+  function loadRecords() {
+    if (state.view !== 'records' || !state.active) return;
+    var seq = ++state.recordsSeq;
+    state.recordsLoading = true;
+    state.recordsError = '';
+    renderRecordsList();
+    var listFn = bridgeFn('listRecords');
+    if (!listFn) {
+      state.recordsLoading = false;
+      state.recordsError = '棋谱服务尚未就绪，请稍后再试。';
+      renderRecordsList();
+      return;
+    }
+    Promise.resolve().then(function () { return listFn(); }).then(function (res) {
+      if (seq !== state.recordsSeq || state.view !== 'records' || !state.active) return;
+      if (res && res.ok === false) throw new Error(res.error ? String(res.error) : '读取棋谱失败');
+      var arr = [];
+      if (Array.isArray(res)) arr = res;
+      else if (res && Array.isArray(res.records)) arr = res.records;
+      state.records = arr.filter(function (r) { return r && typeof r === 'object'; });
+      state.recordsLoading = false;
+      renderRecordsList();
+    }).catch(function () {
+      if (seq !== state.recordsSeq || state.view !== 'records' || !state.active) return;
+      state.recordsLoading = false;
+      state.records = [];
+      state.recordsError = '读取棋谱失败，请稍后重试。';
+      renderRecordsList();
+    });
+  }
+
+  function recordItemHtml(rec) {
+    var id = rec.id === null || rec.id === undefined ? '' : String(rec.id);
+    var name = rec.name ? String(rec.name) : '未命名棋谱';
+    var size = normalizeBoardSize(rec.boardSize);
+    var count = Array.isArray(rec.moves) ? rec.moves.length : 0;
+    var source = SOURCE_LABELS[rec.source] ? rec.source : 'review';
+    var time = formatDateTime(rec.createdAt) || '—';
+    return (
+      '<div class="record-item" data-record-id="' + esc(id) + '" tabindex="0" role="button" aria-label="打开棋谱：' + esc(name) + '">' +
+      '<div class="record-main">' +
+      '<span class="record-name">' + esc(name) + '</span>' +
+      '<span class="record-meta">' +
+      '<span class="record-tag record-tag--' + source + '">' + SOURCE_LABELS[source] + '</span>' +
+      '<span>' + size + ' 路</span>' +
+      '<span class="record-dot" aria-hidden="true">·</span>' +
+      '<span>' + count + ' 手</span>' +
+      '<span class="record-dot" aria-hidden="true">·</span>' +
+      '<span>' + esc(time) + '</span>' +
+      '</span>' +
+      '</div>' +
+      '<button type="button" class="record-delete" data-record-id="' + esc(id) + '" aria-label="删除棋谱：' + esc(name) + '">删除</button>' +
+      '</div>'
+    );
+  }
+
+  function renderRecordsList() {
+    if (state.deleteTimer) {
+      clearTimeout(state.deleteTimer);
+      state.deleteTimer = null;
+    }
+    state.deleteConfirmId = null;
+    state.deleteConfirmBtn = null;
+    var listEl = byId('records-list');
+    if (!listEl) return;
+    if (state.recordsLoading) {
+      listEl.innerHTML = '<div class="records-loading">正在读取棋谱…</div>';
+      return;
+    }
+    if (state.recordsError) {
+      listEl.innerHTML =
+        '<div class="records-error">' + esc(state.recordsError) +
+        ' <button id="btn-records-retry" class="st-btn st-btn--cinnabar st-btn--small" type="button">重新读取</button></div>';
+      return;
+    }
+    if (!state.records.length) {
+      listEl.innerHTML =
+        '<div class="records-empty">还没有保存的棋谱。<span class="records-empty-hint">复盘一局，或导入一份 SGF 棋谱。</span></div>';
+      return;
+    }
+    listEl.innerHTML = state.records.map(recordItemHtml).join('');
+  }
+
+  function resetDeleteConfirmButton() {
+    var btn = state.deleteConfirmBtn;
+    if (btn && btn.isConnected) {
+      btn.disabled = false;
+      btn.classList.remove('is-confirming');
+      btn.textContent = '删除';
+      btn.setAttribute('aria-label', '删除');
+    }
+    state.deleteConfirmId = null;
+    state.deleteConfirmBtn = null;
+  }
+
+  function clearDeleteConfirmState() {
+    if (state.deleteTimer) {
+      clearTimeout(state.deleteTimer);
+      state.deleteTimer = null;
+    }
+    if (state.deleteConfirmBtn && state.deleteConfirmId) resetDeleteConfirmButton();
+    state.deleteConfirmId = null;
+    state.deleteConfirmBtn = null;
+  }
+
+  function onRecordsListClick(ev) {
+    var target = ev.target;
+    if (!target || !target.closest) return;
+    var retry = target.closest('#btn-records-retry');
+    if (retry) {
+      loadRecords();
+      return;
+    }
+    var del = target.closest('.record-delete');
+    if (del) {
+      ev.stopPropagation();
+      handleRecordDeleteClick(del);
+      return;
+    }
+    var item = target.closest('.record-item');
+    if (item) openRecordById(item.getAttribute('data-record-id'));
+  }
+
+  function onRecordsListKeydown(ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    var target = ev.target;
+    if (!target || !target.classList || !target.classList.contains('record-item')) return;
+    ev.preventDefault();
+    openRecordById(target.getAttribute('data-record-id'));
+  }
+
+  function openRecordById(id) {
+    if (id === null || id === undefined || id === '') {
+      showToast('这份棋谱缺少编号，无法打开。', 'error');
+      return;
+    }
+    var found = null;
+    for (var i = 0; i < state.records.length; i++) {
+      if (String(state.records[i].id) === String(id)) {
+        found = state.records[i];
+        break;
+      }
+    }
+    if (!found) {
+      showToast('没有找到这份棋谱，请重新读取列表。', 'error');
+      return;
+    }
+    clearDeleteConfirmState();
+    enterReview(found, 'records');
+  }
+
+  function handleRecordDeleteClick(btn) {
+    var item = btn.closest ? btn.closest('.record-item') : null;
+    var id = btn.getAttribute('data-record-id') || (item ? item.getAttribute('data-record-id') : '');
+    if (!id) {
+      setRecordsStatus('这条棋谱缺少编号，无法删除。', 'error');
+      return;
+    }
+    if (state.deleteConfirmId !== id) {
+      if (state.deleteConfirmBtn && state.deleteConfirmBtn !== btn) resetDeleteConfirmButton();
+      if (state.deleteTimer) clearTimeout(state.deleteTimer);
+      state.deleteConfirmId = id;
+      state.deleteConfirmBtn = btn;
+      btn.disabled = false;
+      btn.textContent = '确认删除';
+      btn.classList.add('is-confirming');
+      btn.setAttribute('aria-label', '再次点击确认删除');
+      state.deleteTimer = setTimeout(function () {
+        state.deleteTimer = null;
+        if (state.deleteConfirmId === id) resetDeleteConfirmButton();
+      }, 3200);
+      return;
+    }
+    // 第二次点击：确认删除
+    if (state.deleteTimer) {
+      clearTimeout(state.deleteTimer);
+      state.deleteTimer = null;
+    }
+    state.deleteConfirmId = null;
+    state.deleteConfirmBtn = null;
+    if (state.deletingId) return;
+    state.deletingId = id;
+    btn.disabled = true;
+    btn.classList.remove('is-confirming');
+    btn.textContent = '删除中…';
+    var del = bridgeFn('deleteRecord');
+    (async function () {
+      try {
+        if (!del) throw new Error('棋谱服务尚未就绪，请稍后再试。');
+        var res = await del(id);
+        if (state.view !== 'records' || !state.active) return;
+        if (!res || res.ok !== true) throw new Error(res && res.error ? String(res.error) : '删除失败，请稍后再试。');
+        state.deletingId = null;
+        setRecordsStatus('已删除棋谱。', 'ok');
+        showToast('已删除棋谱。', 'ok');
+        await loadRecords();
+      } catch (e) {
+        if (state.view !== 'records' || !state.active) return;
+        state.deletingId = null;
+        if (btn.isConnected) {
+          btn.disabled = false;
+          btn.textContent = '删除';
+          btn.classList.remove('is-confirming');
+        }
+        setRecordsStatus('删除失败：' + safeErr(e), 'error');
+        showToast('删除失败：' + safeErr(e), 'error');
+      }
+    })();
+  }
+
+  async function handleRecordsImport(file) {
+    if (state.importingRecords) return;
+    state.importingRecords = true;
+    setImportButtonsBusy(true);
+    setRecordsStatus('正在导入棋谱…');
+    try {
+      var text = await readFileText(file);
+      var parsed = parseSgfText(text);
+      var name = nameFromSgf(parsed, text, file && file.name);
+      var save = bridgeFn('saveRecord');
+      if (!save) throw new Error('棋谱服务尚未就绪，请稍后再试。');
+      var record = {
+        name: name,
+        source: 'import',
+        boardSize: parsed.boardSize,
+        komi: parsed.komi,
+        initialStones: parsed.initialStones,
+        moves: parsed.moves
+      };
+      var res = await save(record);
+      if (state.view !== 'records' || !state.active) return;
+      if (!res || res.ok !== true) throw new Error(res && res.error ? String(res.error) : '保存失败，请稍后再试。');
+      state.importingRecords = false;
+      setImportButtonsBusy(false);
+      setRecordsStatus('已导入棋谱「' + name + '」。', 'ok');
+      showToast('已导入到我的棋谱。', 'ok');
+      await loadRecords();
+    } catch (e) {
+      if (state.view !== 'records' || !state.active) return;
+      var msg = '导入失败：' + safeErr(e);
+      setRecordsStatus(msg, 'error');
+      showToast(msg, 'error');
+    } finally {
+      state.importingRecords = false;
+      if (state.view === 'records') setImportButtonsBusy(false);
+    }
+  }
+
+  // ------------------------------------------------------------------ SGF 与文件
+  function readFileText(file) {
+    return new Promise(function (resolve, reject) {
+      try {
+        if (typeof FileReader !== 'undefined') {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(String(reader.result === null || reader.result === undefined ? '' : reader.result)); };
+          reader.onerror = function () { reject(new Error('读取文件失败，请重试。')); };
+          reader.readAsText(file, 'UTF-8');
+        } else if (file && typeof file.text === 'function') {
+          file.text().then(function (t) { resolve(String(t)); }, function () { reject(new Error('读取文件失败，请重试。')); });
+        } else {
+          reject(new Error('当前环境无法读取文件。'));
+        }
+      } catch (e) {
+        reject(new Error('读取文件失败，请重试。'));
+      }
+    });
+  }
+
+  function extractSgfGn(text) {
+    var m = /GN\s*\[((?:\\.|[^\\\]])*)\]/i.exec(String(text || ''));
+    if (!m) return '';
+    return m[1].replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim();
+  }
+
+  function fileBaseName(name) {
+    var s = String(name || '').split(/[\\/]/).pop();
+    s = s.replace(/\.[^.]+$/, '');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function parseSgfText(text) {
+    var Sgf = window.DafeiyuSgf;
+    if (!Sgf || typeof Sgf.parseSgf !== 'function') throw new Error('SGF 解析组件尚未就绪，请稍后再试。');
+    var raw;
+    try {
+      raw = Sgf.parseSgf(String(text === null || text === undefined ? '' : text));
+    } catch (e) {
+      throw new Error(e && e.message ? String(e.message) : '不是有效的 SGF 棋谱。');
+    }
+    if (!raw || typeof raw !== 'object') throw new Error('不是有效的 SGF 棋谱。');
+    var size = normalizeBoardSize(raw.boardSize);
+    return {
+      boardSize: size,
+      komi: normalizeKomi(raw.komi),
+      initialStones: normalizeInitialStones(raw.initialStones, size),
+      moves: normalizeMoves(raw.moves, size),
+      name: typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim() : ''
+    };
+  }
+
+  function nameFromSgf(parsed, text, fileName) {
+    var raw = (parsed && parsed.name) || extractSgfGn(text) || fileBaseName(fileName);
+    raw = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!raw) raw = '导入棋谱 ' + formatDateTime(new Date());
+    return Array.from(raw).slice(0, 60).join('');
+  }
+
+  // ------------------------------------------------------------------ 棋谱复盘：状态与回放
+  function reviewHtml() {
+    return (
+      '<div class="study-view study-review" data-view="review">' +
+      bgHtml('review') +
+      '<header class="study-topbar study-topbar--review">' +
+      '<button id="btn-review-back" class="study-back-btn" type="button" title="返回上一页">' + BACK_ICON + '<span>返回</span></button>' +
+      '<h1 class="study-topbar-title">棋谱复盘</h1>' +
+      '<span id="review-record-name" class="review-record-name"></span>' +
+      '<div class="study-topbar-actions">' +
+      '<span id="review-save-state" class="review-save-state" role="status" aria-live="polite"></span>' +
+      '<button id="btn-review-save" class="st-btn st-btn--cinnabar" type="button">保存到我的棋谱</button>' +
+      '</div>' +
+      '</header>' +
+      '<main id="study-review-view" class="review-layout">' +
+      '<section class="review-main" aria-label="棋盘与胜率">' +
+      '<div class="review-board-area">' +
+      '<div class="review-board-frame">' +
+      '<div id="review-board" class="review-board" data-size="19" role="grid" aria-label="19 路棋盘"></div>' +
+      '</div>' +
+      '</div>' +
+      '<section class="review-eval" aria-label="胜率">' +
+      '<div class="review-eval-row">' +
+      '<span id="review-winrate-black" class="review-wr review-wr--black">黑 --%</span>' +
+      '<span id="review-eval-status" class="review-eval-status" role="status" aria-live="polite">等待分析</span>' +
+      '<span id="review-winrate-white" class="review-wr review-wr--white">白 --%</span>' +
+      '</div>' +
+      '<div class="review-winrate-bar" role="img" aria-label="正在等待分析">' +
+      '<div id="review-winrate-fill-black" class="review-winrate-fill-black"></div>' +
+      '</div>' +
+      '<div class="review-eval-foot">' +
+      '<span id="review-eval-lead" class="review-eval-lead"></span>' +
+      '<span id="review-eval-meta" class="review-eval-meta"></span>' +
+      '</div>' +
+      '</section>' +
+      '</section>' +
+      '<aside class="review-side" aria-label="复盘操作与候选点">' +
+      '<section class="review-panel">' +
+      '<div class="review-move-line">' +
+      '<strong id="review-move-info" class="review-move-info">第 0 / 0 手</strong>' +
+      '<span id="review-move-detail" class="review-move-detail">空棋盘</span>' +
+      '</div>' +
+      '<div class="review-nav-row">' +
+      '<button id="btn-review-first" class="st-btn st-btn--paper st-btn--small" type="button">首手</button>' +
+      '<button id="btn-review-prev" class="st-btn st-btn--paper st-btn--small" type="button">上一手</button>' +
+      '<button id="btn-review-next" class="st-btn st-btn--paper st-btn--small" type="button">下一手</button>' +
+      '<button id="btn-review-last" class="st-btn st-btn--paper st-btn--small" type="button">末手</button>' +
+      '</div>' +
+      '<div class="review-edit-row">' +
+      '<button id="btn-review-undo" class="st-btn st-btn--paper st-btn--small" type="button">撤销一手</button>' +
+      '<button id="btn-review-clear" class="st-btn st-btn--paper st-btn--small" type="button">清空棋盘</button>' +
+      '</div>' +
+      '</section>' +
+      '<section class="review-panel">' +
+      '<h2 class="review-panel-title">新棋盘与导入</h2>' +
+      '<div class="review-new-row">' +
+      '<button id="btn-review-new-9" class="st-btn st-btn--paper st-btn--small" type="button" data-review-new="9">9 路</button>' +
+      '<button id="btn-review-new-13" class="st-btn st-btn--paper st-btn--small" type="button" data-review-new="13">13 路</button>' +
+      '<button id="btn-review-new-19" class="st-btn st-btn--paper st-btn--small" type="button" data-review-new="19">19 路</button>' +
+      '</div>' +
+      '<div class="review-io-row">' +
+      '<button id="btn-review-import" class="st-btn st-btn--paper st-btn--small" type="button">导入 SGF 棋谱</button>' +
+      '<input id="review-sgf-input" type="file" accept=".sgf,.SGF,text/plain" hidden>' +
+      '</div>' +
+      '<p id="review-status" class="review-status" role="status" aria-live="polite"></p>' +
+      '</section>' +
+      '<section class="review-panel">' +
+      '<div class="review-cand-head"><h2 class="review-panel-title">候选点</h2><span class="review-cand-persp">行棋方胜率</span></div>' +
+      '<div class="review-cand-columns" aria-hidden="true"><span>序号</span><span>落点</span><span>胜率</span><span>访问</span></div>' +
+      '<ol id="review-candidates" class="review-candidates"><li class="review-cand-empty">等待分析。</li></ol>' +
+      '</section>' +
+      '</aside>' +
+      '</main>' +
+      '<div id="review-save-modal" class="st-modal" role="dialog" aria-modal="true" aria-labelledby="review-save-title" hidden>' +
+      '<div class="st-modal-card" role="document">' +
+      '<div class="st-modal-head"><h2 id="review-save-title" class="st-modal-title">保存到我的棋谱</h2>' +
+      '<button id="btn-review-save-close" class="st-modal-close" type="button" aria-label="关闭" title="关闭">×</button></div>' +
+      '<label class="st-field-label" for="review-save-name">棋谱名称</label>' +
+      '<input id="review-save-name" class="st-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="给这盘棋起个名字">' +
+      '<p id="review-save-error" class="st-form-error" role="alert"></p>' +
+      '<div class="st-modal-actions">' +
+      '<button id="btn-review-save-cancel" class="st-btn st-btn--paper" type="button">取消</button>' +
+      '<button id="btn-review-save-confirm" class="st-btn st-btn--cinnabar" type="button">保存</button>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '<div id="study-toast" class="study-toast" role="status" aria-live="polite"></div>' +
+      '</div>'
+    );
+  }
+
+  function enterReview(record, origin) {
+    cleanupPending();
+    state.view = 'review';
+    state.reviewOrigin = origin === 'records' ? 'records' : 'menu';
+    state.saveModalOpen = false;
+    state.saving = false;
+    state.importingReview = false;
+
+    if (record && typeof record === 'object') {
+      var size = normalizeBoardSize(record.boardSize);
+      state.boardSize = size;
+      state.komi = normalizeKomi(record.komi);
+      state.initialStones = normalizeInitialStones(record.initialStones, size);
+      state.moves = normalizeMoves(record.moves, size);
+      state.viewIndex = state.moves.length;
+      state.name = typeof record.name === 'string' && record.name.trim() ? record.name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+      state.originSource = record.source === 'import' ? 'import' : 'review';
+      state.recordId = record.id === null || record.id === undefined ? null : record.id;
+    } else {
+      state.boardSize = 19;
+      state.komi = 7.5;
+      state.initialStones = [];
+      state.moves = [];
+      state.viewIndex = 0;
+      state.name = '';
+      state.originSource = 'review';
+      state.recordId = null;
+    }
+    state.dirty = false;
+    state.savedStamp = false;
+    state.game = null;
+    state.replayFailedAt = -1;
+    state.analysis = { status: 'idle', candidates: [], blackWinrate: null, blackLead: null, currentPlayer: null, error: '', visits: 0 };
+
+    root.innerHTML = reviewHtml();
+    bindBgImages();
+    bindReviewEvents();
+    rebuildGame();
+    updateReviewHeader();
+    updateMoveInfo();
+    updateNavButtons();
+    renderReviewBoard();
+    updateEvalUI();
+    updateCandidatesUI();
+    scheduleAnalyze();
+    if (!GoGameCtor) {
+      setReviewStatus('规则引擎尚未就绪，暂时无法落子复盘。', 'error');
+    } else if (state.replayFailedAt >= 0) {
+      setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
+    }
+  }
+
+  function bindReviewEvents() {
+    var back = byId('btn-review-back');
+    if (back) back.addEventListener('click', onReviewBack);
+    var saveBtn = byId('btn-review-save');
+    if (saveBtn) saveBtn.addEventListener('click', openSaveModal);
+    bindClick('btn-review-first', function () { navigateReview('first'); });
+    bindClick('btn-review-prev', function () { navigateReview('prev'); });
+    bindClick('btn-review-next', function () { navigateReview('next'); });
+    bindClick('btn-review-last', function () { navigateReview('last'); });
+    bindClick('btn-review-undo', undoReviewMove);
+    bindClick('btn-review-clear', clearReviewBoard);
+    bindClick('btn-review-new-9', function () { newReviewBoard(9); });
+    bindClick('btn-review-new-13', function () { newReviewBoard(13); });
+    bindClick('btn-review-new-19', function () { newReviewBoard(19); });
+
+    var importBtn = byId('btn-review-import');
+    var input = byId('review-sgf-input');
+    if (importBtn && input) {
+      importBtn.addEventListener('click', function () {
+        if (state.importingReview) return;
+        input.click();
+      });
+      input.addEventListener('change', function () {
+        var file = input.files && input.files[0];
+        try { input.value = ''; } catch (e) { /* ignore */ }
+        if (file) handleReviewImport(file);
+      });
+    }
+    var board = byId('review-board');
+    if (board) {
+      board.addEventListener('click', function (ev) {
+        var target = ev.target;
+        var point = target && target.closest ? target.closest('.review-point') : null;
+        if (!point) return;
+        playReviewAt(Number(point.getAttribute('data-x')), Number(point.getAttribute('data-y')));
+      });
+    }
+    bindClick('btn-review-save-cancel', closeSaveModal);
+    bindClick('btn-review-save-close', closeSaveModal);
+    bindClick('btn-review-save-confirm', confirmSaveReview);
+    var nameInput = byId('review-save-name');
+    if (nameInput) {
+      nameInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          confirmSaveReview();
+        }
+      });
+    }
+    var modal = byId('review-save-modal');
+    if (modal) {
+      modal.addEventListener('mousedown', function (ev) {
+        if (ev.target === modal) closeSaveModal();
+      });
+    }
+  }
+
+  function bindClick(id, fn) {
+    var el = byId(id);
+    if (el) el.addEventListener('click', fn);
+  }
+
+  function onReviewBack() {
+    if (state.view !== 'review') return;
+    cancelAnalysis();
+    clearDeleteConfirmState();
+    state.saveModalOpen = false;
+    if (state.reviewOrigin === 'records') showRecords();
+    else showMenu();
+  }
+
+  function rebuildGame() {
+    if (!GoGameCtor) {
+      state.game = null;
+      state.replayFailedAt = -1;
+      return;
+    }
+    var game;
+    try {
+      game = new GoGameCtor({ size: state.boardSize, komi: state.komi, rules: 'chinese', initialStones: state.initialStones });
+    } catch (e) {
+      state.game = null;
+      state.replayFailedAt = 0;
+      return;
+    }
+    var failedAt = -1;
+    var total = Math.min(state.viewIndex, state.moves.length);
+    for (var i = 0; i < total; i++) {
+      var m = state.moves[i];
+      var res;
+      if (m.color !== game.turn) {
+        failedAt = i;
+        break;
+      }
+      if (m.move === 'pass') res = game.pass();
+      else {
+        var c = gtpToXY(m.move, state.boardSize);
+        res = c ? game.play(c.x, c.y) : { ok: false };
+      }
+      if (!res || res.ok !== true) {
+        failedAt = i;
+        break;
+      }
+    }
+    state.game = game;
+    state.replayFailedAt = failedAt;
+  }
+
+  function currentMovesForAnalyze() {
+    var g = state.game;
+    if (!g) return [];
+    var arr;
+    try {
+      if (typeof g.gtpMoves === 'function') arr = g.gtpMoves();
+      else if (Array.isArray(g.history)) arr = g.history.map(function (h) { return [h.color, h.move]; });
+      else arr = state.moves.slice(0, state.viewIndex).map(function (m) { return [m.color, m.move]; });
+    } catch (e) {
+      arr = state.moves.slice(0, state.viewIndex).map(function (m) { return [m.color, m.move]; });
+    }
+    if (!Array.isArray(arr)) return [];
+    return arr.map(function (p) {
+      var color = String(p && p[0] ? p[0] : '').toUpperCase();
+      var mv = p && p[1] !== null && p[1] !== undefined ? String(p[1]).trim() : '';
+      return [color === 'W' ? 'W' : 'B', mv.toLowerCase() === 'pass' ? 'pass' : mv.toUpperCase()];
+    });
+  }
+
+  function currentInitialStonesGtp() {
+    var g = state.game;
+    if (g && typeof g.initialStonesGtp === 'function') {
+      try {
+        var arr = g.initialStonesGtp();
+        if (Array.isArray(arr)) return arr;
+      } catch (e) { /* fallthrough */ }
+    }
+    return state.initialStones.map(function (s) { return [s.color, coordsToGtp(s.x, s.y, state.boardSize)]; });
+  }
+
+  function setReviewStatus(text, cls) {
+    var el = byId('review-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'review-status' + (cls ? ' is-' + cls : '');
+  }
+
+  function updateReviewHeader() {
+    var nameEl = byId('review-record-name');
+    if (nameEl) {
+      nameEl.textContent = state.name ? state.name : '未命名棋谱';
+      nameEl.title = state.name ? state.name : '尚未保存的棋谱';
+    }
+    var savedEl = byId('review-save-state');
+    if (savedEl) savedEl.textContent = state.savedStamp && !state.dirty ? '已保存' : '';
+  }
+
+  function updateMoveInfo() {
+    var info = byId('review-move-info');
+    var detail = byId('review-move-detail');
+    var total = state.moves.length;
+    var idx = state.viewIndex;
+    if (info) info.textContent = '第 ' + idx + ' / ' + total + ' 手';
+    if (detail) {
+      var text;
+      if (state.replayFailedAt >= 0) text = '回放中断';
+      else if (idx <= 0) text = state.initialStones.length ? '初始摆子 · ' + state.initialStones.length + ' 子' : '空棋盘';
+      else {
+        var last = state.moves[idx - 1];
+        text = last ? (last.color === 'B' ? '黑' : '白') + ' ' + (last.move === 'pass' ? '停一手' : last.move) : '';
+      }
+      detail.textContent = text;
+    }
+  }
+
+  function updateNavButtons() {
+    var total = state.moves.length;
+    var idx = state.viewIndex;
+    setDisabled('btn-review-first', idx <= 0);
+    setDisabled('btn-review-prev', idx <= 0);
+    setDisabled('btn-review-next', idx >= total);
+    setDisabled('btn-review-last', idx >= total);
+    setDisabled('btn-review-undo', idx <= 0);
+    setDisabled('btn-review-clear', !(state.moves.length > 0 || state.initialStones.length > 0));
+  }
+
+  function setDisabled(id, disabled) {
+    var el = byId(id);
+    if (el) el.disabled = !!disabled;
+  }
+
+  function afterReviewBoardChange() {
+    state.dirty = true;
+    state.savedStamp = false;
+    rebuildGame();
+    updateReviewHeader();
+    updateMoveInfo();
+    updateNavButtons();
+    scheduleAnalyze();
+    if (state.replayFailedAt >= 0) {
+      setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
+    }
+  }
+
+  function playReviewAt(x, y) {
+    if (state.view !== 'review' || !state.game) {
+      setReviewStatus('棋盘尚未就绪，请稍后再试。', 'error');
+      return;
+    }
+    if (!Number.isInteger(x) || !Number.isInteger(y)) return;
+    var size = state.boardSize;
+    if (x < 0 || y < 0 || x >= size || y >= size) return;
+    var g = state.game;
+    if (g.board && g.board[y] && g.board[y][x] !== 0) {
+      setReviewStatus('这里已经有棋子。', 'error');
+      return;
+    }
+    var res = null;
+    try {
+      res = g.play(x, y);
+    } catch (e) {
+      res = null;
+    }
+    if (!res || res.ok !== true) {
+      var why = res && res.message ? String(res.message) : '';
+      if (!why && typeof g.whyIllegal === 'function') {
+        try { why = g.whyIllegal(x, y) || ''; } catch (e2) { why = ''; }
+      }
+      setReviewStatus('这里不能落子' + (why ? '：' + why : '。'), 'error');
+      return;
+    }
+    var entry = { color: res.color === 'W' ? 'W' : 'B', move: coordsToGtp(x, y, size), x: x, y: y };
+    state.moves = state.moves.slice(0, state.viewIndex).concat([entry]);
+    state.viewIndex = state.moves.length;
+    setReviewStatus('');
+    afterReviewBoardChange();
+  }
+
+  function navigateReview(kind) {
+    var total = state.moves.length;
+    var next = state.viewIndex;
+    if (kind === 'prev') next = Math.max(0, state.viewIndex - 1);
+    else if (kind === 'next') next = Math.min(total, state.viewIndex + 1);
+    else if (kind === 'first') next = 0;
+    else if (kind === 'last') next = total;
+    if (next === state.viewIndex) return;
+    state.viewIndex = next;
+    state.savedStamp = false;
+    setReviewStatus('');
+    rebuildGame();
+    updateReviewHeader();
+    updateMoveInfo();
+    updateNavButtons();
+    scheduleAnalyze();
+    if (state.replayFailedAt >= 0) setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
+  }
+
+  function undoReviewMove() {
+    if (state.viewIndex <= 0) return;
+    state.moves = state.moves.slice(0, state.viewIndex - 1);
+    state.viewIndex = state.moves.length;
+    setReviewStatus('');
+    afterReviewBoardChange();
+  }
+
+  function clearReviewBoard() {
+    if (!(state.moves.length > 0 || state.initialStones.length > 0)) return;
+    state.moves = [];
+    state.initialStones = [];
+    state.komi = 7.5;
+    state.viewIndex = 0;
+    state.name = '';
+    state.originSource = 'review';
+    state.recordId = null;
+    setReviewStatus('');
+    afterReviewBoardChange();
+    if (state.replayFailedAt < 0) setReviewStatus('已清空棋盘。', 'ok');
+  }
+
+  function newReviewBoard(size) {
+    size = normalizeBoardSize(size);
+    state.boardSize = size;
+    state.komi = 7.5;
+    state.initialStones = [];
+    state.moves = [];
+    state.viewIndex = 0;
+    state.name = '';
+    state.originSource = 'review';
+    state.recordId = null;
+    setReviewStatus('');
+    afterReviewBoardChange();
+    if (state.replayFailedAt < 0) setReviewStatus('已新建 ' + size + ' 路棋盘。', 'ok');
+  }
+
+  async function handleReviewImport(file) {
+    if (state.importingReview) return;
+    state.importingReview = true;
+    setImportButtonsBusy(true);
+    try {
+      var text = await readFileText(file);
+      var parsed = parseSgfText(text);
+      var name = nameFromSgf(parsed, text, file && file.name);
+      if (state.view !== 'review' || !state.active) return;
+      state.boardSize = parsed.boardSize;
+      state.komi = parsed.komi;
+      state.initialStones = parsed.initialStones;
+      state.moves = parsed.moves;
+      state.viewIndex = state.moves.length;
+      state.name = name;
+      state.originSource = 'import';
+      state.recordId = null;
+      state.dirty = false;
+      state.savedStamp = false;
+      setReviewStatus('');
+      afterReviewBoardChange();
+      if (state.replayFailedAt < 0) {
+        setReviewStatus('已载入棋谱「' + name + '」：' + state.boardSize + ' 路，共 ' + state.moves.length + ' 手。', 'ok');
+      }
+      showToast('已载入棋谱。', 'ok');
+    } catch (e) {
+      if (state.view !== 'review' || !state.active) return;
+      var msg = '无法载入这份 SGF：' + safeErr(e);
+      setReviewStatus(msg, 'error');
+      showToast('导入失败：' + safeErr(e), 'error');
+    } finally {
+      state.importingReview = false;
+      if (state.view === 'review') setImportButtonsBusy(false);
+    }
+  }
+
+  // ------------------------------------------------------------------ 复盘：渲染
+  // 候选深浅：在本次候选内按胜率由低到高映射为 0.36 → 0.92 的透明度，
+  // 胜率越高颜色越深；胜率接近时也能一眼看出深浅差别。
+  function candidateAlphaFor(wr, minWr, maxWr) {
+    var lo = Number(minWr);
+    var hi = Number(maxWr);
+    var v = clamp(Number(wr) || 0, 0, 1);
+    var frac = hi > lo ? clamp((v - lo) / (hi - lo), 0, 1) : 0.5;
+    return 0.36 + 0.56 * frac;
+  }
+  function candidateColor(alpha) {
+    return 'rgba(' + CANDIDATE_RGB + ', ' + clamp(Number(alpha) || 0.6, 0.18, 0.94).toFixed(3) + ')';
+  }
+  function leadText(lead) {
+    var v = Number(lead);
+    if (!Number.isFinite(v)) return '';
+    if (Math.abs(v) < 0.05) return '双方持平';
+    return (v > 0 ? '黑' : '白') + '领先 ' + Math.abs(v).toFixed(1) + ' 目';
+  }
+
+  function renderReviewBoard() {
+    var boardEl = byId('review-board');
+    if (!boardEl) return;
+    var size = state.boardSize;
+    var g = state.game;
+    var m = 1 / (size + 1);
+    var cellPct = m * 100;
+    boardEl.dataset.size = String(size);
+    boardEl.setAttribute('aria-label', size + ' 路棋盘');
+    boardEl.style.setProperty('--review-cell', cellPct + '%');
+    var svg = BOARD_ART[size] || BOARD_ART[19];
+    boardEl.style.backgroundImage = 'url("' + svg + '"), linear-gradient(135deg, #d9a45f 0%, #f3cc86 48%, #dba660 100%)';
+
+    var cols = LETTERS.slice(0, size);
+    var labels = '';
+    for (var i = 0; i < size; i++) {
+      var pos = ((i + 1) * m * 100).toFixed(4);
+      var mid = (m * 50).toFixed(4);
+      labels += '<span class="study-coord" style="left:' + pos + '%;top:' + mid + '%">' + cols.charAt(i) + '</span>';
+      labels += '<span class="study-coord" style="left:' + mid + '%;top:' + pos + '%">' + String(size - i) + '</span>';
+    }
+
+    var lastKey = null;
+    if (g && Array.isArray(g.history) && g.history.length) {
+      var lh = g.history[g.history.length - 1];
+      if (lh && lh.move !== 'pass') {
+        if (Number.isFinite(lh.x) && Number.isFinite(lh.y)) lastKey = lh.x + ',' + lh.y;
+        else {
+          var lc = gtpToXY(lh.move, size);
+          if (lc) lastKey = lc.x + ',' + lc.y;
+        }
+      }
+    }
+
+    var candMap = {};
+    if (state.analysis && state.analysis.status === 'ok' && Array.isArray(state.analysis.candidates)) {
+      for (var c = 0; c < state.analysis.candidates.length; c++) {
+        var cand = state.analysis.candidates[c];
+        candMap[cand.x + ',' + cand.y] = cand;
+      }
+    }
+
+    var html = '<div class="study-brd-labels" aria-hidden="true">' + labels + '</div><div class="study-brd-points">';
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        var v = g && g.board && g.board[y] ? g.board[y][x] : 0;
+        var color = v === 1 ? 'B' : v === 2 ? 'W' : '';
+        var gtp = coordsToGtp(x, y, size);
+        var key = x + ',' + y;
+        var mark = candMap[key];
+        var left = ((x + 1) * m * 100).toFixed(4);
+        var top = ((y + 1) * m * 100).toFixed(4);
+        var cls = 'review-point' + (color ? ' has-stone' : '') + (lastKey === key ? ' last-move' : '');
+        var aria = gtp + '，' + (color === 'B' ? '黑子' : color === 'W' ? '白子' : '空位') + (mark ? '，候选第 ' + mark.rank + ' 点' : '');
+        html += '<button type="button" class="' + cls + '" data-x="' + x + '" data-y="' + y + '" role="gridcell" style="left:' + left + '%;top:' + top + '%" aria-label="' + aria + '">';
+        if (color) html += '<span class="review-stone review-stone--' + (color === 'B' ? 'b' : 'w') + '" aria-hidden="true"></span>';
+        if (mark) {
+          var markAlpha = mark.alpha === null || mark.alpha === undefined ? candidateAlphaFor(mark.winrate, 0, 1) : mark.alpha;
+          html += '<span class="review-candidate" aria-hidden="true" data-rank="' + mark.rank + '" data-move="' + esc(mark.move) + '" data-x="' + x + '" data-y="' + y + '" data-winrate="' + mark.winrate.toFixed(4) + '" style="background-color:' + candidateColor(markAlpha) + '" title="第 ' + mark.rank + ' 候选 ' + esc(mark.move) + ' · 胜率 ' + (mark.winrate * 100).toFixed(1) + '%">' + mark.rank + '</span>';
+        }
+        html += '</button>';
+      }
+    }
+    html += '</div>';
+    boardEl.innerHTML = html;
+  }
+
+  function updateEvalUI() {
+    var evalEl = qs('.review-eval');
+    var blackEl = byId('review-winrate-black');
+    var whiteEl = byId('review-winrate-white');
+    var statusEl = byId('review-eval-status');
+    var leadEl = byId('review-eval-lead');
+    var metaEl = byId('review-eval-meta');
+    var barEl = qs('.review-winrate-bar');
+    var fillEl = byId('review-winrate-fill-black');
+    if (!blackEl || !whiteEl || !fillEl) return;
+    var a = state.analysis || { status: 'idle' };
+    if (evalEl) evalEl.classList.remove('is-loading', 'is-ok', 'is-error');
+
+    if (a.status === 'ok' && a.blackWinrate !== null && a.blackWinrate !== undefined) {
+      var bp = clamp(Math.round(a.blackWinrate * 100), 0, 100);
+      var wp = 100 - bp;
+      blackEl.textContent = '黑 ' + bp + '%';
+      whiteEl.textContent = '白 ' + wp + '%';
+      fillEl.style.width = bp + '%';
+      if (statusEl) statusEl.textContent = '分析完成';
+      if (leadEl) leadEl.textContent = leadText(a.blackLead);
+      var who = a.currentPlayer === 'B' ? '黑方' : a.currentPlayer === 'W' ? '白方' : '';
+      if (metaEl) metaEl.textContent = (who ? who + '行棋 · ' : '') + '第 ' + state.viewIndex + ' 手';
+      if (barEl) barEl.setAttribute('aria-label', '黑棋胜率 ' + bp + '%，白棋胜率 ' + wp + '%');
+      if (evalEl) evalEl.classList.add('is-ok');
+    } else if (a.status === 'error') {
+      blackEl.textContent = '黑 --%';
+      whiteEl.textContent = '白 --%';
+      fillEl.style.width = '50%';
+      if (statusEl) statusEl.textContent = '分析不可用';
+      if (leadEl) leadEl.textContent = a.error || '引擎未响应';
+      if (metaEl) metaEl.textContent = '可以继续摆子，稍后再看';
+      if (barEl) barEl.setAttribute('aria-label', '胜率暂不可用');
+      if (evalEl) evalEl.classList.add('is-error');
+    } else if (a.status === 'loading') {
+      blackEl.textContent = '黑 --%';
+      whiteEl.textContent = '白 --%';
+      fillEl.style.width = '50%';
+      if (statusEl) statusEl.textContent = '分析中…';
+      if (leadEl) leadEl.textContent = '';
+      if (metaEl) metaEl.textContent = '第 ' + state.viewIndex + ' 手 · 等待引擎';
+      if (barEl) barEl.setAttribute('aria-label', '正在分析胜率');
+      if (evalEl) evalEl.classList.add('is-loading');
+    } else {
+      blackEl.textContent = '黑 --%';
+      whiteEl.textContent = '白 --%';
+      fillEl.style.width = '50%';
+      if (statusEl) statusEl.textContent = '等待分析';
+      if (leadEl) leadEl.textContent = '';
+      if (metaEl) metaEl.textContent = '';
+      if (barEl) barEl.setAttribute('aria-label', '正在等待分析');
+      if (evalEl) evalEl.classList.add('is-loading');
+    }
+  }
+
+  function updateCandidatesUI() {
+    var listEl = byId('review-candidates');
+    if (!listEl) return;
+    var a = state.analysis || { status: 'idle' };
+    if (a.status === 'loading') {
+      listEl.innerHTML = '<li class="review-cand-empty">分析中…</li>';
+      return;
+    }
+    if (a.status === 'error') {
+      listEl.innerHTML = '<li class="review-cand-empty">分析不可用</li>';
+      return;
+    }
+    if (a.status !== 'ok') {
+      listEl.innerHTML = '<li class="review-cand-empty">等待分析。</li>';
+      return;
+    }
+    if (!Array.isArray(a.candidates) || !a.candidates.length) {
+      listEl.innerHTML = '<li class="review-cand-empty">当前没有可用的候选点。</li>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < a.candidates.length; i++) {
+      var c = a.candidates[i];
+      var pct = (clamp(c.winrate, 0, 1) * 100).toFixed(1);
+      html +=
+        '<li class="review-candidate-row" data-rank="' + c.rank + '" data-move="' + esc(c.move) + '">' +
+        '<span class="review-cand-rank" style="background-color:' + candidateColor(c.alpha) + '">' + c.rank + '</span>' +
+        '<span class="review-cand-move">' + esc(c.move) + '</span>' +
+        '<span class="review-cand-wr">' + pct + '%</span>' +
+        '<span class="review-cand-visits">' + formatCount(c.visits) + '</span>' +
+        '</li>';
+    }
+    listEl.innerHTML = html;
+  }
+
+  // ------------------------------------------------------------------ 复盘：KataGo 分析
+  function cancelAnalysis() {
+    state.analysisSeq++;
+    if (state.analysisTimer) {
+      clearTimeout(state.analysisTimer);
+      state.analysisTimer = null;
+    }
+  }
+
+  function friendlyAnalyzeError(message) {
+    var m = String(message === null || message === undefined ? '' : message).replace(/\s+/g, ' ').trim();
+    if (/未连接|not\s*connected|unavailable|no\s+analyze/i.test(m)) return '引擎未连接';
+    return '引擎未响应';
+  }
+
+  function finishAnalyzeError(seq, message) {
+    if (!state.active || state.view !== 'review' || seq !== state.analysisSeq) return;
+    state.analysis = {
+      status: 'error',
+      seq: seq,
+      candidates: [],
+      blackWinrate: null,
+      blackLead: null,
+      currentPlayer: null,
+      visits: 0,
+      error: friendlyAnalyzeError(message)
+    };
+    renderReviewBoard();
+    updateEvalUI();
+    updateCandidatesUI();
+  }
+
+  function scheduleAnalyze() {
+    if (!state.active || state.view !== 'review') return;
+    var seq = ++state.analysisSeq;
+    if (state.analysisTimer) {
+      clearTimeout(state.analysisTimer);
+      state.analysisTimer = null;
+    }
+    state.analysis = { status: 'loading', seq: seq, candidates: [], blackWinrate: null, blackLead: null, currentPlayer: null, visits: 0, error: '' };
+    renderReviewBoard();
+    updateEvalUI();
+    updateCandidatesUI();
+    state.analysisTimer = setTimeout(function () {
+      state.analysisTimer = null;
+      runAnalyzeRequest(seq);
+    }, ANALYZE_DEBOUNCE_MS);
+  }
+
+  function runAnalyzeRequest(seq) {
+    if (!state.active || state.view !== 'review' || seq !== state.analysisSeq) return;
+    var analyze = bridgeFn('analyze');
+    if (!analyze) {
+      finishAnalyzeError(seq, '引擎未连接');
+      return;
+    }
+    if (!state.game) {
+      finishAnalyzeError(seq, '棋盘尚未就绪');
+      return;
+    }
+    var req = {
+      boardSize: state.boardSize,
+      moves: currentMovesForAnalyze(),
+      komi: state.komi,
+      maxVisits: 80
+    };
+    var initGtp = currentInitialStonesGtp();
+    if (Array.isArray(initGtp) && initGtp.length) req.initialStones = initGtp;
+
+    var settled = false;
+    var timedOut = false;
+    var timer = setTimeout(function () {
+      if (settled) return;
+      timedOut = true;
+      finishAnalyzeError(seq, '引擎未响应');
+    }, ANALYZE_TIMEOUT_MS);
+
+    function settle(fn) {
+      if (timedOut) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    }
+
+    var promise;
+    try {
+      promise = analyze(req);
+    } catch (e) {
+      clearTimeout(timer);
+      if (!timedOut) finishAnalyzeError(seq, safeErr(e));
+      return;
+    }
+    Promise.resolve(promise).then(function (res) {
+      if (timedOut) return;
+      settle(function () {
+        if (!state.active || state.view !== 'review' || seq !== state.analysisSeq) return;
+        if (!res || res.ok !== true) {
+          finishAnalyzeError(seq, res && res.error ? String(res.error) : '引擎未响应');
+          return;
+        }
+        applyAnalyzeResult(seq, res);
+      });
+    }, function (err) {
+      if (timedOut) return;
+      settle(function () {
+        if (!state.active || state.view !== 'review' || seq !== state.analysisSeq) return;
+        finishAnalyzeError(seq, safeErr(err));
+      });
+    });
+  }
+
+  function applyAnalyzeResult(seq, res) {
+    var g = state.game;
+    var rootInfo = res && res.root && typeof res.root === 'object' ? res.root : null;
+    if (!rootInfo) {
+      finishAnalyzeError(seq, '引擎未响应');
+      return;
+    }
+    var cp = rootInfo.currentPlayer === 'B' || rootInfo.currentPlayer === 'W' ? rootInfo.currentPlayer : (g && (g.turn === 'B' || g.turn === 'W') ? g.turn : 'B');
+    var wrRaw = normalizeWinrate(rootInfo.winrate);
+    if (wrRaw === null) wrRaw = 0.5;
+    var blackWinrate = clamp(cp === 'B' ? wrRaw : 1 - wrRaw, 0, 1);
+    var leadRaw = rootInfo.scoreLead === null || rootInfo.scoreLead === undefined || rootInfo.scoreLead === '' ? NaN : Number(rootInfo.scoreLead);
+    var lead = Number.isFinite(leadRaw) ? leadRaw : null;
+    var blackLead = lead === null ? null : (cp === 'B' ? lead : -lead);
+    var visitsRaw = Number(rootInfo.visits);
+    var visits = Number.isFinite(visitsRaw) ? Math.max(0, Math.round(visitsRaw)) : 0;
+    var candidates = buildCandidates(res.moves, g, cp, wrRaw);
+    state.analysis = {
+      status: 'ok',
+      seq: seq,
+      candidates: candidates,
+      blackWinrate: blackWinrate,
+      blackLead: blackLead,
+      currentPlayer: cp,
+      visits: visits,
+      error: ''
+    };
+    renderReviewBoard();
+    updateEvalUI();
+    updateCandidatesUI();
+  }
+
+  function buildCandidates(rawMoves, game, currentPlayer, rootWr) {
+    var size = state.boardSize;
+    var list = [];
+    if (!Array.isArray(rawMoves)) return list;
+    var seen = {};
+    for (var i = 0; i < rawMoves.length; i++) {
+      var m = rawMoves[i];
+      if (!m || typeof m !== 'object') continue;
+      var token = typeof m.move === 'string' ? m.move.trim() : '';
+      if (!token || token.toLowerCase() === 'pass') continue;
+      var c = gtpToXY(token, size);
+      if (!c) continue;
+      if (game && game.board && game.board[c.y] && game.board[c.y][c.x] !== 0) continue;
+      var key = c.x + ',' + c.y;
+      if (seen[key]) continue;
+      if (game && currentPlayer === game.turn && typeof game.legal === 'function') {
+        var legal = false;
+        try { legal = game.legal(c.x, c.y); } catch (e) { legal = false; }
+        if (!legal) continue;
+      }
+      seen[key] = true;
+      var wr = normalizeWinrate(m.winrate);
+      if (wr === null) wr = rootWr;
+      var visitsNum = Number(m.visits);
+      var orderNum = Number(m.order);
+      list.push({
+        move: coordsToGtp(c.x, c.y, size),
+        x: c.x,
+        y: c.y,
+        winrate: clamp(wr === null ? 0.5 : wr, 0, 1),
+        visits: Number.isFinite(visitsNum) ? Math.max(0, Math.round(visitsNum)) : 0,
+        order: Number.isFinite(orderNum) ? orderNum : i
+      });
+    }
+    list.sort(function (a, b) {
+      return (b.visits - a.visits) || (a.order - b.order);
+    });
+    list = list.slice(0, MAX_CANDIDATES);
+    var minWr = 1;
+    var maxWr = 0;
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].winrate < minWr) minWr = list[j].winrate;
+      if (list[j].winrate > maxWr) maxWr = list[j].winrate;
+    }
+    for (var k = 0; k < list.length; k++) {
+      list[k].rank = k + 1;
+      list[k].alpha = candidateAlphaFor(list[k].winrate, minWr, maxWr);
+    }
+    return list;
+  }
+
+  // ------------------------------------------------------------------ 保存到我的棋谱
+  function defaultReviewName() {
+    var base = state.name && state.name.trim() ? state.name.trim() : '复盘 ' + formatDateTime(new Date());
+    return Array.from(base.replace(/\s+/g, ' ')).slice(0, 60).join('');
+  }
+
+  function buildReviewRecord(name) {
+    var moves = state.moves.map(function (m) {
+      var o = { color: m.color === 'W' ? 'W' : 'B', move: m.move === 'pass' ? 'pass' : String(m.move).toUpperCase() };
+      if (o.move !== 'pass' && Number.isInteger(m.x) && Number.isInteger(m.y)) {
+        o.x = m.x;
+        o.y = m.y;
+      }
+      return o;
+    });
+    var initials = state.initialStones.map(function (s) { return { color: s.color, x: s.x, y: s.y }; });
+    return {
+      name: name,
+      source: state.originSource === 'import' ? 'import' : 'review',
+      boardSize: state.boardSize,
+      komi: state.komi,
+      initialStones: initials,
+      moves: moves
+    };
+  }
+
+  function openSaveModal() {
+    if (state.view !== 'review') return;
+    var modal = byId('review-save-modal');
+    if (!modal) return;
+    var input = byId('review-save-name');
+    var err = byId('review-save-error');
+    if (err) err.textContent = '';
+    if (input) input.value = defaultReviewName();
+    state.saveModalOpen = true;
+    modal.hidden = false;
+    try {
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function closeSaveModal() {
+    var modal = byId('review-save-modal');
+    if (modal) modal.hidden = true;
+    state.saveModalOpen = false;
+    var btn = byId('btn-review-save');
+    if (btn && state.view === 'review') {
+      try { btn.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  async function confirmSaveReview() {
+    if (state.view !== 'review' || state.saving) return;
+    var input = byId('review-save-name');
+    var errEl = byId('review-save-error');
+    var btn = byId('btn-review-save-confirm');
+    if (!input) return;
+    var name = String(input.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      if (errEl) errEl.textContent = '请填写棋谱名称。';
+      try { input.focus(); } catch (e) { /* ignore */ }
+      return;
+    }
+    name = Array.from(name).slice(0, 60).join('');
+    var save = bridgeFn('saveRecord');
+    if (!save) {
+      if (errEl) errEl.textContent = '棋谱服务尚未就绪，请稍后再试。';
+      return;
+    }
+    var record = buildReviewRecord(name);
+    state.saving = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '保存中…';
+    }
+    if (errEl) errEl.textContent = '';
+    try {
+      var res = await save(record);
+      if (state.view !== 'review' || !state.active) return;
+      if (!res || res.ok !== true) throw new Error(res && res.error ? String(res.error) : '保存失败，请稍后再试。');
+      state.name = name;
+      state.dirty = false;
+      state.savedStamp = true;
+      if (res.record && res.record.id !== null && res.record.id !== undefined) state.recordId = res.record.id;
+      updateReviewHeader();
+      closeSaveModal();
+      setReviewStatus('已保存棋谱「' + name + '」。', 'ok');
+      showToast('已保存到我的棋谱。', 'ok');
+    } catch (e) {
+      if (state.view === 'review' && errEl) errEl.textContent = '保存失败：' + safeErr(e);
+    } finally {
+      state.saving = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '保存';
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ 导出
+  window.DafeiyuStudy = {
+    open: open,
+    close: close
+  };
+})();
