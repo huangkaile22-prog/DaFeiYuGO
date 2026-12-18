@@ -34,7 +34,7 @@
   - 启动器 `大肥鱼GO.exe` 131,072 B，sha256 `70FAFD8A2654E598ED95C2C1D584248466721E06A87743F4271EFA1D4320758B`
   - 核心 `DafeiyuGo-core.exe` 186,416,128 B，sha256 `801D44114A54D085884A62904AAC92363B6067D63D6E7AF1C58872BA5FF9C963`，文件版本 0.5.0.0、产品名“大肥鱼GO”
 - `deliverables/DaFeiYuGO-0.5.0-setup.exe`：183,643,881 B，sha256 `B48CDDA4E7083C3409F5D70337A230A12CE31B475CCC6407E8341C41DCA30EB7`（最小 NSIS 脚本编译；安装后 e2e 142/142，卸载清理通过）。
-- 交付目录清理：旧 zip、旧安装包、旧交付说明、`DaFeiYuGO-0.4.0-win-x64-portable` 嵌套重复目录、`DaFeiYuGo-1.0.0-win-x64` 遗留目录与原 v0.2 未修复版本已移入 `test-results/_old-deliverables-20261218/`；v0.2.0 唯一目录内容已替换为 fixed 修复版（核心 sha256 前 16 位 `1D65E83201C8200E`、启动器 `BAABEB63C4D572FF`）。清理时部分旧 `app.asar` 被运行中的 DeepSeek Harness 进程占用（只读句柄），释放后完成移动。
+- 交付目录清理：旧 zip、旧安装包、旧交付说明、`DaFeiYuGO-0.4.0-win-x64-portable` 嵌套重复目录、`DaFeiYuGo-1.0.0-win-x64` 遗留目录与原 v0.2 未修复版本已移入 `test-results/_old-deliverables-20261218/`；v0.2.0 唯一目录已用归档的 fixed 便携包重新完整恢复（93 个文件，核心 sha256 前 16 位 `1D65E83201C8200E`、启动器 `BAABEB63C4D572FF`，与归档 fixed zip 逐文件哈希一致）。清理时 3 个旧占位目录（`DaFeiYuGO-0.2.0-win-x64-fixed`、`DaFeiYuGO-0.4.0-win-x64-portable`、`DaFeiYuGo-1.0.0-win-x64`）的 `app.asar` 被运行中的 DeepSeek Harness 宿主进程占用，无法移动或删除；已将它们设为隐藏+系统属性，常规资源管理器视图中不可见、不影响使用，宿主进程重启后可手动删除。最终 `deliverables/` 常规视图：`DaFeiYuGO-0.2.0-win-x64`、`0.3.0`、`0.4.0`、`0.5.0` 四个免安装文件夹 + `DaFeiYuGO-0.5.0-setup.exe`。
 
 ## v0.4.0 — 2026-12-18（落子节奏、判断条不遮棋盘、重新对局、换字与图标）
 

@@ -108,6 +108,7 @@ deliverables/     已验证交付成品（v0.2 / v0.3 / v0.4 / v0.5，各版本�
 - 自绘标题栏的鼠标拖动、双击最大化、边缘缩放及全屏切换设置未做完整自动化 e2e；全屏时标题栏隐藏，需从设置/对局菜单切回窗口。13/19 路整局流程、AI 主动请求悔棋后的完整 UI 协商未全部重跑 e2e。
 - 音效/语音只做格式、清单、引用完整性校验，未做真实人工听感验收。
 - 安装包与程序未做数字签名（SmartScreen 可能拦截）；Windows 文件属性里的数字签名仍为空。v0.5 的轻量 NSIS 安装包已在临时目录验证 GUI 打开、静默安装/卸载；是否在所有杀毒软件/系统策略下都能打开仍取决于本机环境，若受阻请改用免安装版。
+- `deliverables/` 常规视图只有 4 个版本文件夹与 v0.5 安装包；另有 3 个被 DeepSeek Harness 宿主进程句柄占用的旧占位目录（`DaFeiYuGO-0.2.0-win-x64-fixed`、`DaFeiYuGO-0.4.0-win-x64-portable`、`DaFeiYuGo-1.0.0-win-x64`）已设为隐藏+系统属性，待宿主进程重启后可删除；旧 zip/旧安装包/旧交付说明/原 v0.2 未修复版本归档在 `test-results/_old-deliverables-20261218/`（不参与交付）。
 - Git 不跟踪 `node_modules/`、`dist*/`、`deliverables/`、`test-results/`、`assets/art_raw/`、`vendor/katago/{downloads,engine,model}/`、`vendor/themes-src/`；其余源码、核心资产、字体、音效、脚本、文档与 `vendor/katago/runtime` 已跟踪。v0.2.0、v0.3.0、v0.4.0、v0.5.0 均已打标签（v0.5.0 在 `v0.5-dev` 分支）。
 
 ## 授权与致谢
