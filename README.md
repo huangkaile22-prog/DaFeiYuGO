@@ -5,16 +5,16 @@
 
 > 本应用是非官方同人作品；DeepSeek、KataGo、Electron、効果音ラボ、Pocket Sound、Sabaki 主题作者与字体作者的权利归各自所有。  
 > 当前版本：**v0.6.1** · 测试版本 · 作者QQ：**2985039856**  
-> 版本说明：上一版 **v0.6.0** 已交付并打标签（提交 `309004d`）；本轮按用户 5 项修改要求从 `v0.6.0` 新建 `v0.6.1-dev` 分支开发并发布 **v0.6.1**（不改动历史标签）。
+> 版本说明：上一版 **v0.6.0** 已打标签（提交 `309004d`）；当前 **v0.6.1** 发布在 `main` 与标签 `v0.6.1`（不改动历史标签）。
 
 ## 运行
 
 Windows 10/11 x64。
 
-- **免安装版（推荐）**：打开 `deliverables\DaFeiYuGO-0.6.1-win-x64\`，双击 **`大肥鱼GO.exe`**（启动器会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录 `DafeiyuGo-core.exe`）。也可双击 `启动大肥鱼GO.cmd`；不要直接运行 `DafeiyuGo-core.exe`，整个文件夹必须放在一起，不要只拖出单个 exe。
-- **安装包**：`deliverables\DaFeiYuGO-0.6.1-setup.exe`。这是本项目的最小 NSIS 安装脚本 `scripts/build-installer.nsi` 生成的安装向导（不再是旧版 electron-builder NSIS 模板），按用户目录安装到 `%LOCALAPPDATA%\Programs\大肥鱼GO`，不需要管理员权限，会创建桌面与开始菜单快捷方式；可在向导里修改安装目录。未签名，Windows SmartScreen 可能提示“未知发布者”，请点“更多信息 → 仍要运行”。卸载用开始菜单“卸载 大肥鱼GO”或安装目录里的 `uninstall.exe`。
-- 开发运行：项目根目录 `npm install` 后 `npm start`。
-- 启动先显示约 2 秒开屏；若看到“正在唤醒 KataGo…”稍等 1–2 秒即可（CPU 推理，不需要独立显卡）。
+- **本仓库只包含源码与资源，不包含打包好的程序**；免安装版与安装包的成品由作者另行交付，不在 Git 仓库内。
+- 开发运行：项目根目录执行 `npm install` 后 `npm start`。启动先显示约 2 秒开屏；若看到“正在唤醒 KataGo…”稍等 1–2 秒即可（CPU 推理，不需要独立显卡）。
+- 自行打包：执行 `npm run pack` 生成免安装目录，安装包用 `scripts/build-installer.nsi`（顶部有用法说明）编译；生成的打包产物、测试日志与截图都不入库。
+- 打包后的免安装版请运行完整目录里的启动器 **`大肥鱼GO.exe`**（它会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录的 `DafeiyuGo-core.exe`）；不要只拖出单个核心或只运行 `DafeiyuGo-core.exe`。安装包未签名，Windows SmartScreen 可能提示“未知发布者”，请点“更多信息 → 仍要运行”。
 
 **如果双击没有反应**：免安装版请确认运行的是完整目录里的 `大肥鱼GO.exe`（不是 `DafeiyuGo-core.exe`、不是压缩包预览）并保留整个目录；启动器找不到核心或启动失败会弹窗说明。安装包若被 SmartScreen 拦住，请按上面的“更多信息 → 仍要运行”。仍失败请把“双击了哪个文件、是否已解压或安装、具体现象”告诉开发者。
 
@@ -53,7 +53,7 @@ Windows 10/11 x64。
 > 以下为 v0.5.0 的历史内容；其中“学棋菜单只有棋谱”“复盘独立页面”等描述已在 v0.5.1 更新，请以上面的 v0.5.1 三条为准。
 
 1. **判断窗口统一、可拖动、不挤棋盘**：形势判断与局势判断共用同一个固定悬浮小窗 `#analysis-panel`，拖标题栏移动，位置在本次运行内保留；打开时不再改变棋盘尺寸，窗口限制在应用窗口内。**形势判断**新增 `#analysis-territory`：在领先目数之外显示“黑方约 X 目 · 白方约 Y 目（含贴目 …）”；**局势判断**只显示胜率。两者都继续使用 KataGo 真实分析。
-2. **整理免安装版本与修复安装包**：`deliverables/` 已清理为每个版本一个干净文件夹（`DaFeiYuGO-0.2.0-win-x64`、`0.3.0`、`0.4.0`、`0.5.0`），不再保留 zip；v0.2.0 的唯一文件夹内容换成了已验证的修复版；去掉重复的 v0.4 解压目录、遗留的 `DaFeiYuGo-1.0.0` 旧目录、旧安装包与旧交付说明。v0.5.0 安装包改用自带的轻量 NSIS 脚本构建，避开旧模板的插件瞬态崩溃；已在临时目录实际安装、验证快捷方式与卸载清理。旧版安装包已从交付目录移除，只保留 v0.5.0 安装包。
+2. **整理免安装版本与修复安装包**：各版本交付目录已整理为每个版本一个干净文件夹，不再保留 zip；v0.2.0 的文件夹内容换成了已验证的修复版，去掉重复的 v0.4 解压目录与遗留旧目录。v0.5.0 安装包改用自带的轻量 NSIS 脚本构建，避开旧模板的插件瞬态崩溃；已在临时目录实际安装、验证快捷方式与卸载清理。
 3. **首页顶部栏融入背景**：首页（以及学棋/我的棋谱、复盘页）只保留右上角的窗口最小化/最大化/关闭按钮，应用名/Logo 不再出现在标题栏，背景图从窗口最顶部铺满，没有独立栏体或分隔线；对局页仍保留透明顶栏与品牌。
 4. **字体恢复上一版（v0.3）**：移除 Noto Sans SC 与得意黑，恢复 **霞鹜文楷 LXGW WenKai**（正文，Regular/Medium 文件命名为 Bold）+ **马善政楷体 Ma Shan Zheng**（标题/大字）；字体文件、许可、下载脚本与资产自检一并回退。
 5. **落子速度调整**：设置 → 对局 → 大肥鱼落子速度：**即时**、**人类 每手 1–5 秒（默认）**、**长考 每手 3–10 秒**。
@@ -96,20 +96,11 @@ npm test                  # 117 项规则/后端/台词/存储/教学单测
 npm run test:katago       # 真实 KataGo 冒烟
 npm run test:deepseek     # 本地 mock HTTP：提示词、模型列表、状态机
 npm run test:e2e          # 真实 Electron 窗口冒烟（v0.6.1: 193 项；临时 userData）
-npm run pack              # 打包免安装目录到 dist/win-unpacked
+npm run pack              # 本地打包免安装目录
 npm run dist              # 打包 Windows NSIS 安装包（旧 electron-builder 模板）
 ```
 
-**v0.6.1 交付打包流程**（本轮实际使用）：
-
-1. `electron-builder --dir --config.directories.output=dist-v061`（`CSC_IDENTITY_AUTO_DISCOVERY=false`；`afterPack` 写入图标/版本 0.6.1.0）。
-2. 在 `dist-v061\win-unpacked` 中把已写资源的 `大肥鱼GO.exe` 改名为 `DafeiyuGo-core.exe`，运行 `powershell -ExecutionPolicy Bypass -File scripts\build-launcher.ps1 -OutDir dist-v061\win-unpacked` 生成启动器 `大肥鱼GO.exe`，放入 `启动大肥鱼GO.cmd`；把该目录整体复制为 `deliverables\DaFeiYuGO-0.6.1-win-x64\`。
-3. 用缓存里的 makensis 编译 `scripts\build-installer.nsi`（脚本顶部有用法注释）生成 `DaFeiYuGO-0.6.1-setup.exe`；安装脚本默认装到 `%LOCALAPPDATA%\Programs\大肥鱼GO`。本轮验证安装向导能打开、静默安装退出码 0、安装后 e2e 通过、静默卸载后目录/快捷方式/注册表项清除。
-4. `test-results/` 下保留本轮开发版、打包版、安装后的 e2e 日志与截图。
-
-e2e 截图与日志在 `test-results/`（`DAFEIYU_SHOT_DIR` 可指定目录）。CI/本地自动测试默认不访问真实 DeepSeek；真实调用只会在用户填了自己的 Key 后发生。e2e 默认使用「人类」落子速度：会真实等待 1–5 秒再让 AI 应手，并断言“人类速度下 AI 不会立即落子”。
-
-**v0.6.1 成品验证**：开发版、打包版核心、启动器（强制 `ELECTRON_RUN_AS_NODE=1` 拉起核心并全部退出）与安装后的 e2e 均 **193/193 通过**、各 40 张流程截图（研发 `test-results/v061-dev-e2e.log`、`v061-pack-log.txt`、`v061-wrapper-log.txt`、`v061-installed-log.txt`，对应 `v061-dev-shots/`、`v061-pack-shots/`、`v061-wrapper-shots/`、`v061-installed-shots/`）；单测 **117/117**；KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 **134 项**。安装向导可打开（标题「安装 大肥鱼GO」，文件版本 0.6.1.0），静默安装退出码 0（安装目录 94 个文件、桌面/开始菜单快捷方式与卸载项齐全），安装后 e2e 193/193，静默卸载退出码 0 后安装目录、快捷方式、开始菜单文件夹和卸载项全部清除。安装包 183,642,129 B；SHA-256：安装包 `CD20482F2AAC5C8E85C6FC8463C0BC6EEA313B31825E698E94CC79EAFE618BBD`、核心 `C937BA0A09F2F59E63B7D66EBC2A68E47F8E02CF3C7CDC5AA32B91BDDB4E4E85`、启动器 `1BA877A72A74158ACF7EEC529E0F0BC0C82B79C288C9606FEA97A116B681CAAF`。完整记录与验证细节见 `deliverables\DaFeiYuGO-0.6.1-交付说明.txt` 与 `docs/CHANGELOG.md`。
+**本地验证（v0.6.1）**：单测 117/117；KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；真实 Electron e2e 193 项通过（开发版、打包版核心、启动器与安装后均验证过，成品与日志不入库）。e2e 可用 `DAFEIYU_SHOT_DIR` 指定截图输出目录。CI/本地自动测试默认不访问真实 DeepSeek；真实调用只会在用户填了自己的 Key 后发生。e2e 默认使用「人类」落子速度：会真实等待 1–5 秒再让 AI 应手，并断言“人类速度下 AI 不会立即落子”。
 
 ## 目录
 
@@ -126,8 +117,6 @@ vendor/katago/runtime/ KataGo exe / DLL / b10c128 模型 / cfg
 docs/             CONTRACT.md / ARCHITECTURE.md / CHANGELOG.md
 scripts/          启动器、build-installer.nsi、资产/音频处理、after-pack 图标版本写入、自检脚本
 test/             单测、引擎冒烟、DeepSeek mock、Electron e2e
-test-results/     测试截图、日志（不参与打包）
-deliverables/     已验证交付成品（v0.2 / v0.3 / v0.4 / v0.5.1，各版本一个免安装文件夹）
 ```
 
 ## 已知限制
@@ -140,14 +129,13 @@ deliverables/     已验证交付成品（v0.2 / v0.3 / v0.4 / v0.5.1，各版�
 - v0.6.1 的「和大肥鱼学棋」有 15 节课（覆盖课程大纲 21 个知识点，棋盘/坐标/星位、气、提子、禁着点、打吃逃跑、打劫、眼与死活、数子、布局、守角、挂角、拆边、星位定式与点三三、小目与无忧角、定式原则），0 基课程首课为 9 路/13 路棋盘互动 + 随堂选择题，部分理论课（打劫、守角、挂角、星位定式、小目、定式原则）以选择题为主、棋盘只作定位/落子演示；“死活题”按钮仍灰显占位。答题/落子答对 1.4 秒后自动进下一步（小节仍点「完成课程」），答错 1.5 秒后重出本题/重新摆子；不记录分数与学习进度。随堂弹窗默认贴棋盘右侧，可按住顶部拖动，窗口过窄时可能需手动拖开；拖动位置只在当前课程内保留。教学提问无 Key/异常/跑题走本地固定话术（术语解释 + 当前题提示），不是自由问答；真实 DeepSeek 仍按课程提示词回答并强制 decision=none。复盘页内置的“新棋盘与导入”已按用户要求移除；新建棋盘只能从复盘入口的「新建棋谱」（19 路）或「我的棋谱」进入复盘，导入 SGF 走「打开棋谱」或「我的棋谱 → 导入外部棋谱」。复盘/新建棋盘的初始主题取自当前设置（复盘页内没有切换主题按钮，需在首页或对局菜单的设置中切换）。大肥鱼“只剩一口气”棋块来自本地棋局 `g.board` 与提示词数据；模型回复若出现饭桌联想会被守卫替换为本地台词，但真实 DeepSeek 的语义仍可能受模型版本影响。昵称输入最多 12 字；导入 SGF 的 `PB/PW` 与棋谱记录的 `blackName/whiteName` 最多 24 字；记录名 `[A]vs[B]` 仅作为无 PB/PW 时的回退解析。按钮音效为 numpy 新合成的极短高频点击声（ui-click 0.055s / ui-option 0.075s），未做人工试听。
 - 自绘标题栏的鼠标拖动、双击最大化、边缘缩放及全屏切换设置未做完整自动化 e2e；全屏时标题栏隐藏，需从设置/对局菜单切回窗口。13/19 路整局流程、AI 主动请求悔棋后的完整 UI 协商未全部重跑 e2e。
 - 音效/语音只做格式、清单、引用完整性校验，未做真实人工听感验收。
-- 安装包与程序未做数字签名（SmartScreen 可能拦截）；Windows 文件属性里的数字签名仍为空。v0.5.1 的轻量 NSIS 安装包已在临时目录验证 GUI 打开、静默安装、安装后运行与卸载清理；是否在所有杀毒软件/系统策略下都能打开仍取决于本机环境，若受阻请改用免安装版。
-- `deliverables/` 常规视图中 v0.6.1 新增 `DaFeiYuGO-0.6.1-win-x64`、`DaFeiYuGO-0.6.1-setup.exe` 与 `DaFeiYuGO-0.6.1-交付说明.txt`；原有 `DaFeiYuGO-0.2.0`、`0.3.0`、`0.4.0`、`0.5.0`、`0.5.1`、`0.6.0` 各自一个免安装文件夹及旧安装包/说明保留（v0.5.0/0.5.1/0.6.0 的 `app.asar` 可能被运行中的旧实例占用，未移动或删除以免损坏）。另有 3 个旧占位目录（`DaFeiYuGO-0.2.0-win-x64-fixed`、`DaFeiYuGO-0.4.0-win-x64-portable`、`DaFeiYuGo-1.0.0-win-x64`）为隐藏+系统属性，不属于交付版本；旧 zip/旧安装包/旧交付说明/原 v0.2 未修复版本归档在 `test-results/_old-deliverables-20261218/`（不参与交付）。
-- Git 不跟踪 `node_modules/`、`dist*/`、`deliverables/`、`test-results/`、`assets/art_raw/`、`vendor/katago/{downloads,engine,model}/`、`vendor/themes-src/`；其余源码、核心资产、字体、音效、脚本、文档与 `vendor/katago/runtime` 已跟踪。v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.5.1、v0.6.0、v0.6.1 均已打标签（v0.6.1 在 `v0.6.1-dev` 分支）。
+- 安装包与程序未做数字签名（SmartScreen 可能拦截）；仓库不包含打包好的免安装版/安装包；轻量 NSIS 安装包已在作者本地的临时目录验证过向导打开、静默安装、安装后运行与卸载清理，但是否在所有杀毒软件/系统策略下都能打开仍取决于本机环境。
+- 仓库跟踪源码、核心资产、字体、音效、脚本、文档与 KataGo runtime；node_modules、打包产物、测试截图/日志与依赖下载缓存不入库。v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.5.1、v0.6.0、v0.6.1 均已打标签，历史标签未改动。
 
 ## 授权与致谢
 
 - KataGo v1.19.0 — lightvector/KataGo（见 `vendor/katago/runtime/LICENSE-KataGo.txt`）；公开网络来自 [katagotraining.org](https://katagotraining.org/)。
-- Sabaki 棋盘/棋子主题：geovens（木与石、卡通）、Fohristiwhirl（素木，MIT）、upsided（转播棋盘、欢乐玻璃子，MIT）；署名与许可见 `assets/themes/LICENSE` 与 `ATTRIBUTION.md`。
+- Sabaki 棋盘/棋子主题：geovens（木与石、卡通）、Fohristiwhirl（素木，MIT）、upsided（转播棋盘、欢乐玻璃子，MIT）；署名见 `assets/themes/ATTRIBUTION.md`，各主题许可见 `assets/themes/<主题>/LICENSE.txt`。
 - 字体：霞鹜文楷 LXGW WenKai v1.530（SIL OFL 1.1，Regular + Medium 重命名为 Bold）与马善政楷体 Ma Shan Zheng（SIL OFL 1.1）；许可原文在 `assets/fonts/OFL-*.txt`。
 - 反应语音：**効果音ラボ** — <https://soundeffect-lab.info/sound/voice/line-girl1.html>，许可 <https://soundeffect-lab.info/agreement/>（按用户提供素材使用；不单独再分发原音频）。
 - 围棋落子声：**Pocket Sound（効果音：ポケットサウンド）** — <https://pocket-se.info/archives/1664/>，规则 <https://pocket-se.info/rules/>，仅随本作品使用、不单独分发原音频。
