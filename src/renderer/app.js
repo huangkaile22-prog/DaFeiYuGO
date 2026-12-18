@@ -8,6 +8,7 @@
   const BG_BASE = '../../assets/backgrounds/';
   const LOGO_SRC = '../../assets/icons/logo-face.png';
   const KEY_PAGE = 'https://platform.deepseek.com/api_keys';
+  const GITHUB_REPO_URL = 'https://github.com/huangkaile22-prog/DaFeiYuGO';
   const FORM_DIR = { q: '02_Q版', mature: '03_成熟版' };
   const AI_DELAY = {
     instant: { label: '即时', minMs: 0, maxMs: 0 },
@@ -70,15 +71,15 @@
 
   const state = {
     api: null,
-    info: { version: '0.6.1' },
+    info: { version: '0.7.0' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
     appReady: false, titleView: 'landing', titleEmotion: 'welcome', titleLastLine: '',
     form: 'q', aiDelay: 'human', difficulty: 'relaxed', boardSize: 9, colorMode: 'B',
     handicapGiver: 'ai', handicapCount: 2, theme: 'classic', background: 'golden-bay',
-    windowMode: 'window', resolution: '1360x860', sound: true, voice: true,
-    playerNickname: '你', aiNickname: '大肥鱼',
+    windowMode: 'fullscreen', resolution: '1360x860', sound: true, voice: true,
+    playerNickname: '你', aiNickname: '大肥鱼', coordinateStyle: 'letter', captureMode: 'normal',
     provider: 'deepseek', apiBase: 'https://api.deepseek.com', deepseekModel: 'deepseek-flash',
     hasApiKey: false, apiKeyMasked: '', apiKeyEncrypted: false,
     engine: { ready: false, status: 'idle', message: '正在准备棋盘…', backend: '', model: '' },
@@ -93,6 +94,8 @@
     ownership: null, gameMenuOpen: false,
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
+    exportingLogs: false,
+    update: { status: 'idle', currentVersion: '', info: null, progress: null, downloaded: null, error: null },
     aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0, aiDelayPlannedMs: 0,
     lesson: null, lessonTimer: null, lessonToken: 0, lessonLastCourse: '', lessonQuizPos: null,
   };
@@ -112,12 +115,59 @@
   let lastLaughAt = 0;
   let saveRecordSeq = 0;
   let analyzeDelayForTestMs = 0;
+  let diagSeq = 0;
+  let diagLagTimer = null;
+  let diagHeartbeatTimer = null;
+  let diagMaxLag = 0;
   const voiceStats = { laughPlayed: 0, otherPlayed: 0, routineLaughSkipped: 0 };
 
   const $ = (id) => document.getElementById(id);
   const qs = (sel, root) => (root || document).querySelector(sel);
   const qsa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function rendererLog(level, event, data) {
+    try {
+      const api = state.api || window.dafeiyu;
+      if (!api || typeof api.logEvent !== 'function') return;
+      api.logEvent({ level: level, scope: 'renderer', event: event, data: Object.assign({ seq: ++diagSeq, tsMs: Date.now() }, data || {}) });
+    } catch (e) { /* 日志发送失败不能影响游戏 */ }
+  }
+  function rendererMemory() {
+    try {
+      const m = window.performance && performance.memory;
+      if (!m) return null;
+      return { usedHeapMB: Math.round((Number(m.usedJSHeapSize) || 0) / 1048576 * 10) / 10, totalHeapMB: Math.round((Number(m.totalJSHeapSize) || 0) / 1048576 * 10) / 10 };
+    } catch (e) { return null; }
+  }
+  function startRendererDiagnostics() {
+    if (diagHeartbeatTimer) return;
+    let expected = performance.now() + 1000;
+    diagLagTimer = setInterval(() => {
+      const now = performance.now();
+      const lag = Math.max(0, now - expected - 1000);
+      expected = now + 1000;
+      if (lag > diagMaxLag) diagMaxLag = lag;
+      if (lag >= 250) {
+        rendererLog('warn', 'eventloop.lag', Object.assign({
+          lagMs: Math.round(lag), screen: state.screen, gameId: state.gameId,
+          historyLength: state.game ? state.game.history.length : 0, aiThinking: !!state.aiThinking,
+        }, rendererMemory() || {}));
+      }
+    }, 1000);
+    diagHeartbeatTimer = setInterval(() => {
+      if (!state.appReady) return;
+      const g = state.game;
+      const mem = rendererMemory() || {};
+      rendererLog('info', 'heartbeat', Object.assign({
+        screen: state.screen, gameId: state.gameId, historyLength: g ? g.history.length : 0,
+        moveNumber: g ? g.moveNumber : 0, aiThinking: !!state.aiThinking, chatBusy: !!state.chatBusy,
+        counting: !!state.counting, pending: state.pending || null, eventLoopMaxLagMs: Math.round(diagMaxLag),
+        domNodes: document.getElementsByTagName('*').length, viewport: [window.innerWidth, window.innerHeight],
+        saveTimerPending: !!saveTimer, model: state.deepseekModel || '', difficulty: state.difficulty,
+      }, mem));
+      diagMaxLag = 0;
+    }, 15000);
+  }
   async function apiAnalyze(req) {
     const delay = analyzeDelayForTestMs;
     if (delay > 0) {
@@ -241,12 +291,14 @@
     state.handicapCount = [2, 3, 4, 5].includes(Number(s.handicapCount)) ? Number(s.handicapCount) : 2;
     state.theme = typeof s.theme === 'string' ? s.theme : 'classic';
     state.background = typeof s.background === 'string' ? s.background : 'golden-bay';
-    state.windowMode = ['window', 'fullscreen', 'frameless'].includes(s.windowMode) ? s.windowMode : 'window';
+    state.windowMode = ['window', 'fullscreen', 'frameless'].includes(s.windowMode) ? s.windowMode : 'fullscreen';
     state.resolution = ['1360x860', '1280x720', '1600x900', '1920x1080'].includes(s.resolution) ? s.resolution : '1360x860';
     state.sound = s.sound !== false;
     state.voice = s.voice !== false;
     state.playerNickname = typeof s.playerNickname === 'string' && s.playerNickname.trim() ? s.playerNickname.trim().slice(0, 12) : '你';
     state.aiNickname = typeof s.aiNickname === 'string' && s.aiNickname.trim() ? s.aiNickname.trim().slice(0, 12) : '大肥鱼';
+    state.coordinateStyle = ['numeric', 'letter', 'hanzi'].includes(s.coordinateStyle) ? s.coordinateStyle : 'letter';
+    state.captureMode = ['normal', 'capture3', 'capture5'].includes(s.captureMode) ? s.captureMode : 'normal';
     state.provider = s.provider === 'custom' ? 'custom' : 'deepseek';
     state.apiBase = typeof s.apiBase === 'string' && s.apiBase ? s.apiBase : 'https://api.deepseek.com';
     state.deepseekModel = typeof s.deepseekModel === 'string' && s.deepseekModel ? s.deepseekModel : 'deepseek-flash';
@@ -282,7 +334,7 @@
     const fullscreen = state.windowMode === 'fullscreen';
     document.body.classList.toggle('is-fullscreen', fullscreen);
     document.body.classList.remove('frameless');
-    const minimal = state.screen === 'title' || state.screen === 'study' || state.screen === 'learn';
+    const minimal = state.screen === 'title' || state.screen === 'study' || state.screen === 'learn' || state.screen === 'puzzles';
     document.body.classList.toggle('is-chrome-minimal', minimal);
     const bar = $('app-titlebar'); if (bar) bar.hidden = !state.appReady || fullscreen;
     const wc = $('window-controls'); if (wc) wc.hidden = fullscreen;
@@ -290,12 +342,13 @@
 
   // ------------------------------------------------------------------ 屏幕切换
   function switchScreen(name) {
+    const previousScreen = state.screen;
     hideToast();
     clearIdleReminder();
     state.screen = name;
     if (name === 'title') { state.titleView = 'landing'; hideTitleBubble(); }
     if (name !== 'game' && state.gameMenuOpen) closeGameMenu(false);
-    const title = $('screen-title'); const game = $('screen-game'); const study = $('study-root'); const learn = $('learn-root');
+    const title = $('screen-title'); const game = $('screen-game'); const study = $('study-root'); const learn = $('learn-root'); const puzzles = $('puzzle-root');
     if (title) title.hidden = name !== 'title';
     if (game) game.hidden = name !== 'game';
     if (study && name !== 'study') {
@@ -310,11 +363,18 @@
         try { window.DafeiyuLearn.close(); } catch (e) { /* 忽略模块清理异常 */ }
       }
     }
+    if (puzzles && name !== 'puzzles') {
+      puzzles.hidden = true;
+      if (window.DafeiyuPuzzles && typeof window.DafeiyuPuzzles.close === 'function') {
+        try { window.DafeiyuPuzzles.close(); } catch (e) { /* 忽略模块清理异常 */ }
+      }
+    }
     applyWindowChrome();
     if (name === 'title') { renderTitle(); }
     renderHud();
+    rendererLog('info', 'screen.change', { from: previousScreen, to: name, boardSize: state.boardSize, gameId: state.gameId });
   }
-  function openStudyRoot(view) {
+  function openStudyRoot(view, options) {
     playEffect('uiOpen');
     switchScreen('study');
     const root = $('study-root'); if (root) root.hidden = false;
@@ -324,7 +384,7 @@
       switchScreen('title'); renderTitle();
       return;
     }
-    try { mod.open({ view: view === 'records' ? 'records' : 'menu', onExit: exitStudyRoot }); }
+    try { mod.open({ view: view === 'records' ? 'records' : view === 'review' ? 'review' : 'menu', onExit: exitStudyRoot, reviewRecord: options && options.reviewRecord ? options.reviewRecord : null }); }
     catch (e) { showToast('打开复盘页面时出了点问题', 'error'); switchScreen('title'); renderTitle(); }
   }
   function exitStudyRoot() {
@@ -344,6 +404,7 @@
         notice: notice || '',
         onExit: exitLearnRoot,
         onStartLesson: function (courseId) { startLesson(courseId); },
+        onOpenPuzzles: openPuzzleRoot,
       });
     } catch (e) {
       showToast('打开学棋页面时出了点问题', 'error');
@@ -355,10 +416,34 @@
     switchScreen('title');
     renderTitle();
   }
+  function openPuzzleRoot() {
+    playEffect('uiOpen');
+    const mod = window.DafeiyuPuzzles;
+    if (!mod || typeof mod.open !== 'function') { showToast('死活题题库还没有准备好', 'warn'); return; }
+    switchScreen('puzzles');
+    const root = $('puzzle-root'); if (root) root.hidden = false;
+    try {
+      mod.open({
+        onExit: function () {
+          playEffect('uiClick');
+          openLearnRoot('hub');
+        },
+      });
+    } catch (e) {
+      showToast('打开死活题时出了点问题', 'error');
+      openLearnRoot('hub');
+    }
+  }
 
   // ------------------------------------------------------------------ 教学模式：围棋规则（课程数据在 src/main/lessons.js）
   let lessonQuizDragCleanup = null;
   function lessonModule() { return window.DafeiyuLessons || null; }
+  function syncLessonCoordinateStyle() {
+    const mod = lessonModule();
+    if (mod && typeof mod.setCoordinateStyle === 'function') {
+      try { mod.setCoordinateStyle(state.coordinateStyle || 'letter'); } catch (e) { /* 忽略教程坐标同步失败 */ }
+    }
+  }
   function lessonCourse() {
     const mod = lessonModule(); const L = state.lesson;
     if (!mod || !L) return null;
@@ -386,6 +471,7 @@
     return mod.getLessonContext(L.courseId, L.stepIndex, L.phase === 'done' || L.phase === 'await' ? L.phase : 'intro');
   }
   function startLesson(courseId) {
+    syncLessonCoordinateStyle();
     const mod = lessonModule(); const course = mod && mod.getCourse(courseId);
     if (!course) { showToast('这门课程还没有准备好。', 'warn'); return; }
     if (!GoGame) { showToast('规则引擎尚未就绪，暂时无法进入教学。', 'warn'); return; }
@@ -784,6 +870,10 @@
   // ------------------------------------------------------------------ 标题页
   function renderTitle() {
     qsa('#opt-size [data-size]').forEach((b) => { const on = Number(b.dataset.size) === state.boardSize; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    const captureApplicable = state.boardSize === 9;
+    setHidden($('opt-capture-row'), !captureApplicable);
+    const effectiveCapture = captureApplicable && ['capture3', 'capture5'].includes(state.captureMode) ? state.captureMode : 'normal';
+    qsa('#opt-capture-mode [data-capture-mode]').forEach((b) => { const on = b.dataset.captureMode === effectiveCapture; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-difficulty [data-difficulty]').forEach((b) => { const on = b.dataset.difficulty === state.difficulty; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-color [data-color]').forEach((b) => { const on = b.dataset.color === state.colorMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-handicap [data-giver]').forEach((b) => { const on = b.dataset.giver === state.handicapGiver; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
@@ -791,7 +881,8 @@
     setHidden($('opt-handicap'), state.colorMode !== 'handicap');
     const hint = DIFFICULTY[state.difficulty] || DIFFICULTY.relaxed;
     let hintText = hint.hint;
-    if (state.colorMode === 'handicap') hintText = (state.handicapGiver === 'player' ? '你让大肥鱼 ' : '大肥鱼让你 ') + state.handicapCount + ' 子：受让方执黑先摆子，白方先行，贴 0.5 目。';
+    if (captureApplicable && effectiveCapture !== 'normal') hintText = '吃子模式（9 路）：先提掉对方 ' + (effectiveCapture === 'capture3' ? 3 : 5) + ' 颗棋子的一方立即获胜。停一手、认输等操作仍然可用。';
+    else if (state.colorMode === 'handicap') hintText = (state.handicapGiver === 'player' ? '你让大肥鱼 ' : '大肥鱼让你 ') + state.handicapCount + ' 子：受让方执黑先摆子，白方先行，贴 0.5 目。';
     else if (state.colorMode === 'nigiri') hintText = '猜先：大肥鱼抓一把白子，你猜单双；猜对者执黑先行。';
     setText($('option-hint'), hintText);
     const cont = $('btn-continue'); if (cont) { const has = !!state.savedGame; cont.disabled = !has; setText($('continue-meta'), has ? ('上次 · ' + ((state.savedGame.game && state.savedGame.game.size) || 9) + ' 路 · ' + (((state.savedGame.game && state.savedGame.game.history) || []).length) + ' 手') : '暂无存档'); }
@@ -846,11 +937,12 @@
 
   function persistTitlePrefs() {
     if (!state.api) return;
-    const patch = { boardSize: state.boardSize, difficulty: state.difficulty, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount };
+    const patch = { boardSize: state.boardSize, difficulty: state.difficulty, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount, captureMode: state.boardSize === 9 ? state.captureMode : 'normal' };
     state.api.saveSettings(patch).then((s) => { if (s) state.settings = s; }).catch(() => {});
   }
   function bindTitleOptions() {
-    qsa('#opt-size [data-size]').forEach((b) => b.addEventListener('click', () => { state.boardSize = Number(b.dataset.size); playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-size [data-size]').forEach((b) => b.addEventListener('click', () => { state.boardSize = Number(b.dataset.size); if (state.boardSize !== 9) state.captureMode = 'normal'; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
+    qsa('#opt-capture-mode [data-capture-mode]').forEach((b) => b.addEventListener('click', () => { if (!['normal', 'capture3', 'capture5'].includes(b.dataset.captureMode)) return; if (state.boardSize !== 9) return; state.captureMode = b.dataset.captureMode; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-difficulty [data-difficulty]').forEach((b) => b.addEventListener('click', () => { if (!DIFFICULTY[b.dataset.difficulty]) return; state.difficulty = b.dataset.difficulty; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-color [data-color]').forEach((b) => b.addEventListener('click', () => { state.colorMode = b.dataset.color; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
     qsa('#opt-handicap [data-giver]').forEach((b) => b.addEventListener('click', () => { state.handicapGiver = b.dataset.giver === 'player' ? 'player' : 'ai'; playEffect('uiOption'); renderTitle(); persistTitlePrefs(); }));
@@ -902,12 +994,16 @@
   }
   function makeConfig(overrides) {
     const o = overrides || {};
+    const requestedCapture = o.captureMode || state.captureMode || 'normal';
+    const effectiveCapture = state.boardSize === 9 && ['capture3', 'capture5'].includes(requestedCapture) ? requestedCapture : 'normal';
     const opt = {
       size: state.boardSize, difficulty: state.difficulty,
       colorMode: o.colorMode || state.colorMode,
       playerColor: o.playerColor || (state.colorMode === 'W' ? 'W' : 'B'),
       opening: o.opening || { mode: 'normal' },
       handicap: null, initialStones: [], komi: 7.5,
+      captureMode: effectiveCapture,
+      captureGoal: effectiveCapture === 'capture3' ? 3 : effectiveCapture === 'capture5' ? 5 : 0,
     };
     if (opt.colorMode === 'handicap') {
       const giver = state.handicapGiver; const receiver = giver === 'player' ? 'ai' : 'player';
@@ -933,14 +1029,16 @@
     if (!GoGame) { showToast('规则引擎未加载', 'error'); return; }
     invalidateAsync();
     state.gameId++;
-    const g = new GoGame({ size: cfg.size, komi: cfg.komi, rules: 'chinese', initialStones: cfg.initialStones || [] });
+    const g = new GoGame({ size: cfg.size, komi: cfg.komi, rules: 'chinese', initialStones: cfg.initialStones || [], captureGoal: cfg.captureGoal || 0 });
     state.game = g; state.playerColor = cfg.playerColor; state.aiColor = cfg.aiColor;
     state.boardSize = cfg.size; state.difficulty = cfg.difficulty;
+    state.captureMode = ['capture3', 'capture5'].includes(cfg.captureMode) && cfg.size === 9 ? cfg.captureMode : 'normal';
     state.colorMode = cfg.colorMode; state.opening = cfg.opening; state.handicap = cfg.handicap;
     state.gameConfig = {
       size: cfg.size, komi: cfg.komi, difficulty: cfg.difficulty, colorMode: cfg.colorMode,
       handicapGiver: cfg.handicap ? cfg.handicap.giver : (state.handicapGiver === 'player' ? 'player' : 'ai'),
       handicapCount: cfg.handicap ? cfg.handicap.count : (Number(state.handicapCount) || 2),
+      captureMode: state.captureMode, captureGoal: cfg.captureGoal || 0,
     };
     state.pending = null; state.undoRequestsLeft = 2; state.aiUndoAskedMoves = []; state.aiUndoAvoidMoves = [];
     state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
@@ -953,6 +1051,7 @@
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
     state.savedGame = null; state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
     closeOverlays(); hideResultOverlay(); hideAnalysis();
+    rendererLog('info', 'game.started', { gameId: state.gameId, boardSize: g.size, difficulty: state.difficulty, captureGoal: g.captureGoal || 0, colorMode: state.colorMode });
     switchScreen('game');
     buildBoard(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping(); renderAllGame();
     requestGreeting();
@@ -979,6 +1078,7 @@
     state.playerColor = saved.playerColor === 'W' ? 'W' : 'B';
     state.aiColor = saved.aiColor === 'B' || saved.aiColor === 'W' ? saved.aiColor : other(state.playerColor);
     state.difficulty = DIFFICULTY[saved.difficulty] ? saved.difficulty : state.difficulty;
+    state.captureMode = g.size === 9 && g.captureGoal ? (g.captureGoal >= 5 ? 'capture5' : 'capture3') : 'normal';
     state.colorMode = ['B', 'W', 'nigiri', 'handicap'].includes(saved.colorMode) ? saved.colorMode : (saved.game.initialStones && saved.game.initialStones.length ? 'handicap' : 'B');
     state.opening = saved.opening || (state.colorMode === 'handicap' ? { mode: 'handicap', handicap: null } : { mode: 'normal' });
     state.handicap = saved.handicap || null;
@@ -986,6 +1086,7 @@
       size: g.size, komi: g.komi, difficulty: state.difficulty, colorMode: state.colorMode,
       handicapGiver: state.handicap && state.handicap.giver ? state.handicap.giver : state.handicapGiver,
       handicapCount: state.handicap && state.handicap.count ? state.handicap.count : state.handicapCount,
+      captureMode: state.captureMode, captureGoal: g.captureGoal || 0,
     };
     state.chatLog = Array.isArray(saved.chatLog) ? saved.chatLog.filter((m) => m && typeof m.text === 'string').map((m) => ({ role: ['player', 'ai', 'system'].includes(m.role) ? m.role : 'ai', text: m.text })) : [];
     state.pending = ['ai_request', 'player_request'].includes(saved.pending) ? saved.pending : null;
@@ -1004,6 +1105,7 @@
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.analysisBusy = false;
     state.apiSource = state.hasApiKey ? 'deepseek' : 'fallback';
     switchScreen('game');
+    rendererLog('info', 'game.resumed', { gameId: state.gameId, boardSize: g.size, historyLength: g.history.length, difficulty: state.difficulty, captureGoal: g.captureGoal || 0 });
     buildBoard(); renderChatLog(); renderQuickReplies(); renderComposer(); renderTyping(); renderAllGame();
     if (g.turn === state.aiColor && !g.result) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 200);
     else schedulePreEval();
@@ -1161,7 +1263,8 @@
     updateBoard(); renderTurnStatus();
     const theme = themeById(state.theme);
     setText($('meta-size'), g.size + ' 路');
-    if (state.handicap && state.colorMode === 'handicap') setText($('meta-komi'), '让 ' + state.handicap.count + ' 子 · 贴 0.5 目');
+    if (g.captureGoal && !state.lesson) setText($('meta-komi'), '吃子模式 · 先提 ' + g.captureGoal + ' 子胜');
+    else if (state.handicap && state.colorMode === 'handicap') setText($('meta-komi'), '让 ' + state.handicap.count + ' 子 · 贴 0.5 目');
     else setText($('meta-komi'), '黑贴 ' + (Number.isInteger(g.komi) ? g.komi : 7.5) + ' 目');
     setText($('me-color-label'), '执' + colorName(state.playerColor) + ' · ' + (state.playerColor === 'B' ? '先行' : '后手'));
     setText($('ai-color-label'), '执' + colorName(state.aiColor) + ' · ' + (state.aiColor === 'B' ? '先行' : '后手'));
@@ -1180,8 +1283,8 @@
     if (passBtn) passBtn.disabled = !canPlayerAct();
     const countBtn = $('btn-count');
     if (countBtn) {
-      countBtn.disabled = !canPlayerAct() || state.proposalBusy || state.countRequestBusy;
-      setText(countBtn, state.countRequestBusy ? '申请中…' : '申请数子');
+      countBtn.disabled = !!g.captureGoal || !canPlayerAct() || state.proposalBusy || state.countRequestBusy;
+      setText(countBtn, g.captureGoal ? '吃子模式' : (state.countRequestBusy ? '申请中…' : '申请数子'));
     }
     if (resignBtn) resignBtn.disabled = !g || !!g.result || state.aiThinking || state.counting;
     const pos = $('btn-position'); const sit = $('btn-situation');
@@ -1427,6 +1530,7 @@
     if (clickBusy) return;
     const why = g.whyIllegal(x, y);
     if (why) { showToast(why, 'warn'); return; }
+    const moveStartedAt = performance.now();
     clickBusy = true;
     const gid = state.gameId; const before = await ensurePlayerPreEval(g, gid);
     clickBusy = false;
@@ -1437,7 +1541,9 @@
     state.moveEvalBefore = before ? { winrate: before.winrate, lead: before.lead } : null; state.preEval = null;
     playStoneSound(res.color, res.captured.length);
     pushChatSystemIfPendingIgnored(false);
+    rendererLog('info', 'move.applied', { actor: 'player', gameId: gid, historyLength: g.history.length, color: res.color, captured: res.captured.length, captureGoal: g.captureGoal || 0, elapsedMs: Math.round(performance.now() - moveStartedAt), gameOver: !!g.result });
     renderAllGame(); scheduleSave();
+    if (g.result) { await finishGame(); return; }
     await scheduleAIMove();
   }
   function pushChatSystemIfPendingIgnored() { /* 悔棋请求被直接落子忽略，不额外刷屏 */ }
@@ -1480,6 +1586,7 @@
     const allowPass = !!(lastH && lastH.color === state.playerColor && lastH.move === 'pass');
     const before = state.moveEvalBefore; state.moveEvalBefore = null;
     const delayMs = pickAiDelayMs();
+    const aiStartedAt = performance.now();
     state.aiDelayPlannedMs = delayMs;
     state.aiThinking = true; state.pending = null; state.analysis = null; hideAnalysis();
     renderAllGame();
@@ -1489,6 +1596,7 @@
       if (g.turn !== state.aiColor) return;
     }
     let res = null;
+    const aiRequestStarted = performance.now();
     try {
       res = await state.api.getMove({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, difficulty: state.difficulty, avoidMoves: avoid, allowPass: allowPass });
     } catch (e) { res = null; }
@@ -1526,6 +1634,7 @@
     state.pending = null; state.analysis = null; hideAnalysis();
     playStoneSound(state.aiColor, applied.captured ? applied.captured.length : 0);
     const afterLen = g.history.length;
+    rendererLog('info', 'move.applied', { actor: 'ai', gameId: gid, historyLength: afterLen, color: state.aiColor, captured: applied.captured ? applied.captured.length : 0, captureGoal: g.captureGoal || 0, apiElapsedMs: Math.round(performance.now() - aiRequestStarted), totalMs: Math.round(performance.now() - aiStartedAt), gameOver: !!g.result });
     renderAllGame(); scheduleSave();
     if (g.result) { await finishGame(); return; }
     schedulePreEval();
@@ -1677,6 +1786,7 @@
   }
   function maybeAiProposal(g, gid, aiWinrate, aiLead, blackWinrate, blackLead) {
     if (!g || g.result || state.game !== g || state.gameId !== gid || state.screen !== 'game') return;
+    if (g.captureGoal) return;
     if (state.result || state.aiThinking || state.chatBusy || state.reactionInFlight > 0 || state.proposal || state.proposalBusy ||
       state.pending || state.countRequestBusy || state.counting || state.gameMenuOpen || state.settingsOpen) return;
     if (g.turn !== state.playerColor) return;
@@ -1729,6 +1839,7 @@
   async function requestCount() {
     const g = state.game;
     if (!g || g.result || state.result || state.screen !== 'game') return;
+    if (g.captureGoal) { showToast('吃子模式先提满 ' + g.captureGoal + ' 子的一方直接获胜，不需要申请数子。', 'info'); return; }
     if (!state.api || typeof state.api.analyze !== 'function') { showToast('引擎暂时不可用，没法判断形势。', 'warn'); return; }
     if (state.aiThinking || state.counting || state.chatBusy || state.proposal || state.proposalBusy || state.countRequestBusy) return;
     if (g.turn !== state.playerColor) { showToast('轮到你落子时才能申请数子。', 'info'); return; }
@@ -1768,8 +1879,10 @@
   }
   function buildGameRecordObject(g) {
     const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
+    const playerLabel = String(state.playerNickname || '你').trim() || '你';
+    const aiLabel = String(state.aiNickname || '大肥鱼').trim() || '大肥鱼';
     const record = {
-      name: '对局 ' + g.size + ' 路 · ' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()),
+      name: '[' + playerLabel + ']vs[' + aiLabel + '] · ' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()),
       source: 'game', boardSize: g.size, komi: g.komi,
       initialStones: (g.initialStones || []).map((s) => ({ color: s.color, x: s.x, y: s.y })),
       moves: g.history.map((h) => ({ color: h.color, move: h.move })),
@@ -1779,6 +1892,20 @@
     };
     if (state.savedRecordId) record.id = state.savedRecordId;
     return record;
+  }
+  function reviewCurrentGame() {
+    const g = state.game;
+    if (!g || !state.api) return;
+    try {
+      const record = buildGameRecordObject(g);
+      rendererLog('info', 'review.from-result', { historyLength: g.history.length, boardSize: g.size, reason: state.result ? state.result.reason : '' });
+      invalidateAsync();
+      hideResultOverlay();
+      closeSettings();
+      openStudyRoot('review', { reviewRecord: record });
+    } catch (e) {
+      showToast('打开复盘时出了点问题。', 'error');
+    }
   }
   async function persistGameRecord(g) {
     if (!g || !state.api || typeof state.api.saveRecord !== 'function') return null;
@@ -1818,6 +1945,7 @@
     const g = state.game; if (!canPlayerAct()) return;
     const gid = state.gameId;
     g.pass(); state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis(); state.preEval = null;
+    rendererLog('info', 'move.pass', { actor: 'player', gameId: gid, historyLength: g.history.length, gameOver: !!g.result });
     renderAllGame(); scheduleSave();
     fireReaction({ event: 'player_pass', allowUndoRequest: false }, { historyLen: g.history.length });
     if (g.result) { await finishGame(); return; }
@@ -1829,6 +1957,7 @@
     const gid = state.gameId;
     invalidateAsync(); state.aiThinking = false; state.chatBusy = false; state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis();
     state.result = g.result;
+    rendererLog('info', 'game.finish.begin', { gameId: gid, historyLength: g.history.length, reason: g.result.reason, winner: g.result.winner, capturesB: g.captures ? g.captures.B : 0, capturesW: g.captures ? g.captures.W : 0, memory: rendererMemory() });
     let usedEngine = false;
     if (g.result.reason === 'two_pass' && state.api && !g.result.engine) {
       try {
@@ -1859,6 +1988,7 @@
     state.savedGame = null;
     try { if (state.api) await state.api.clearGame(); } catch (e) {}
     if (state.game !== g || state.gameId !== gid || state.screen !== 'game' || !state.result) return;
+    rendererLog('info', 'game.finished', { gameId: gid, historyLength: g.history.length, reason: state.result.reason, winner: state.result.winner, resultEngine: !!state.resultEngine, memory: rendererMemory() });
     showResultOverlay();
     renderAllGame();
     playEffect(state.result.winner === state.playerColor ? 'win' : 'lose');
@@ -1895,22 +2025,32 @@
     const winner = r.winner; const isDraw = winner === 'draw'; const playerWin = winner === state.playerColor;
     const card = qs('.result-card', overlay);
     if (card) { card.classList.toggle('is-win', playerWin); card.classList.toggle('is-lose', !playerWin && !isDraw); }
-    setText($('result-title'), isDraw ? '和棋' : (colorName(winner) + '胜' + (r.margin != null ? ' ' + fmt(r.margin) + ' 目' : '')));
+    const isCapture = r.reason === 'capture';
+    setText($('result-title'), isDraw ? '和棋' : (colorName(winner) + '胜' + (isCapture ? ' · 吃子胜' : (r.margin != null ? ' ' + fmt(r.margin) + ' 目' : ''))));
     setText($('result-eyebrow'), isDraw ? '这局下成了平手' : (playerWin ? '这一局，你赢了' : '这一局，大肥鱼赢了'));
     let sub = '';
     if (r.reason === 'resign') sub = (winner === state.playerColor ? '大肥鱼认输了' : '你认输了');
+    else if (isCapture) sub = '吃子模式：' + colorName(winner) + '方先提满 ' + (r.target || g.captureGoal) + ' 子，立即获胜';
     else if (r.reason === 'count') sub = '双方同意数子，终局结算';
     else sub = '双方连续停一手，终局数子';
     setText($('result-sub'), sub);
-    let blackScore = r.blackScore, whiteScore = r.whiteScore;
-    if (blackScore == null || whiteScore == null) { const ls = g.localScore(); blackScore = ls.blackScore; whiteScore = ls.whiteScore; }
-    setText($('result-black'), '约 ' + fmt(blackScore) + ' 目');
-    setText($('result-white'), '约 ' + fmt(whiteScore) + ' 目');
-    setText($('result-note'), '含贴目 ' + g.komi + ' 目 · ' + (state.resultEngine ? '引擎判断' : '本地估算'));
+    if (isCapture) {
+      setText($('result-black'), '提子 ' + ((g.captures && g.captures.B) || 0) + ' 子');
+      setText($('result-white'), '提子 ' + ((g.captures && g.captures.W) || 0) + ' 子');
+      setText($('result-note'), '9 路吃子模式 · 目标 ' + (r.target || g.captureGoal) + ' 子 · 先达到者胜');
+    } else {
+      let blackScore = r.blackScore, whiteScore = r.whiteScore;
+      if (blackScore == null || whiteScore == null) { const ls = g.localScore(); blackScore = ls.blackScore; whiteScore = ls.whiteScore; }
+      setText($('result-black'), '约 ' + fmt(blackScore) + ' 目');
+      setText($('result-white'), '约 ' + fmt(whiteScore) + ' 目');
+      setText($('result-note'), '含贴目 ' + g.komi + ' 目 · ' + (state.resultEngine ? '引擎判断' : '本地估算'));
+    }
     setText($('result-line-text'), '……');
     saveRecordSeq++; state.recordSaving = false; state.recordSaved = false;
     const saveBtn = $('btn-save-record');
     if (saveBtn) { saveBtn.hidden = !(state.api && typeof state.api.saveRecord === 'function'); saveBtn.disabled = false; saveBtn.textContent = '保存棋谱'; }
+    const reviewGameBtn = $('btn-review-game');
+    if (reviewGameBtn) reviewGameBtn.disabled = false;
     const typing = $('result-typing'); if (typing) typing.hidden = false;
     overlay.hidden = false;
   }
@@ -2348,6 +2488,7 @@
     const g = state.game; if (!g || g.result) return null;
     return {
       version: 2, game: g.toJSON(), form: state.form, difficulty: state.difficulty, boardSize: g.size,
+      captureMode: state.captureMode, captureGoal: g.captureGoal || 0,
       colorMode: state.colorMode, playerColor: state.playerColor, aiColor: state.aiColor,
       opening: state.opening, handicap: state.handicap,
       chatLog: state.chatLog.slice(-40).map((m) => ({ role: m.role, text: m.text })),
@@ -2375,6 +2516,7 @@
       resolution: state.resolution, form: state.form === 'mature' ? 'mature' : 'q',
       aiDelay: AI_DELAY[state.aiDelay] ? state.aiDelay : 'human',
       playerNickname: state.playerNickname, aiNickname: state.aiNickname,
+      coordinateStyle: state.coordinateStyle,
     };
   }
   function populateSettingsModal() {
@@ -2398,6 +2540,7 @@
     if (engTitle) engTitle.textContent = state.engine && state.engine.ready ? 'KataGo 已就绪' : (state.engine && state.engine.status === 'error' ? 'KataGo 不可用' : '引擎准备中');
     if (engMsg) engMsg.textContent = (state.engine && state.engine.message) || '正在唤醒 KataGo…';
     const av = $('about-version'); if (av) av.textContent = 'v' + state.info.version + ' · 测试版本';
+    renderUpdateUI();
     switchSettingsTab(state.settingsTab || 'provider');
     syncDraftControls();
     renderApiStatus(); renderHud();
@@ -2503,6 +2646,7 @@
       windowMode: d.windowMode || state.windowMode, resolution: resolution, sound: sound, voice: voice,
       form: d.form || state.form, aiDelay: d.aiDelay || state.aiDelay,
       playerNickname: playerNickname, aiNickname: aiNickname,
+      coordinateStyle: d.coordinateStyle || state.coordinateStyle,
     };
     if (keyVal) patch.apiKey = keyVal;
     const btn = $('btn-save-settings'); if (btn) btn.disabled = true;
@@ -2512,6 +2656,7 @@
       const prevGame = state.game; const prevResult = state.result;
       const gameKeep = prevGame ? { boardSize: state.boardSize, difficulty: state.difficulty, colorMode: state.colorMode, handicapGiver: state.handicapGiver, handicapCount: state.handicapCount } : null;
       applySettingsToState(updated);
+      syncLessonCoordinateStyle();
       if (gameKeep) Object.assign(state, gameKeep);
       state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
       if (state.game) { renderBoardWithTheme(); } else { applyBackground(); renderTitleCharacter(); renderTitle(); }
@@ -2541,6 +2686,124 @@
       renderHud(); showToast('已清除 API Key', 'ok');
     } catch (e) { const fb = $('settings-feedback'); if (fb) { fb.textContent = '清除失败。'; fb.classList.add('is-error'); } }
   }
+  async function exportDiagnosticsLogs() {
+    if (state.exportingLogs || !state.api || typeof state.api.exportLogs !== 'function') return;
+    const btn = $('btn-export-logs'); const status = $('logs-export-status');
+    state.exportingLogs = true;
+    if (btn) { btn.disabled = true; btn.textContent = '正在打包日志…'; }
+    if (status) { status.textContent = ''; status.className = 'diagnostics-status'; }
+    try {
+      const res = await state.api.exportLogs();
+      if (res && res.ok && res.canceled) {
+        if (status) { status.textContent = '已取消导出。'; status.className = 'diagnostics-status'; }
+        return;
+      }
+      if (!res || !res.ok) throw new Error((res && res.error) || '导出日志失败');
+      if (status) { status.textContent = '已导出：' + (res.fileName || '日志文件') + '。把它发给开发者即可。'; status.className = 'diagnostics-status is-ok'; }
+      showToast('诊断日志已导出。', 'ok');
+      rendererLog('info', 'logs.exported', { bytes: res.bytes || 0, truncated: !!res.truncated, fileName: res.fileName || '' });
+    } catch (e) {
+      if (status) { status.textContent = '导出失败：' + String((e && e.message) || e).slice(0, 120); status.className = 'diagnostics-status is-error'; }
+      showToast('导出日志失败。', 'error');
+    } finally {
+      state.exportingLogs = false;
+      if (btn) { btn.disabled = false; btn.textContent = '导出日志'; }
+    }
+  }
+  function formatBytesShort(n) {
+    const v = Number(n) || 0;
+    if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MB';
+    if (v >= 1024) return Math.round(v / 1024) + ' KB';
+    return v + ' B';
+  }
+  function renderUpdateUI() {
+    const u = state.update || {};
+    const info = u.info || null;
+    const status = u.status || 'idle';
+    const cur = state.info.version || u.currentVersion || '0.7.0';
+    const statusEl = $('update-status'); const notesEl = $('update-notes');
+    const checkBtn = $('btn-check-update'); const dlBtn = $('btn-download-update'); const installBtn = $('btn-install-update');
+    const verLabel = $('update-version-label'); if (verLabel) verLabel.textContent = 'v' + cur;
+    let text = '点击「检查更新」查看是否有新版本。'; let cls = '';
+    if (status === 'checking') text = '正在连接 GitHub 检查最新正式版…';
+    else if (status === 'available' && info && info.available) text = '发现新版本 v' + info.latestVersion + '（当前 v' + cur + '）';
+    else if (status === 'downloading') {
+      const p = u.progress || { percent: 0, loaded: 0, total: info && info.asset ? info.asset.size : 0 };
+      if (p.phase === 'verify') text = '下载完成，正在校验更新包 SHA-256…';
+      else text = '正在下载更新：' + Math.max(0, Math.min(100, Number(p.percent) || 0)) + '%（' + formatBytesShort(p.loaded) + ' / ' + formatBytesShort(p.total) + '）';
+    } else if (status === 'downloaded' && u.downloaded) {
+      text = '更新 v' + u.downloaded.version + ' 已下载并通过 SHA-256 校验，可以安装。';
+      cls = ' is-ok';
+    } else if (status === 'installing') text = '安装程序已启动，正在退出应用。安装完成后请重新打开大肥鱼GO。';
+    else if (status === 'up-to-date') { text = '当前已是最新正式版 v' + cur + '。'; cls = ' is-ok'; }
+    else if (status === 'ignored') text = info && info.reason === 'prerelease' ? 'GitHub 上最新发布的是预发布版本，当前只自动接收正式版。' : 'GitHub 上的发布暂未正式开放，当前版本可继续使用。';
+    else if (status === 'error' && u.error) { text = u.error; cls = ' is-error'; }
+    if (statusEl) { statusEl.textContent = text; statusEl.className = 'update-status' + cls; }
+    const notes = info && info.available && typeof info.notes === 'string' ? info.notes.trim() : '';
+    if (notesEl) { notesEl.hidden = !notes; notesEl.textContent = notes; }
+    const busy = status === 'checking' || status === 'downloading' || status === 'installing';
+    if (checkBtn) {
+      checkBtn.hidden = status === 'downloading' || status === 'downloaded' || status === 'installing';
+      checkBtn.disabled = busy;
+      checkBtn.textContent = status === 'checking' ? '正在检查…' : (info && info.available ? '重新检查' : '检查更新');
+    }
+    if (dlBtn) {
+      dlBtn.hidden = !(info && info.available) || ['checking', 'downloading', 'downloaded', 'installing', 'up-to-date', 'ignored'].includes(status);
+      dlBtn.disabled = busy;
+      dlBtn.textContent = status === 'error' ? '重新下载' : '下载更新';
+    }
+    if (installBtn) { installBtn.hidden = status !== 'downloaded'; installBtn.disabled = busy; installBtn.textContent = '退出并安装'; }
+  }
+  function applyUpdaterState(u) {
+    if (!u || typeof u !== 'object') return;
+    state.update = {
+      status: u.status || 'idle', currentVersion: u.currentVersion || state.info.version,
+      info: u.info || null, progress: u.progress || null, downloaded: u.downloaded || null, error: u.error || null,
+    };
+    renderUpdateUI();
+  }
+  async function checkUpdatesFromSettings() {
+    if (!state.api || typeof state.api.checkForUpdates !== 'function') return;
+    if (['checking', 'downloading', 'installing'].includes(state.update.status)) return;
+    playEffect('uiClick');
+    state.update = Object.assign({}, state.update, { status: 'checking', error: null });
+    renderUpdateUI();
+    try {
+      const res = await state.api.checkForUpdates();
+      applyUpdaterState(res);
+      if (res && res.ok && res.info && res.info.available) showToast('发现新版本 v' + res.info.latestVersion, 'ok');
+      else if (res && res.ok && res.status === 'up-to-date') showToast('已经是最新版本', 'ok');
+      else if (res && !res.ok) showToast(res.error || '检查更新失败', 'warn');
+    } catch (e) {
+      state.update = Object.assign({}, state.update, { status: 'error', error: '检查更新失败：' + String((e && e.message) || e) });
+      renderUpdateUI();
+    }
+  }
+  async function downloadUpdateFromSettings() {
+    if (!state.api || typeof state.api.downloadUpdate !== 'function') return;
+    if (!state.update.info || !state.update.info.available || ['checking', 'downloading', 'installing'].includes(state.update.status)) return;
+    playEffect('uiClick');
+    state.update = Object.assign({}, state.update, { status: 'downloading', error: null, progress: { phase: 'download', loaded: 0, total: state.update.info.asset ? state.update.info.asset.size : 0, percent: 0 } });
+    renderUpdateUI();
+    try {
+      const res = await state.api.downloadUpdate();
+      applyUpdaterState(res);
+      if (res && res.ok) showToast('更新包下载并校验完成', 'ok');
+      else if (res && !res.ok) showToast(res.error || '下载更新失败', 'warn');
+    } catch (e) {
+      state.update = Object.assign({}, state.update, { status: 'error', error: '下载更新失败：' + String((e && e.message) || e) });
+      renderUpdateUI();
+    }
+  }
+  async function installUpdateFromSettings() {
+    if (!state.api || typeof state.api.installUpdate !== 'function') return;
+    if (state.update.status !== 'downloaded') return;
+    playEffect('uiOption');
+    if (state.game && !state.result) await flushSave();
+    const res = await state.api.installUpdate();
+    if (res && typeof res === 'object') applyUpdaterState(res);
+    if (res && !res.ok) showToast(res.error || '启动安装程序失败', 'error');
+  }
   function bindSettingsEvents() {
     qsa('[data-settings-tab]').forEach((b) => b.addEventListener('click', () => { switchSettingsTab(b.dataset.settingsTab); playEffect('uiClick'); }));
     const toggleKey = $('btn-toggle-key'); if (toggleKey) toggleKey.addEventListener('click', () => { const inp = $('input-api-key'); if (!inp) return; const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; toggleKey.textContent = show ? '隐藏' : '显示'; toggleKey.setAttribute('aria-pressed', show ? 'true' : 'false'); });
@@ -2552,9 +2815,14 @@
     qsa('#opt-window-mode [data-mode]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); state.draft.windowMode = b.dataset.mode; qsa('#opt-window-mode [data-mode]').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.classList.toggle('is-active', on); }); playEffect('uiClick'); }));
     qsa('#opt-ai-delay [data-ai-delay]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); if (!AI_DELAY[b.dataset.aiDelay]) return; state.draft.aiDelay = b.dataset.aiDelay; syncDraftControls(); playEffect('uiOption'); }));
     qsa('#opt-form-settings [data-settings-form]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); state.draft.form = b.dataset.settingsForm === 'mature' ? 'mature' : 'q'; syncDraftControls(); playEffect('uiOption'); }));
+    qsa('#opt-coordinate-style [data-coordinate-style]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); if (!['numeric', 'letter', 'hanzi'].includes(b.dataset.coordinateStyle)) return; state.draft.coordinateStyle = b.dataset.coordinateStyle; syncDraftControls(); playEffect('uiOption'); }));
     const resSel = $('select-resolution'); if (resSel) resSel.addEventListener('change', () => { if (!state.draft) state.draft = initialDraft(); state.draft.resolution = resSel.value; });
     const getKey = $('btn-get-key'); if (getKey) getKey.addEventListener('click', () => state.api.openExternal(KEY_PAGE).then((r) => { if (!r || !r.ok) showToast((r && r.error) || '无法打开浏览器', 'warn'); }).catch(() => {}));
     const getKey2 = $('btn-get-key-about'); if (getKey2) getKey2.addEventListener('click', () => state.api.openExternal(KEY_PAGE).catch(() => {}));
+    const exportLogsBtn = $('btn-export-logs'); if (exportLogsBtn) exportLogsBtn.addEventListener('click', () => { playEffect('uiClick'); exportDiagnosticsLogs(); });
+    const checkUpdateBtn = $('btn-check-update'); if (checkUpdateBtn) checkUpdateBtn.addEventListener('click', checkUpdatesFromSettings);
+    const downloadUpdateBtn = $('btn-download-update'); if (downloadUpdateBtn) downloadUpdateBtn.addEventListener('click', downloadUpdateFromSettings);
+    const installUpdateBtn = $('btn-install-update'); if (installUpdateBtn) installUpdateBtn.addEventListener('click', installUpdateFromSettings);
     const modal = $('settings-modal'); if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) closeSettings(); });
   }
   function syncDraftControls() {
@@ -2562,6 +2830,7 @@
     qsa('#opt-window-mode [data-mode]').forEach((b) => { const on = b.dataset.mode === d.windowMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-ai-delay [data-ai-delay]').forEach((b) => { const on = b.dataset.aiDelay === (d.aiDelay || 'human'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-form-settings [data-settings-form]').forEach((b) => { const on = b.dataset.settingsForm === (d.form || 'q'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
+    qsa('#opt-coordinate-style [data-coordinate-style]').forEach((b) => { const on = b.dataset.coordinateStyle === (d.coordinateStyle || 'letter'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     const res = $('select-resolution'); if (res) res.value = d.resolution;
   }
 
@@ -2575,6 +2844,7 @@
     const landingReview = $('btn-landing-review'); if (landingReview) landingReview.addEventListener('click', () => { playEffect('uiOption'); openStudyRoot('menu'); });
     const landingLearn = $('btn-landing-learn'); if (landingLearn) landingLearn.addEventListener('click', () => { playEffect('uiOption'); openLearnRoot('hub'); });
     const landingRecords = $('btn-landing-records'); if (landingRecords) landingRecords.addEventListener('click', () => { playEffect('uiOption'); openStudyRoot('records'); });
+    const landingGithub = $('btn-landing-github'); if (landingGithub) landingGithub.addEventListener('click', () => { playEffect('uiClick'); if (state.api && typeof state.api.openExternal === 'function') state.api.openExternal(GITHUB_REPO_URL).then((r) => { if (!r || !r.ok) showToast((r && r.error) || '无法打开 GitHub 仓库', 'warn'); }).catch(() => showToast('无法打开 GitHub 仓库', 'warn')); });
     const lessonNext = $('btn-lesson-next'); if (lessonNext) lessonNext.addEventListener('click', () => { advanceLesson(); });
     const lessonExit = $('btn-lesson-exit'); if (lessonExit) lessonExit.addEventListener('click', () => { playEffect('uiClick'); exitLesson(false); });
     const setupBack = $('btn-setup-back'); if (setupBack) setupBack.addEventListener('click', () => { playEffect('uiClick'); state.titleView = 'landing'; renderTitleView(); });
@@ -2618,6 +2888,7 @@
     bindAnalysisDrag();
     const again = $('btn-again'); if (again) again.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); newGameFromCurrentSettings(); });
     const saveRecordBtn = $('btn-save-record'); if (saveRecordBtn) saveRecordBtn.addEventListener('click', () => { saveCurrentGameRecord(); });
+    const reviewGameBtn = $('btn-review-game'); if (reviewGameBtn) reviewGameBtn.addEventListener('click', () => { playEffect('uiClick'); reviewCurrentGame(); });
     const home = $('btn-result-home'); if (home) home.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); renderTitle(); });
     const minBtn = $('win-min'); if (minBtn) minBtn.addEventListener('click', () => state.api && state.api.minimizeWindow());
     const maxBtn = $('win-max'); if (maxBtn) maxBtn.addEventListener('click', () => state.api && state.api.toggleMaximizeWindow());
@@ -2627,10 +2898,24 @@
     const chatInput = $('chat-input'); if (chatInput) chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const text = chatInput.value; chatInput.value = ''; sendChatText(text, false); } });
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (state.settingsOpen) closeSettings();
-      else if (!$('nigiri-modal').hidden) closeNigiriModal();
-      else if (!$('resign-modal').hidden) setHidden($('resign-modal'), true);
+      if (state.settingsOpen) { e.preventDefault(); closeSettings(); }
+      else if ($('nigiri-modal') && !$('nigiri-modal').hidden) closeNigiriModal();
+      else if ($('resign-modal') && !$('resign-modal').hidden) setHidden($('resign-modal'), true);
       else if (state.gameMenuOpen) closeGameMenu();
+      else if (state.lesson) { e.preventDefault(); exitLesson(false); }
+      else if (state.screen === 'title' && state.titleView === 'setup') { e.preventDefault(); state.titleView = 'landing'; renderTitleView(); }
+      else if (state.screen === 'game' && state.game) {
+        const resultOverlay = $('result-overlay');
+        if (resultOverlay && !resultOverlay.hidden) {
+          e.preventDefault();
+          hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null;
+          switchScreen('title'); renderTitle();
+          return;
+        }
+        const ap = $('analysis-panel');
+        if (ap && !ap.hidden) { e.preventDefault(); hideAnalysis(); return; }
+        if (!state.aiThinking && !state.counting) { e.preventDefault(); openGameMenu(); }
+      }
     });
   }
 
@@ -2649,6 +2934,8 @@
   }
   function afterSplash() {
     state.appReady = true;
+    startRendererDiagnostics();
+    rendererLog('info', 'boot.ready', { version: state.info.version, windowMode: state.windowMode, boardSize: state.boardSize, difficulty: state.difficulty, captureMode: state.captureMode, themes: state.themes.length, memory: rendererMemory() });
     applyWindowChrome();
     const resume = new URLSearchParams(location.search).get('resume') === '1';
     if (resume && state.savedGame) { continueGame(); if (state.screen !== 'game') { switchScreen('title'); renderTitle(); } }
@@ -2670,8 +2957,9 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-      if (info) { state.info = { version: info.version || '0.6.1' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+        if (info) { state.info = { version: info.version || '0.7.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
+        syncLessonCoordinateStyle();
         state.savedGame = saved || null;
         if (manifests) {
           state.manifests = manifests;
@@ -2683,6 +2971,8 @@
         if (!state.backgrounds.some((b) => b.id === state.background)) state.background = state.backgrounds[0].id;
         applyWindowChrome(); initStaticImages(); applyBackground(); renderTitleCharacter(); renderTitle(); renderHud();
         if (api.onEngineStatus) api.onEngineStatus((s) => { if (s && typeof s === 'object') { state.engine = Object.assign(state.engine, s); renderHud(); } });
+        if (api.onUpdaterState) api.onUpdaterState((u) => applyUpdaterState(u));
+        if (api.updaterState) api.updaterState().then((u) => { if (u && u.status && u.status !== 'idle') applyUpdaterState(u); }).catch(() => {});
         state.booted = true;
         if (status) status.textContent = '';
         const remain = Math.max(0, 1900 - (Date.now() - state.bootStartedAt));
@@ -2703,6 +2993,7 @@
         return {
           screen: state.screen, gameId: state.gameId, form: state.form, difficulty: state.difficulty, boardSize: state.boardSize,
           colorMode: state.colorMode, theme: state.theme, background: state.background, windowMode: state.windowMode,
+          coordinateStyle: state.coordinateStyle, captureMode: state.captureMode,
           pending: state.pending, turn: g ? g.turn : null, moveNumber: g ? g.moveNumber : 0,
           historyLength: g ? g.history.length : 0, aiThinking: state.aiThinking, chatBusy: state.chatBusy,
           reactionInFlight: state.reactionInFlight,
@@ -2782,10 +3073,26 @@
         presentProposal(t, fb.line, fb.emotion, { blackWinrate: wr, blackLead: ld });
         return true;
       },
+      // 仅供 e2e：引擎内“提满 N 子立即获胜”的判定由单测覆盖，这里驱动结算/存档/复盘入口。
+      debugForceCaptureWinForTest: async function () {
+        const g = state.game; if (!g || !g.captureGoal || state.result || state.screen !== 'game') return false;
+        const goal = g.captureGoal;
+        g.captures[state.playerColor] = Math.max(g.captures[state.playerColor] || 0, goal);
+        g.result = { winner: state.playerColor, reason: 'capture', captured: goal, target: goal };
+        await finishGame();
+        return true;
+      },
+      // 仅供 e2e：在不访问真实 GitHub 的前提下验证更新面板各状态。
+      debugSetUpdaterStateForTest: function (view) {
+        applyUpdaterState(view);
+        return state.update;
+      },
     };
   }
 
   function init() {
+    window.addEventListener('error', (e) => rendererLog('error', 'window.error', { detail: String((e && e.message) || 'error').slice(0, 500), source: e && e.filename ? String(e.filename).split('/').pop() : '', line: (e && e.lineno) || 0 }));
+    window.addEventListener('unhandledrejection', (e) => rendererLog('error', 'unhandledrejection', { detail: String((e && e.reason && (e.reason.message || e.reason)) || 'rejection').slice(0, 500) }));
     exposeDebugApi();
     bindGlobalEvents();
     startBoot();

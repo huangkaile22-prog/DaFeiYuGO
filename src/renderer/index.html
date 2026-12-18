@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="study.css">
   <link rel="stylesheet" href="learn.css">
+  <link rel="stylesheet" href="puzzles.css">
 </head>
 <body>
 
@@ -43,7 +44,7 @@
       <button id="btn-splash-retry" class="btn splash-retry" type="button" hidden>重新连接</button>
       <p class="splash-skip" aria-hidden="true">轻点任意处跳过</p>
     </div>
-        <p id="splash-version" class="splash-version">v0.6.1 · 测试版本 · 作者QQ：2985039856</p>
+    <p id="splash-version" class="splash-version">v0.7.0 · 测试版本 · 作者QQ：2985039856</p>
   </section>
 
   <!-- ============================== 标题页 ============================== -->
@@ -67,10 +68,10 @@
               <button id="btn-landing-play" class="landing-btn landing-btn--primary" type="button">与大肥鱼对局</button>
             </div>
             <div class="landing-row">
-              <button id="btn-landing-review" class="landing-btn landing-btn--row" type="button">和大肥鱼复盘</button>
+              <button id="btn-landing-review" class="landing-btn landing-btn--row" type="button">与大肥鱼复盘</button>
             </div>
             <div class="landing-row">
-              <button id="btn-landing-learn" class="landing-btn landing-btn--row" type="button">和大肥鱼学棋</button>
+              <button id="btn-landing-learn" class="landing-btn landing-btn--row" type="button">与大肥鱼学棋</button>
             </div>
             <div class="landing-row">
               <button id="btn-landing-records" class="landing-btn landing-btn--row" type="button">我的棋谱</button>
@@ -81,6 +82,9 @@
             <div class="landing-row">
               <button id="btn-landing-exit" class="landing-btn landing-btn--row" type="button">退出</button>
             </div>
+          </div>
+          <div class="landing-github-row">
+            <button id="btn-landing-github" class="landing-github-btn" type="button" title="在浏览器打开大肥鱼GO的 GitHub 仓库"><span class="landing-github-star" aria-hidden="true">★</span><span>喜欢大肥鱼？去 GitHub 点个 Star</span></button>
           </div>
         </div>
 
@@ -105,6 +109,15 @@
               <button type="button" class="seg-btn" data-size="9" aria-pressed="false"><span>9 路</span><small>快棋</small></button>
               <button type="button" class="seg-btn" data-size="13" aria-pressed="false"><span>13 路</span><small>进阶</small></button>
               <button type="button" class="seg-btn" data-size="19" aria-pressed="false"><span>19 路</span><small>全局</small></button>
+            </div>
+          </div>
+
+          <div id="opt-capture-row" class="option-row" hidden>
+            <span class="option-label" id="label-capture-mode">玩法</span>
+            <div id="opt-capture-mode" class="seg seg--three" role="group" aria-labelledby="label-capture-mode">
+              <button type="button" class="seg-btn" data-capture-mode="normal" aria-pressed="false"><span>普通对局</span><small>围地取胜</small></button>
+              <button type="button" class="seg-btn" data-capture-mode="capture3" aria-pressed="false"><span>吃子 · 3 子</span><small>先提 3 子胜</small></button>
+              <button type="button" class="seg-btn" data-capture-mode="capture5" aria-pressed="false"><span>吃子 · 5 子</span><small>先提 5 子胜</small></button>
             </div>
           </div>
 
@@ -181,7 +194,7 @@
     </main>
 
     <footer class="title-footer-v03">
-            <span id="title-version">v0.6.1 · 测试版本</span>
+          <span id="title-version">v0.7.0 · 测试版本</span>
       <span class="foot-sep" aria-hidden="true">/</span>
       <span>作者QQ：2985039856</span>
     </footer>
@@ -358,6 +371,7 @@
         </div>
         <div class="result-actions">
           <button id="btn-again" class="btn btn-cinnabar btn-lg" type="button">再来一盘</button>
+          <button id="btn-review-game" class="btn btn-ink-outline btn-lg" type="button">让大肥鱼复盘这局</button>
           <button id="btn-save-record" class="btn btn-ink-outline btn-lg" type="button">保存棋谱</button>
           <button id="btn-result-home" class="btn btn-ink-outline btn-lg" type="button">回到棋室</button>
         </div>
@@ -508,6 +522,16 @@
               </div>
               <p class="field-hint">显示在复盘页胜率条的黑白方括号里，也会写进新保存的棋谱。</p>
             </div>
+
+            <div class="field">
+              <span class="field-label" id="label-coordinate-style">教程坐标类型</span>
+              <div id="opt-coordinate-style" class="seg seg--three" role="group" aria-labelledby="label-coordinate-style">
+                <button type="button" class="seg-btn" data-coordinate-style="numeric" aria-pressed="false"><span>数字-数字</span><small>3-3 / 4-4</small></button>
+                <button type="button" class="seg-btn" data-coordinate-style="letter" aria-pressed="false"><span>字母-数字</span><small>C3 / D4</small></button>
+                <button type="button" class="seg-btn" data-coordinate-style="hanzi" aria-pressed="false"><span>汉字数字</span><small>三-三 / 四-四</small></button>
+              </div>
+              <p class="field-hint">教程、提示和大肥鱼的固定讲解都会跟着切换；棋盘上的落点不变。默认「字母-数字」。</p>
+            </div>
           </section>
 
           <!-- 图像 -->
@@ -586,8 +610,33 @@
               </div>
             </div>
 
+            <div class="diagnostics-panel">
+              <div class="diagnostics-copy">
+                <strong>诊断日志</strong>
+                <p>运行日志实时写入本机日志目录（自动轮转，不含聊天原文与 API Key）。遇到长局卡顿、闪退或无法启动时，点右侧导出并把文件发给开发者。</p>
+              </div>
+              <div class="diagnostics-actions">
+                <button id="btn-export-logs" class="st-btn st-btn--paper" type="button">导出日志</button>
+                <span id="logs-export-status" class="diagnostics-status" role="status" aria-live="polite"></span>
+              </div>
+            </div>
+
+            <div id="update-panel" class="update-panel">
+              <div class="update-copy">
+                <strong>应用更新 <small id="update-version-label">v0.7.0</small></strong>
+                <p>从本项目的 GitHub Releases 检查最新正式版；下载后校验 SHA-256，再退出应用并静默安装。存档、棋谱与设置都会保留。</p>
+                <p id="update-status" class="update-status" role="status" aria-live="polite">点击「检查更新」查看是否有新版本。</p>
+                <p id="update-notes" class="update-notes" hidden></p>
+              </div>
+              <div class="update-actions">
+                <button id="btn-check-update" class="st-btn st-btn--paper" type="button">检查更新</button>
+                <button id="btn-download-update" class="st-btn st-btn--cinnabar" type="button" hidden>下载更新</button>
+                <button id="btn-install-update" class="st-btn st-btn--cinnabar" type="button" hidden>退出并安装</button>
+              </div>
+            </div>
+
             <dl class="about-list">
-              <div><dt>版本</dt><dd id="about-version">v0.6.1 · 测试版本</dd></div>
+              <div><dt>版本</dt><dd id="about-version">v0.7.0 · 测试版本</dd></div>
               <div><dt>作者</dt><dd>测试版本 · 作者QQ：2985039856</dd></div>
               <div><dt>棋力引擎</dt><dd>KataGo（中国规则，黑贴 7.5 目 / 让子贴 0.5 目）</dd></div>
               <div><dt>主题与素材</dt><dd>木与石、卡通（geovens）；素木（Fohristiwhirl）；转播棋盘、欢乐玻璃子（upsided）——来自 Sabaki 社区，遵循各主题许可并署名作者。角色与场景素材为项目原创。</dd></div>
@@ -663,6 +712,8 @@
   <div id="study-root" hidden></div>
   <!-- 和大肥鱼学棋：教程 / 死活题入口（learn.js 渲染） -->
   <div id="learn-root" hidden></div>
+  <!-- 死活题：题面预览、分类与本地答题（puzzles.js 渲染） -->
+  <div id="puzzle-root" hidden></div>
 
   <div id="toast" class="toast" role="status" aria-live="assertive"></div>
 
@@ -670,7 +721,8 @@
   <script src="../main/sgf.js"></script>
   <script src="../main/lessons.js"></script>
   <script src="study.js"></script>
-  <script src="learn.js"></script>
-  <script src="app.js"></script>
+ <script src="learn.js"></script>
+ <script src="puzzles.js"></script>
+ <script src="app.js"></script>
 </body>
 </html>

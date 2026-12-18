@@ -1,11 +1,11 @@
-# 大肥鱼GO v0.6.1
+# 大肥鱼GO v0.7.0
 
 一款和「大肥鱼娘」下棋的桌面围棋游戏：她嘴馋、好胜、偶尔撒娇悔棋，也会在你下错时偷笑。  
 **KataGo** 负责棋力、候选着法与形势/胜率判断；**DeepSeek**（使用你自己的 API Key，可选）负责把棋盘、完整棋谱、提子与局面说成她的话。没有 Key 也能完整下棋、复盘与保存棋谱，台词由内置本地台词兜底。
 
 > 本应用是非官方同人作品；DeepSeek、KataGo、Electron、効果音ラボ、Pocket Sound、Sabaki 主题作者与字体作者的权利归各自所有。  
-> 当前版本：**v0.6.1** · 测试版本 · 作者QQ：**2985039856**  
-> 版本说明：上一版 **v0.6.0** 已打标签（提交 `309004d`）；当前 **v0.6.1** 发布在 `main` 与标签 `v0.6.1`（不改动历史标签）。
+> 当前版本：**v0.7.0** · 测试版本 · 作者QQ：**2985039856**  
+> 版本说明：上一版 **v0.6.1** 已打标签（提交 `c11890c`）；当前 **v0.7.0** 发布在 `main` 与标签 `v0.7.0`（不改动历史标签）。GitHub 仓库：<https://github.com/huangkaile22-prog/DaFeiYuGO>；发布页与安装包：<https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.0>。
 
 ## 界面演示
 
@@ -32,6 +32,26 @@ Windows 10/11 x64。
 2. **收到的是 ZIP**：先右键 zip →「属性」→ 勾选底部「解除锁定」→「确定」，再「全部解压缩」到自己的文件夹，运行完整目录里的 `大肥鱼GO.exe` 或 `启动大肥鱼GO.cmd`。不要直接在压缩包预览里运行。已解压的目录可在 PowerShell 执行 `Get-ChildItem -LiteralPath '<解压目录>' -Recurse -File | Unblock-File`；也可逐个右键 exe →「属性」→ 勾选「解除锁定」。
 3. **收到的是安装包或单个 exe**：同样先尝试右键「属性」勾选「解除锁定」。若仍出现本提示，确认文件确实来自本项目的可信来源后，由用户自己点画面上的「更多信息」→「仍要运行」（只需放行一次）。**不要关闭 Defender SmartScreen / 实时保护，也不要添加注册表例外来绕过安全提示。**
 4. **永久消除且分发给别人也不应再被当作“无法识别”**：必须用 Windows 信任的 Authenticode 代码签名证书签名后重新打包、安装（OV/EV 证书或受信任的云签名服务；证书和私钥不入库）。自签名证书只适合本机测试，不能建立 SmartScreen 信誉，无法消除其他人的警告。仓库新增可选工具 [scripts/sign-release.ps1](scripts/sign-release.ps1)：传入 PFX 或当前用户证书库中的代码签名证书指纹后，依次签启动器、核心与安装包，并校验 `Status=Valid` 且带可信时间戳；`-VerifyOnly` 只检查。**本项目当前没有可用受信任证书，现有交付物未签名，本次也未伪造或跳过签名校验。**
+
+## v0.7.0 更新（15 项）
+
+1. **安装包识别旧版并干净覆盖**：`scripts/build-installer.nsi` 安装前先请求旧窗口关闭、结束旧核心进程，清理旧安装目录中的程序文件，并清理历史 electron-builder 模板的 GUID 卸载登记；用户数据（`%APPDATA%\大肥鱼GO`、旧名目录、存档/棋谱/设置/API Key）不触碰。也支持自定义旧目录（仅清理确实含本项目 `resources\app.asar` 标记的目录）。
+2. **应用内检查/下载/安装更新**：新增零依赖 `src/main/updater.js` 与设置 → 关于的「应用更新」面板。只读取本项目 GitHub 最新正式 Release，逐跳校验白名单与重定向；更新包先校验大小与 SHA-256，再退出应用、静默安装并自动重启新版。`update.json` 必须与 Release 资产同名、同大小、同哈希。
+3. **主菜单文案统一**：改为「与大肥鱼复盘」「与大肥鱼学棋」；复盘页菜单标题同步为「与大肥鱼复盘」，学棋页保持「与大肥鱼学棋」。
+4. **修正“拆一/拆二”与教程坐标**：第 12 课更名为「拆边与拆一」，空一路是拆一、空两路才是拆二，相关题面/反馈/固定话术全部纠正；新增设置「教程坐标类型」：数字-数字（`4-4`）、字母-数字（`D4`，默认，跳过 I）、汉字数字（`四-四`）。教程讲解、本地固定回答与提示词坐标随设置切换。
+5. **「我的棋谱」左侧工具**：全部/收藏切换与计数、按名称/黑白方/来源/路数搜索、行内星标收藏、行内重命名（空名拒绝、最多 60 字、收藏标记不丢）；对局保存棋谱名称改为 `[用户昵称]vs[大肥鱼] · MM-DD HH:mm`（保留时间后缀避免同名）。
+6. **首页 GitHub Star 按钮**：主菜单下方显示「★ 喜欢大肥鱼？去 GitHub 点个 Star」，通过主进程白名单只允许打开本项目 GitHub 仓库与 DeepSeek 官方页面。
+7. **结算直达复盘**：结算页新增「让大肥鱼复盘这局」，点击直接以本局棋谱进入复盘页（无需先保存到我的棋谱）；「再来一盘 / 保存棋谱 / 回到棋室」继续保留。
+8. **SGF 导出**：复盘页与「我的棋谱」每条记录均有「导出为 SGF」；对局/复盘导出写入 `GM/FF/CA/SZ/KM/GN/PB/PW` 与结果 `RE`（认输 `R`、吃子赛 `Capture`、数子差或 `0`），文件名清理 Windows 非法字符；测试与无界面模式可被 `DAFEIYU_TEST_EXPORT_DIR` 接管。
+9. **快捷键**：ESC 统一返回/关闭（设置、认输/让子/菜单、教学、死活题、对局菜单、结算层、复盘子窗口/复盘页等）；复盘页 `Ctrl+Z`（macOS 亦支持 `Cmd+Z`）撤销一手。
+10. **默认全屏**：新用户默认 `fullscreen`；旧版 schema v1 的默认 `window` 只一次性迁移为全屏，此后用户主动选择窗口模式仍保留。设置里仍可切换窗口/无边框/全屏。
+11. **9 路吃子模式**：开局页 9 路可选「普通 / 吃 3 子胜 / 吃 5 子胜」；提前达到目标即胜，结算显示「吃子胜」与提子数，吃子赛禁用「申请数子」与 AI 主动数子/认输协商。规则判定在 `GoGame` 内完成并持久化 `captureGoal`。
+12. **全量死活题题库**：`assets/tsumego/catalog.json` 收录 1016 个 SGF 解析出的 **7,258 条局面 / 19 分类 / 4 组**（古典、分级、经典合集、专项）；支持分类浏览、搜索/分页、主题棋盘与坐标类型、大肥鱼在旁提示/鼓励、区域提示→准确坐标→看答案→重做、答错重试、已解进度本地保存。2,476 题使用公开/参考首手（421 题显式 Correct，其余标注参考性质），4,782 题无答案时由本地 KataGo 现场计算首手；多解全部标出，逐节点摆子的 SDK 5 局面与 13 路 heart-go 均兼容。导入器 `scripts/import-tsumego.js` 可重复生成，来源/限制/授权提示见 [assets/tsumego/README.md](assets/tsumego/README.md)。
+13. **长局卡顿诊断**：新增 `src/main/logger.js`（JSONL、2 MiB×3 轮转、敏感字段/聊天正文默认脱敏、系统摘要），主进程 15 秒记录进程指标，渲染进程 1 秒事件循环延迟检测 + 15 秒心跳（画面、手数、AI 思考、待处理、存档定时器、DOM/堆等）；异常/未响应/崩溃/引擎失败均记录。设置 → 关于可「导出日志」为单个 txt（带系统信息，旧条目过多时明确标注截断）。未主动复现会导致卡死的极端长局，以免再次卡住本机。
+14. **整体 AI 难度降低一档**：KataGo 五档 `maxVisits/topN` 从 `24/6, 38/5, 60/3, 100/2, 160/1` 下调为 `12/8, 24/6, 38/5, 60/3, 100/2`；新「全力以赴」只到旧「认真」档，并只用访问数前 3 的候选；新「摸鱼」更轻、候选更宽。相关单测、冒烟断言与说明已同步。
+15. **验证与交付**：单测 **161/161**、真实 KataGo 冒烟 PASS、DeepSeek mock PASS、资产自检 134 项；真实 Electron e2e **234/234**（**49 张截图**），在开发版、打包版核心、启动器（强制 `ELECTRON_RUN_AS_NODE=1` 验证环境清理）与安装后分别运行。真实从本机已安装 v0.6.1 静默升级到 v0.7.0，校验旧残留清理、历史 GUID 卸载项清理、用户数据哈希不变；另验证静默卸载。交付物含免安装目录、ZIP、安装包与 `update.json`，详见 `deliverables/DaFeiYuGO-0.7.0-交付说明.txt`。
+
+> 授权提示：死活题目录中“开源”合集的部分现代汇编作品（赵治勋、李昌镐等）与上游说明的授权口径存在张力；本仓库收录的是用户提供的本地题库快照，**公开再分发/商用前请复核上游 LICENSE 与授权**。详见 `assets/tsumego/README.md` 第 6 节。
 
 ## 维护审查修复（2026-12-18，未改版本号、未重新打包）
 
@@ -118,28 +138,29 @@ Windows 10/11 x64。
 cd C:\Users\29850\Desktop\goniang\DafeiyuGo
 npm install
 npm start                 # 启动开发版（脚本会清理 ELECTRON_RUN_AS_NODE）
-npm test                  # 117 项规则/后端/台词/存储/教学单测
+npm test                  # 161 项规则/后端/台词/存储/教学/更新/日志/死活题单测
 npm run test:katago       # 真实 KataGo 冒烟
 npm run test:deepseek     # 本地 mock HTTP：提示词、模型列表、状态机
-npm run test:e2e          # 真实 Electron 窗口冒烟（维护修复后: 198 项；临时 userData）
+npm run test:e2e          # 真实 Electron 窗口冒烟（v0.7.0: 234 项 / 49 张截图；临时 userData）
 npm run pack              # 本地打包免安装目录
-npm run dist              # 打包 Windows NSIS 安装包（旧 electron-builder 模板）
+npm run dist              # （历史）electron-builder 模板；v0.5+ 实际用 scripts/build-installer.nsi + 缓存 makensis 3.0.4.1
 ```
 
 **本地验证（v0.6.1 发布时）**：单测 117/117；KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；真实 Electron e2e 193 项通过（开发版、打包版核心、启动器与安装后均验证过，成品与日志不入库）。
-**本地验证（维护修复后，2026-12-18）**：单测 117/117；KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；资产自检 134 项；开发版真实 Electron e2e **198/198**（`test-results/maintenance-fix2-v061-e2e.log`，40 张截图）。修复后的源码尚未重新打包，打包版/启动器/安装后 e2e 待在下次交付时重跑。e2e 可用 `DAFEIYU_SHOT_DIR` 指定截图输出目录。CI/本地自动测试默认不访问真实 DeepSeek；真实调用只会在用户填了自己的 Key 后发生。e2e 默认使用「人类」落子速度：会真实等待 1–5 秒再让 AI 应手，并断言“人类速度下 AI 不会立即落子”。
+**本地验证（v0.7.0，2026-12-18）**：单测 161/161；真实 KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；资产自检 134 项；真实 Electron e2e **234/234、49 张截图**（开发版、打包版核心、启动器、安装后分别通过）。e2e 可用 `DAFEIYU_TEST_DIR`、`DAFEIYU_SHOT_DIR`、`DAFEIYU_TEST_EXPORT_DIR`、`DAFEIYU_TEST_LOGS_DIR` 指定临时数据/截图/SGF 导出/日志导出目录（均在 `--smoke-test` 下生效）。测试默认不访问真实 DeepSeek；仅测试 mock 更新状态，不实际下载更新包；真实 GitHub Release 检查在发布后单独验证。**本机环境注意**：DSH 工作区目录带 Low integrity 标签，直接运行工作区里的 NSIS 安装包会继承 Low IL，无法写 HKCU/升级；测试时把安装包复制到普通 `%TEMP%`（Medium）再运行（新交付物也已将完整性标签设为 Medium）。这不是安装包逻辑问题；应用内更新由主进程 `spawn` 执行安装包。e2e 默认使用「人类」落子速度，会真实等待 1–5 秒让 AI 应手。
 
 ## 目录
 
 ```
-src/main/         main.js / preload.js / go-engine.js / katago.js / deepseek.js / dialogue.js / storage.js / sgf.js / lessons.js
-src/renderer/     index.html / styles.css / app.js / study.js / study.css / learn.js / learn.css
+src/main/         main.js / preload.js / go-engine.js / katago.js / deepseek.js / dialogue.js / storage.js / sgf.js / lessons.js / logger.js / updater.js
+src/renderer/     index.html / styles.css / app.js / study.js / study.css / learn.js / learn.css / puzzles.js / puzzles.css
 assets/art/       角色立绘、表情、场景、图标、底板、棋具
 assets/icons/     app 图标（icon.ico/icon.png）、开屏 logo
 assets/themes/    6 套棋盘棋子主题（+ LICENSE / ATTRIBUTION）
 assets/backgrounds/ 8 张棋室背景 + index.json
 assets/fonts/     霞鹜文楷（Regular + Medium 存为 Bold）、马善政楷体 + OFL 文本
 assets/sounds/    10 个音效 + 反应语音 + manifest / ATTRIBUTION-v0.3.md
+assets/tsumego/   死活题 catalog.json（7,258 题）与来源/授权/答案规则 README（导入器 scripts/import-tsumego.js 生成）
 vendor/katago/runtime/ KataGo exe / DLL / b10c128 模型 / cfg
 docs/             CONTRACT.md / ARCHITECTURE.md / CHANGELOG.md / screenshots/home.png（首页演示）
 scripts/          启动器、build-installer.nsi、资产/音频处理、after-pack 图标版本写入、自检脚本
@@ -156,7 +177,9 @@ test/             单测、引擎冒烟、DeepSeek mock、Electron e2e
 - v0.6.1 的「和大肥鱼学棋」有 15 节课（覆盖课程大纲 21 个知识点，棋盘/坐标/星位、气、提子、禁着点、打吃逃跑、打劫、眼与死活、数子、布局、守角、挂角、拆边、星位定式与点三三、小目与无忧角、定式原则），0 基课程首课为 9 路/13 路棋盘互动 + 随堂选择题，部分理论课（打劫、守角、挂角、星位定式、小目、定式原则）以选择题为主、棋盘只作定位/落子演示；“死活题”按钮仍灰显占位。答题/落子答对 1.4 秒后自动进下一步（小节仍点「完成课程」），答错 1.5 秒后重出本题/重新摆子；不记录分数与学习进度。随堂弹窗默认贴棋盘右侧，可按住顶部拖动，窗口过窄时可能需手动拖开；拖动位置只在当前课程内保留。教学提问无 Key/异常/跑题走本地固定话术（术语解释 + 当前题提示），不是自由问答；真实 DeepSeek 仍按课程提示词回答并强制 decision=none。复盘页内置的“新棋盘与导入”已按用户要求移除；新建棋盘只能从复盘入口的「新建棋谱」（19 路）或「我的棋谱」进入复盘，导入 SGF 走「打开棋谱」或「我的棋谱 → 导入外部棋谱」。复盘/新建棋盘的初始主题取自当前设置（复盘页内没有切换主题按钮，需在首页或对局菜单的设置中切换）。大肥鱼“只剩一口气”棋块来自本地棋局 `g.board` 与提示词数据；模型回复若出现饭桌联想会被守卫替换为本地台词，但真实 DeepSeek 的语义仍可能受模型版本影响。昵称输入最多 12 字；导入 SGF 的 `PB/PW` 与棋谱记录的 `blackName/whiteName` 最多 24 字；记录名 `[A]vs[B]` 仅作为无 PB/PW 时的回退解析。按钮音效为 numpy 新合成的极短高频点击声（ui-click 0.055s / ui-option 0.075s），未做人工试听。
 - 自绘标题栏的鼠标拖动、双击最大化、边缘缩放及全屏切换设置未做完整自动化 e2e；全屏时标题栏隐藏，需从设置/对局菜单切回窗口。13/19 路整局流程、AI 主动请求悔棋后的完整 UI 协商未全部重跑 e2e。
 - 音效/语音只做格式、清单、引用完整性校验，未做真实人工听感验收。
-- 安装包与程序未做数字签名（SmartScreen 可能拦截）；仓库不包含打包好的免安装版/安装包；轻量 NSIS 安装包已在作者本地的临时目录验证过向导打开、静默安装、安装后运行与卸载清理，但是否在所有杀毒软件/系统策略下都能打开仍取决于本机环境。2026-12-18 新增可选签名工具 `scripts/sign-release.ps1`，但作者尚未提供受信任证书，当前交付物保持未签名。
+- 安装包与程序未做数字签名（SmartScreen 可能拦截）；仓库不包含打包好的免安装版/安装包；v0.7.0 轻量 NSIS 安装包已验证真实旧版升级、静默安装、安装后运行与卸载清理，但是否在所有杀毒软件/系统策略下都能打开仍取决于本机环境。2026-12-18 新增可选签名工具 `scripts/sign-release.ps1`，但作者尚未提供受信任证书，当前交付物保持未签名。**应用内更新因此仍可能触发 SmartScreen；务必只从本项目 GitHub Releases 获取安装包与 `update.json`。** 本机测试时 `github.com` 直连不稳定（`api.github.com` 正常），下载大安装包失败时请稍后重试或手动下载 Release 资产。
+- **死活题（v0.7.0）**：全部 7,258 条为本地题库快照，题库中“经典合集”的现代汇编作品（赵治勋、李昌镐等）在公开分发/商业化前需复核授权。部分题目只有题面或参考变化、没有官方正误标注：`answerType=explicit-correct` 仅 421 题，`reference-*` 1,476+408+171=2,055 题按未标 TR/顶层变化/主线取参考首手（不保证唯一正解），`none` 4,782 题用本地 KataGo 180 visits 现算一手仅作参考，不等于死活正解；`sdk-04` 为四角合盘仍按一个局面导入。`GoGame` 按中国规则禁自杀/全局同形，但对于题目初始局面之外的历史同形、劫材与死活终局不作专业判定。已完成答题进度只保存在当前设备 localStorage，不跨设备同步；重装/清理浏览器数据会丢失。动态首手计算需要 KataGo 就绪（约 0.1–2 秒），不会上传题库或棋盘。
+- **长局诊断（v0.7.0）**：没有主动复现或强行跑可能导致本机卡死的极端长局；仅以自动心跳/事件循环延迟指标、日志轮转、脱敏与导出覆盖。日志可能包含棋盘尺寸、手数、耗时、文件路径与错误堆栈；聊天原文、消息/提示词/讲解正文默认不记录（`[chat content omitted]`），API Key/Token/密码等敏感键和常见格式会脱敏，但导出前仍建议自行检查是否含不希望分享的本机路径。默认日志位于 `%APPDATA%\大肥鱼GO\logs\main.log`（2 MiB×3 轮转），设置内可导出最近保留内容（默认上限 2 MiB，超出会明确标注省略条目）。更新包校验只保证来自本项目 Release 且与清单/资产哈希一致；无代码签名时不能替代系统级来源与安全判断。
 - 仓库跟踪源码、核心资产、字体、音效、脚本、文档与 KataGo runtime；node_modules、打包产物、测试截图/日志与依赖下载缓存不入库。v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.5.1、v0.6.0、v0.6.1 均已打标签，历史标签未改动。
 
 ## 授权与致谢

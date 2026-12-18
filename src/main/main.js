@@ -1,10 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage, dialog, net } = require('electron');
+const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
+const { AppLogger } = require('./logger');
 
 const isSmoke = process.argv.includes('--smoke-test');
 let smokeDir = null;
@@ -24,6 +26,14 @@ let store = null;
 let engine = null;
 let dialogue = null;
 let engineStartPromise = null;
+let logger = null;
+let metricsTimer = null;
+let lastMetricLogAt = 0;
+let tsumegoCatalogCache = null;
+let updater = null;
+let pendingUpdate = null;
+let updaterState = { status: 'idle', currentVersion: '', info: null, progress: null, downloaded: null, error: null };
+let updaterCheckStarted = false;
 
 const RESOLUTIONS = {
   '1360x860': [1360, 860],
@@ -184,10 +194,222 @@ function migrateLegacyUserData() {
 
 function initServices() {
   migrateLegacyUserData();
+  initLogger();
   const { Store } = require('./storage');
   const { DialogueService } = require('./dialogue');
   store = new Store({ dir: app.getPath('userData'), safeStorage });
   dialogue = new DialogueService({ store });
+  appLog('info', 'app', 'services.ready', { version: app.getVersion(), userData: app.getPath('userData') });
+  try {
+    const { Updater } = require('./updater');
+    updater = new Updater({
+      currentVersion: app.getVersion(),
+      downloadDir: path.join(app.getPath('userData'), 'updates'),
+      fetchImpl: globalThis.fetch,
+    });
+    updaterState.currentVersion = app.getVersion();
+  } catch (err) {
+    updater = null;
+    appLog('warn', 'updater', 'init.failed', { error: err });
+  }
+}
+
+function initLogger() {
+  try {
+    logger = new AppLogger({
+      dir: path.join(app.getPath('userData'), 'logs'),
+      appVersion: app.getVersion(),
+      appName: '大肥鱼GO',
+      isPackaged: app.isPackaged,
+      level: 'info',
+      autoSystemSummary: false,
+    });
+    logger.writeSystemSummary({
+      mainPid: process.pid,
+      versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
+      platform: process.platform,
+      arch: process.arch,
+      userData: app.getPath('userData'),
+    });
+    appLog('info', 'app', 'logger.ready', { logDir: path.join(app.getPath('userData'), 'logs') });
+  } catch (err) {
+    logger = null;
+    console.error('[logger] init failed:', safeError(err));
+  }
+}
+
+function appLog(level, scope, event, data) {
+  if (!logger) return;
+  try {
+    const fn = typeof logger[level] === 'function' ? logger[level] : logger.info;
+    fn.call(logger, scope, event, data && typeof data === 'object' ? data : { detail: String(data || '') });
+  } catch { /* 日志失败不能影响游戏 */ }
+}
+
+function startMetricsLogging() {
+  if (metricsTimer) return;
+  metricsTimer = setInterval(() => {
+    if (!logger) return;
+    try {
+      const metrics = app.getAppMetrics().map((m) => ({
+        pid: m.pid,
+        type: m.type,
+        cpu: m.cpu && Number.isFinite(m.cpu.percentCPUUsage) ? Math.round(m.cpu.percentCPUUsage * 10) / 10 : null,
+        workingSetKB: m.memory && m.memory.workingSetSize ? m.memory.workingSetSize : null,
+        privateBytesKB: m.memory && m.memory.privateBytes ? m.memory.privateBytes : null,
+      }));
+      appLog('info', 'diagnostics', 'app.metrics', { uptimeSec: Math.round(process.uptime()), processes: metrics });
+      lastMetricLogAt = Date.now();
+    } catch (err) {
+      appLog('warn', 'diagnostics', 'metrics.failed', { error: err });
+    }
+  }, 15000);
+  if (typeof metricsTimer.unref === 'function') metricsTimer.unref();
+}
+
+function updaterPublicState() {
+  return {
+    status: updaterState.status || 'idle',
+    currentVersion: updaterState.currentVersion || app.getVersion(),
+    info: updaterState.info || null,
+    progress: updaterState.progress || null,
+    downloaded: updaterState.downloaded || null,
+    error: updaterState.error || null,
+  };
+}
+
+function broadcastUpdaterState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try { mainWindow.webContents.send('updater:state-changed', updaterPublicState()); } catch { /* 窗口关闭中 */ }
+}
+
+function summarizeUpdateResult(result) {
+  const r = result && typeof result === 'object' ? result : {};
+  const rel = r.release && typeof r.release === 'object' ? r.release : null;
+  return {
+    available: !!r.updateAvailable,
+    status: r.status || 'unknown',
+    reason: r.reason || null,
+    latestVersion: r.latestVersion || null,
+    notes: typeof r.notes === 'string' ? r.notes.slice(0, 1200) : '',
+    release: rel ? { tag: rel.tag || '', name: rel.name || '', url: rel.url || '', publishedAt: rel.publishedAt || null } : null,
+    asset: r.asset ? { name: r.asset.name || '', size: r.asset.size || 0, sha256: r.asset.sha256 || '' } : null,
+  };
+}
+
+let updaterCheckPromise = null;
+async function checkForUpdates(auto) {
+  if (!updater) return { ok: false, error: '更新模块尚未就绪', code: 'NOT_READY' };
+  if (updaterState.status === 'downloading' || updaterState.status === 'installing') {
+    return { ok: false, error: '当前正在处理更新，请稍候', code: 'BUSY' };
+  }
+  if (updaterCheckPromise) return updaterCheckPromise;
+  pendingUpdate = null;
+  updaterState = { status: 'checking', currentVersion: app.getVersion(), info: updaterState.info, progress: null, downloaded: null, error: null };
+  appLog('info', 'updater', 'check.start', { auto: !!auto, currentVersion: app.getVersion() });
+  broadcastUpdaterState();
+  updaterCheckPromise = (async () => {
+    try {
+      const result = await updater.checkForUpdate();
+      const info = summarizeUpdateResult(result);
+      if (info.available) {
+        pendingUpdate = result;
+        updaterState.status = 'available';
+      } else {
+        updaterState.status = info.status === 'ignored' ? 'ignored' : 'up-to-date';
+      }
+      updaterState.info = info;
+      updaterState.error = null;
+      appLog('info', 'updater', 'check.done', { available: info.available, latestVersion: info.latestVersion, status: info.status, reason: info.reason });
+      broadcastUpdaterState();
+      return { ok: true, ...updaterPublicState() };
+    } catch (err) {
+      updaterState.status = 'error';
+      updaterState.info = null;
+      updaterState.error = (err && err.message) || '检查更新失败，请稍后再试。';
+      appLog('warn', 'updater', 'check.failed', { code: err && err.code, error: err });
+      broadcastUpdaterState();
+      return { ok: false, ...updaterPublicState(), code: err && err.code };
+    }
+  })();
+  try { return await updaterCheckPromise; } finally { updaterCheckPromise = null; }
+}
+
+let updaterDownloadPromise = null;
+async function downloadPendingUpdate() {
+  if (!updater || !pendingUpdate || !pendingUpdate.updateAvailable) return { ok: false, error: '请先检查并确认有可用更新。' };
+  if (updaterDownloadPromise) return updaterDownloadPromise;
+  if (updaterState.status === 'installing') return { ok: false, error: '正在安装更新，请稍候。' };
+  updaterState.status = 'downloading';
+  updaterState.error = null;
+  updaterState.progress = { phase: 'download', loaded: 0, total: pendingUpdate.asset ? pendingUpdate.asset.size : 0, percent: 0, reused: false };
+  broadcastUpdaterState();
+  appLog('info', 'updater', 'download.start', { version: pendingUpdate.latestVersion, asset: pendingUpdate.asset && pendingUpdate.asset.name, size: pendingUpdate.asset && pendingUpdate.asset.size });
+  updaterDownloadPromise = (async () => {
+    try {
+      let lastBroadcastAt = 0;
+      const dl = await updater.downloadUpdate(pendingUpdate, {
+        onProgress(ev) {
+          updaterState.progress = { phase: ev.phase, loaded: ev.loaded, total: ev.total, percent: ev.percent, reused: !!ev.reused };
+          const now = Date.now();
+          if (now - lastBroadcastAt >= 120 || ev.phase !== 'download' || ev.percent >= 100) { lastBroadcastAt = now; broadcastUpdaterState(); }
+        },
+      });
+      updaterState.status = 'downloaded';
+      updaterState.progress = { phase: 'done', loaded: dl.size, total: dl.size, percent: 100, reused: !!dl.reused };
+      updaterState.downloaded = { fileName: dl.fileName, size: dl.size, sha256: dl.sha256, reused: !!dl.reused, version: dl.version };
+      updaterState.error = null;
+      appLog('info', 'updater', 'download.done', { version: dl.version, size: dl.size, reused: !!dl.reused });
+      broadcastUpdaterState();
+      return { ok: true, ...updaterPublicState() };
+    } catch (err) {
+      updaterState.status = 'error';
+      updaterState.progress = null;
+      updaterState.error = (err && err.message) || '下载更新失败，请稍后再试。';
+      appLog('warn', 'updater', 'download.failed', { code: err && err.code, error: err });
+      broadcastUpdaterState();
+      return { ok: false, ...updaterPublicState(), code: err && err.code };
+    }
+  })();
+  try { return await updaterDownloadPromise; } finally { updaterDownloadPromise = null; }
+}
+
+let updaterInstallPromise = null;
+async function installPendingUpdate() {
+  if (!updater || !pendingUpdate || !updaterState.downloaded) return { ok: false, error: '还没有已下载并校验通过的更新包。' };
+  if (process.platform !== 'win32') return { ok: false, error: '当前仅支持在 Windows 内安装更新。' };
+  if (updaterInstallPromise) return updaterInstallPromise;
+  updaterInstallPromise = (async () => {
+    try {
+      const { sha256File } = require('./updater');
+      const filePath = updater.downloadPathFor(pendingUpdate.manifest.asset);
+      const stat = await fs.promises.stat(filePath);
+      if (stat.size !== pendingUpdate.asset.size) throw new Error('更新包大小与发布信息不一致，请重新下载。');
+      const hash = await sha256File(filePath);
+      if (hash.toLowerCase() !== pendingUpdate.manifest.sha256.toLowerCase()) throw new Error('更新包 SHA-256 校验失败，已拒绝安装，请重新检查更新。');
+      updaterState.status = 'installing';
+      updaterState.error = null;
+      appLog('info', 'updater', 'install.spawn', { version: pendingUpdate.latestVersion, fileName: pendingUpdate.asset.name, size: stat.size });
+      broadcastUpdaterState();
+      const child = spawn(filePath, ['/S', '/UPDATE'], {
+        detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(filePath),
+        env: Object.assign({}, process.env, { DAFEIYU_UPDATE: '1' }),
+      });
+      child.once('error', (err) => { appLog('error', 'updater', 'install.spawn.failed', { error: err }); });
+      child.unref();
+      setTimeout(() => { app.quit(); }, 500);
+      return { ok: true, ...updaterPublicState() };
+    } catch (err) {
+      updaterState.status = 'error';
+      updaterState.downloaded = null;
+      updaterState.progress = null;
+      updaterState.error = (err && err.message) || '安装更新失败，请重新下载后再试。';
+      appLog('error', 'updater', 'install.failed', { error: err });
+      broadcastUpdaterState();
+      return { ok: false, ...updaterPublicState() };
+    }
+  })();
+  try { return await updaterInstallPromise; } finally { updaterInstallPromise = null; }
 }
 
 function getWindowConfig() {
@@ -197,7 +419,7 @@ function getWindowConfig() {
   } catch {
     settings = {};
   }
-  const windowMode = ['window', 'fullscreen', 'frameless'].includes(settings.windowMode) ? settings.windowMode : 'window';
+  const windowMode = ['window', 'fullscreen', 'frameless'].includes(settings.windowMode) ? settings.windowMode : 'fullscreen';
   const [width, height] = RESOLUTIONS[settings.resolution] || RESOLUTIONS['1360x860'];
   // v0.3：所有窗口模式都用应用自绘标题栏（不再显示 Windows 原生顶栏）。
   return { windowMode, width, height, framed: false };
@@ -231,6 +453,7 @@ function createWindow(options = {}) {
   win.__framed = false;
   win.__windowMode = cfg.windowMode;
   mainWindow = win;
+  appLog('info', 'window', 'window.created', { windowMode: cfg.windowMode, width: cfg.width, height: cfg.height });
 
   win.once('ready-to-show', () => {
     if (isSmoke) {
@@ -245,8 +468,22 @@ function createWindow(options = {}) {
   });
 
   const contents = win.webContents;
+  contents.on('render-process-gone', (_event, details) => {
+    appLog('error', 'window', 'renderer.gone', {
+      reason: details && details.reason, exitCode: details && details.exitCode, windowId: win.id,
+    });
+  });
+  contents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level < 2) return;
+    appLog(level >= 3 ? 'error' : 'warn', 'renderer-console', 'console.message', {
+      level: level, detail: String(message || '').slice(0, 1200), source: path.basename(String(sourceId || '')), line: line,
+    });
+  });
+  win.on('unresponsive', () => appLog('warn', 'window', 'window.unresponsive', { seconds: Math.round((Date.now() - lastMetricLogAt) / 1000) }));
+  win.on('responsive', () => appLog('info', 'window', 'window.responsive', {}));
   const indexFile = path.join(__dirname, '..', 'renderer', 'index.html');
   const indexUrl = pathToFileURL(indexFile).href;
+  contents.on('did-finish-load', () => appLog('info', 'window', 'window.loaded', { windowId: win.id }));
 
   contents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternal(url)) shell.openExternal(url).catch(() => {});
@@ -324,7 +561,11 @@ async function runSmokeTest() {
 function isAllowedExternal(url) {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === 'platform.deepseek.com';
+    if (u.protocol !== 'https:') return false;
+    if (u.hostname === 'platform.deepseek.com') return true;
+    if (u.hostname !== 'github.com') return false;
+    const p = u.pathname.replace(/\/+$/, '').toLowerCase();
+    return p === '/huangkaile22-prog/dafeiyugo' || p.startsWith('/huangkaile22-prog/dafeiyugo/');
   } catch {
     return false;
   }
@@ -346,12 +587,88 @@ function safeError(err) {
   return msg.length > 240 ? msg.slice(0, 240) + '…' : msg;
 }
 
+function safeExportFileName(raw, fallback) {
+  let base = String(raw === undefined || raw === null ? '' : raw)
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  base = Array.from(base).slice(0, 80).join('') || fallback || '棋谱';
+  return base;
+}
+
+async function exportSgfFile(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const text = typeof p.text === 'string' ? p.text : '';
+  if (!text || text.length > 2000000) return { ok: false, error: 'SGF 内容为空或过大。' };
+  let fileName = safeExportFileName(p.suggestedName, '棋谱');
+  if (!/\.sgf$/i.test(fileName)) fileName += '.sgf';
+  try {
+    let target = '';
+    const testDir = isSmoke && process.env.DAFEIYU_TEST_EXPORT_DIR ? process.env.DAFEIYU_TEST_EXPORT_DIR : '';
+    if (testDir) {
+      fs.mkdirSync(testDir, { recursive: true });
+      target = path.join(testDir, fileName);
+    } else {
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: '导出为 SGF',
+        defaultPath: path.join(app.getPath('documents'), fileName),
+        filters: [{ name: 'SGF 棋谱', extensions: ['sgf'] }],
+      });
+      if (result.canceled || !result.filePath) return { ok: true, canceled: true };
+      target = /\.sgf$/i.test(result.filePath) ? result.filePath : result.filePath + '.sgf';
+    }
+    await fs.promises.writeFile(target, text, 'utf8');
+    return { ok: true, canceled: false, fileName: path.basename(target), path: target };
+  } catch (err) {
+    return { ok: false, error: '导出 SGF 失败：' + safeError(err) };
+  }
+}
+
 function readJsonAsset(rel) {
   try {
     return JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'assets', rel), 'utf8'));
   } catch {
     return null;
   }
+}
+
+async function exportLogFile() {
+  if (!logger) return { ok: false, error: '日志系统尚未就绪。' };
+  try {
+    const bundle = logger.exportLogs();
+    if (!bundle || bundle.ok !== true) return { ok: false, error: '生成日志导出文件失败。' };
+    let target = '';
+    const testDir = isSmoke && process.env.DAFEIYU_TEST_LOGS_DIR ? process.env.DAFEIYU_TEST_LOGS_DIR : '';
+    if (testDir) {
+      fs.mkdirSync(testDir, { recursive: true });
+      target = path.join(testDir, bundle.filename);
+    } else {
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: '导出诊断日志',
+        defaultPath: path.join(app.getPath('documents'), bundle.filename),
+        filters: [{ name: '诊断日志', extensions: ['txt'] }],
+      });
+      if (result.canceled || !result.filePath) return { ok: true, canceled: true };
+      target = result.filePath;
+    }
+    await fs.promises.writeFile(target, bundle.text, 'utf8');
+    return {
+      ok: true, canceled: false, fileName: path.basename(target), path: target,
+      bytes: Buffer.byteLength(bundle.text, 'utf8'), truncated: !!bundle.truncated,
+    };
+  } catch (err) {
+    return { ok: false, error: '导出日志失败：' + safeError(err) };
+  }
+}
+
+function getTsumegoCatalog() {
+  if (tsumegoCatalogCache) return tsumegoCatalogCache;
+  const file = path.join(app.getAppPath(), 'assets', 'tsumego', 'catalog.json');
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!parsed || !Array.isArray(parsed.puzzles) || !parsed.puzzles.length) throw new Error('死活题题库为空或格式无效');
+  tsumegoCatalogCache = parsed;
+  return parsed;
 }
 
 function registerIpc() {
@@ -364,6 +681,34 @@ function registerIpc() {
       hasApiKey: settings.hasApiKey,
       engine: scanEngineState(),
     };
+  });
+  ipcMain.on('logs:renderer', (_event, payload) => {
+    if (!logger || !payload || typeof payload !== 'object') return;
+    const level = ['debug', 'info', 'warn', 'error'].includes(payload.level) ? payload.level : 'info';
+    const scope = String(payload.scope || 'renderer').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) || 'renderer';
+    const event = String(payload.event || 'event').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80) || 'event';
+    const data = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : {};
+    appLog(level, scope, event, data);
+  });
+  ipcMain.handle('logs:export', () => exportLogFile());
+  ipcMain.handle('logs:status', () => {
+    if (!logger) return { ok: false, error: '日志系统尚未就绪。' };
+    try {
+      const s = logger.getStatus();
+      return { ok: true, dir: s.dir, fileName: path.basename(s.file || 'main.log'), fileCount: Array.isArray(s.files) ? s.files.length : 0, totalBytes: s.totalBytes || 0 };
+    } catch (err) { return { ok: false, error: safeError(err) }; }
+  });
+  ipcMain.handle('updater:state', () => updaterPublicState());
+  ipcMain.handle('updater:check', () => checkForUpdates(false));
+  ipcMain.handle('updater:download', () => downloadPendingUpdate());
+  ipcMain.handle('updater:install', () => installPendingUpdate());
+  ipcMain.handle('tsumego:catalog', () => {
+    try {
+      return getTsumegoCatalog();
+    } catch (err) {
+      appLog('error', 'tsumego', 'catalog.load.failed', { error: err });
+      return { ok: false, error: '读取死活题题库失败：' + safeError(err) };
+    }
   });
 
   ipcMain.handle('settings:get', () => store.getSettings());
@@ -423,30 +768,50 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('export:sgf', (_event, payload) => exportSgfFile(payload));
+
   ipcMain.handle('engine:status', () => scanEngineState());
 
   ipcMain.handle('engine:analyze', async (_event, req) => {
+    const started = Date.now();
+    const r = req && typeof req === 'object' ? req : {};
     try {
       const eng = await ensureEngineReady();
-      return await eng.analyze(req || {});
+      const result = await eng.analyze(req || {});
+      appLog(result && result.ok === false ? 'warn' : 'info', 'engine', 'analyze.done', {
+        ok: !!(result && result.ok), elapsedMs: Date.now() - started, boardSize: r.boardSize, moveCount: Array.isArray(r.moves) ? r.moves.length : 0, maxVisits: r.maxVisits,
+      });
+      return result;
     } catch (err) {
+      appLog('error', 'engine', 'analyze.failed', { elapsedMs: Date.now() - started, error: err });
       return { ok: false, error: safeError(err) };
     }
   });
 
   ipcMain.handle('engine:move', async (_event, req) => {
+    const started = Date.now();
+    const r = req && typeof req === 'object' ? req : {};
     try {
       const eng = await ensureEngineReady();
-      return await eng.getMove(req || {});
+      const result = await eng.getMove(req || {});
+      appLog(result && result.ok === false ? 'warn' : 'info', 'engine', 'move.done', {
+        ok: !!(result && result.ok), elapsedMs: Date.now() - started, boardSize: r.boardSize, moveCount: Array.isArray(r.moves) ? r.moves.length : 0, difficulty: r.difficulty,
+      });
+      return result;
     } catch (err) {
+      appLog('error', 'engine', 'move.failed', { elapsedMs: Date.now() - started, error: err });
       return { ok: false, error: safeError(err) };
     }
   });
 
   ipcMain.handle('ai:reaction', async (_event, payload) => {
+    const started = Date.now();
     try {
-      return await dialogue.reaction(payload || {});
+      const result = await dialogue.reaction(payload || {});
+      appLog('info', 'ai', 'reaction.done', { elapsedMs: Date.now() - started, ok: !!(result && result.ok), source: result && result.source, event: payload && payload.event });
+      return result;
     } catch (err) {
+      appLog('error', 'ai', 'reaction.failed', { elapsedMs: Date.now() - started, error: err });
       return {
         ok: false,
         source: 'fallback',
@@ -459,9 +824,13 @@ function registerIpc() {
   });
 
   ipcMain.handle('ai:chat', async (_event, payload) => {
+    const started = Date.now();
     try {
-      return await dialogue.chat(payload || {});
+      const result = await dialogue.chat(payload || {});
+      appLog('info', 'ai', 'chat.done', { elapsedMs: Date.now() - started, ok: !!(result && result.ok), source: result && result.source, decision: result && result.decision, replyLength: result && typeof result.reply === 'string' ? result.reply.length : 0 });
+      return result;
     } catch (err) {
+      appLog('error', 'ai', 'chat.failed', { elapsedMs: Date.now() - started, error: err });
       return {
         ok: false,
         source: 'fallback',
@@ -496,7 +865,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:openExternal', async (_event, url) => {
-    if (!isAllowedExternal(url)) return { ok: false, error: '仅支持打开 DeepSeek 官方页面' };
+    if (!isAllowedExternal(url)) return { ok: false, error: '仅支持打开 DeepSeek 官方页面或本项目 GitHub 仓库' };
     try {
       await shell.openExternal(url);
       return { ok: true };
@@ -551,6 +920,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    appLog('info', 'app', 'second-instance', {});
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -564,25 +934,38 @@ if (!gotLock) {
     registerIpc();
     createWindow();
     startEngineInBackground();
+    startMetricsLogging();
+    if (!isSmoke) {
+      const timer = setTimeout(() => { checkForUpdates(true).catch(() => {}); }, 4000);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    }
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
 
   app.on('before-quit', () => {
+    appLog('info', 'app', 'before-quit', { uptimeSec: Math.round(process.uptime()) });
+    if (metricsTimer) { clearInterval(metricsTimer); metricsTimer = null; }
     if (engine && typeof engine.stop === 'function') {
       try { engine.stop(); } catch {}
     }
   });
 
   app.on('window-all-closed', () => {
+    appLog('info', 'app', 'window-all-closed', {});
     if (process.platform !== 'darwin') app.quit();
+  });
+  app.on('child-process-gone', (_event, details) => {
+    appLog('error', 'app', 'child-process.gone', { type: details && details.type, serviceName: details && details.serviceName, reason: details && details.reason, exitCode: details && details.exitCode });
   });
 
   process.on('uncaughtException', (err) => {
     console.error('[main] uncaughtException:', safeError(err));
+    appLog('error', 'main', 'uncaughtException', { error: err });
   });
   process.on('unhandledRejection', (err) => {
     console.error('[main] unhandledRejection:', safeError(err));
+    appLog('error', 'main', 'unhandledRejection', { error: err });
   });
 }

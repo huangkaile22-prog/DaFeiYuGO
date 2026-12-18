@@ -18,14 +18,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { GoGame } = require('./go-engine');
 
-const DIFFICULTY_VISITS = { relaxed: 24, casual: 38, friendly: 60, serious: 100, master: 160 };
-// 候选手数：摸鱼 top6 → 陪练 top5 → 棋友 top3 → 认真 top2 → 全力 top1（最优）
-const DIFFICULTY_TOP_N = { relaxed: 6, casual: 5, friendly: 3, serious: 2, master: 1 };
-const RELAXED_TOP_N = 6;
-const CASUAL_TOP_N = 5;
-const FRIENDLY_TOP_N = 3;
-const SERIOUS_TOP_N = 2;
-const MASTER_TOP_N = 1;
+// v0.7：用户反馈整体偏难，五档战力整体向下平移一档。
+// 新「摸鱼」比原摸鱼更轻（12 visits、候选取前 8），新「全力」只到原「认真」的强度（100 visits、前 2），
+// 不再使用原来的 160 visits / top1 最高强度。
+const DIFFICULTY_VISITS = { relaxed: 12, casual: 24, friendly: 38, serious: 60, master: 100 };
+// 候选手数：新摸鱼 top8 → 新陪练（原摸鱼）top6 → 新棋友（原陪练）top5 → 新认真（原棋友）top3 → 新全力（原认真）top2
+const DIFFICULTY_TOP_N = { relaxed: 8, casual: 6, friendly: 5, serious: 3, master: 2 };
+const RELAXED_TOP_N = 8;
+const CASUAL_TOP_N = 6;
+const FRIENDLY_TOP_N = 5;
+const SERIOUS_TOP_N = 3;
+const MASTER_TOP_N = 2;
 // 避免选出过于离谱的着法：与 root 的差距超过以下阈值时不进入候选池（全部超限时退回原始候选）
 const MAX_CANDIDATE_WINRATE_LOSS = 0.3;
 const MAX_CANDIDATE_SCORE_LOSS = 15;
@@ -670,6 +673,7 @@ class KataGoEngine extends EventEmitter {
       maxVisits
     };
     if (initialStones.length) query.initialStones = initialStones;
+    if (req.initialPlayer === 'B' || req.initialPlayer === 'W') query.initialPlayer = req.initialPlayer;
     if (options.includeOwnership) query.includeOwnership = true;
     return { size, moves, komi: query.komi, maxVisits, initialStones, query };
   }

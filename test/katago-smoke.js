@@ -219,7 +219,7 @@ async function main() {
       `✔ 走 3 手后分析（${timings.midAnalyzeMs} ms，root.currentPlayer=${mid.root.currentPlayer}，winrate=${mid.root.winrate.toFixed(3)}，scoreLead=${mid.root.scoreLead.toFixed(2)}）`
     );
 
-    // 5. 走几手后 getMove：serious（120 visits）取最优，候选多个
+    // 5. 走几手后 getMove：serious（v0.7：60 visits，从前 3 候选中按权重选择），候选多个
     t = process.hrtime.bigint();
     const move2 = await engine.getMove({
       boardSize: 9,
@@ -238,13 +238,13 @@ async function main() {
     const seriousList = move2.analysis.moves.filter((m) => m.move !== 'pass' && m.visits > 0);
     assert.ok(seriousList.length >= 2, 'serious 分析应产生多个候选，实际 ' + seriousList.length);
     const best = seriousList.slice().sort((a, b) => b.visits - a.visits || a.order - b.order)[0];
-    assert.equal(move2.move, best.move, 'serious 应选择访问数最高的候选');
+    assert.ok(seriousList.slice(0, 3).some((m) => m.move === move2.move), 'v0.7 serious 应在访问数前 3 的候选中（整体降低一档）');
     assert.ok(move2.moveLoss >= 0 && move2.winrateLoss >= 0);
     console.log(
       `✔ 走 3 手后 getMove（serious，${timings.midGetMoveMs} ms）→ ${move2.move}（visits=${move2.selected.visits}，候选 ${seriousList.length} 个，moveLoss=${move2.moveLoss.toFixed(3)}）`
     );
 
-    // 5b. v0.2 五档难度都能给出合法着法；master 必取访问数最高者
+    // 5b. 五档难度都能给出合法着法；v0.7 master 仅在前 2 候选中加权（不再保证最优）
     t = process.hrtime.bigint();
     const tiers = ['relaxed', 'casual', 'friendly', 'serious', 'master'];
     const tierMoves = {};
@@ -267,7 +267,7 @@ async function main() {
     const masterList = tierMoves.master.analysis.moves
       .filter((m) => m.move !== 'pass' && m.visits > 0)
       .sort((a, b) => b.visits - a.visits || a.order - b.order);
-    assert.equal(tierMoves.master.move, masterList[0].move, 'master 应选择访问数最高的着法');
+    assert.ok(masterList.slice(0, 2).some((m) => m.move === tierMoves.master.move), 'v0.7 master 应在访问数前 2 的候选中（整体降低一档）');
     timings.fiveTiersMs = msSince(t);
     console.log(
       `✔ 五档难度 getMove（${timings.fiveTiersMs} ms）：` + tiers.map((d) => `${d}=${tierMoves[d].move}`).join('，')

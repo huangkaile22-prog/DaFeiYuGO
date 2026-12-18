@@ -111,6 +111,12 @@
     deleteTimer: null,
     deletingId: null,
     importingRecords: false,
+    recordsFilter: 'all',
+    recordsQuery: '',
+    renamingId: null,
+    renamingBusy: false,
+    favoriteBusyId: null,
+    exportingId: null,
 
     // 复盘
     reviewOrigin: 'menu',
@@ -131,6 +137,7 @@
     analysisTimer: null,
     saving: false,
     importingReview: false,
+    exportingReview: false,
     saveModalOpen: false,
     openingStudy: false,
 
@@ -572,6 +579,11 @@
     state.saving = false;
     state.importingReview = false;
     state.importingRecords = false;
+    state.renamingId = null;
+    state.renamingBusy = false;
+    state.favoriteBusyId = null;
+    state.exportingId = null;
+    state.exportingReview = false;
     state.openingStudy = false;
     state.deletingId = null;
   }
@@ -603,9 +615,9 @@
     } catch (e) { /* ignore */ }
     loadBackgroundPreference();
     loadSoundPreference();
-    var view = opts.view === 'records' ? 'records' : opts.view === 'review' ? 'review' : 'menu';
+    var view = opts.reviewRecord && typeof opts.reviewRecord === 'object' ? 'review' : (opts.view === 'records' ? 'records' : opts.view === 'review' ? 'review' : 'menu');
     if (view === 'records') showRecords();
-    else if (view === 'review') enterReview(null, 'menu');
+    else if (view === 'review') enterReview(opts.reviewRecord && typeof opts.reviewRecord === 'object' ? opts.reviewRecord : null, 'menu');
     else showMenu();
   }
 
@@ -631,10 +643,23 @@
 
   function onDocKeydown(ev) {
     if (!state.active) return;
+    var target = ev.target;
+    var typing = !!(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
+    if (state.view === 'review' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && String(ev.key || '').toLowerCase() === 'z') {
+      if (typing || state.saveModalOpen) return;
+      ev.preventDefault();
+      undoReviewMove();
+      return;
+    }
     if (ev.key === 'Escape') {
       if (state.saveModalOpen) {
         ev.preventDefault();
         closeSaveModal();
+        return;
+      }
+      if (state.view === 'records' && state.renamingId) {
+        ev.preventDefault();
+        cancelRenameRecord();
         return;
       }
       if (state.view === 'review') {
@@ -646,8 +671,13 @@
         }
       }
       if (state.view === 'records' && state.deleteConfirmId) {
+        ev.preventDefault();
         clearDeleteConfirmState();
+        return;
       }
+      ev.preventDefault();
+      if (state.view === 'review') onReviewBack();
+      else handleExit();
     }
   }
 
@@ -662,7 +692,7 @@
       '<button id="btn-study-back" class="study-back-btn" type="button" title="返回首页">' + BACK_ICON + '<span>返回</span></button>' +
       '</header>' +
       '<main id="study-menu-view" class="study-menu-main">' +
-      '<h1 class="study-hero-title">和大肥鱼复盘</h1>' +
+      '<h1 class="study-hero-title">与大肥鱼复盘</h1>' +
       '<div class="study-menu-rule" aria-hidden="true"></div>' +
       '<button id="btn-study-open" class="study-menu-entry" type="button"><span>打开棋谱</span>' + ARROW_ICON + '</button>' +
       '<button id="btn-study-new" class="study-menu-entry" type="button"><span>新建棋谱</span>' + ARROW_ICON + '</button>' +
@@ -726,9 +756,21 @@
       '</div>' +
       '</header>' +
       '<main id="study-records-view" class="study-records-main">' +
-      '<div class="study-records-inner">' +
+      '<div class="study-records-layout">' +
+      '<aside class="records-sidebar" aria-label="棋谱分类与搜索">' +
+      '<div class="records-side-label">棋谱分类</div>' +
+      '<nav class="records-filters" role="tablist" aria-label="棋谱分类">' +
+      '<button type="button" class="records-filter is-active" data-records-filter="all" role="tab" aria-selected="true"><span class="records-filter-star" aria-hidden="true">册</span><span>全部棋谱</span><small id="records-count-all">0</small></button>' +
+      '<button type="button" class="records-filter" data-records-filter="favorites" role="tab" aria-selected="false"><span class="records-filter-star" aria-hidden="true">★</span><span>收藏棋谱</span><small id="records-count-favorites">0</small></button>' +
+      '</nav>' +
+      '<label class="records-search-box" for="records-search"><span>搜索棋谱</span><input id="records-search" type="search" maxlength="60" autocomplete="off" spellcheck="false" placeholder="名称 / 黑方 / 白方 / 来源"></label>' +
+      '<p class="records-side-hint">点棋谱左侧的星标可以收藏；「重命名」可给旧棋谱改名。和「大肥鱼」下完保存的棋谱会自动用「[你]vs[大肥鱼]」格式命名。</p>' +
+      '</aside>' +
+      '<section class="records-content" aria-label="棋谱列表">' +
+      '<div class="records-content-head"><h2 id="records-heading">全部棋谱</h2><p id="records-summary" class="records-summary" role="status" aria-live="polite"></p></div>' +
       '<div id="records-status" class="records-status" role="status" aria-live="polite"></div>' +
       '<div id="records-list" class="records-list"></div>' +
+      '</section>' +
       '</div>' +
       '</main>' +
       '<div id="study-toast" class="study-toast" role="status" aria-live="polite"></div>' +
@@ -761,6 +803,18 @@
       list.addEventListener('click', onRecordsListClick);
       list.addEventListener('keydown', onRecordsListKeydown);
     }
+    var search = byId('records-search');
+    if (search) search.addEventListener('input', function () {
+      state.recordsQuery = String(search.value || '');
+      renderRecordsList();
+    });
+    qsa('.records-filter').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.recordsFilter = btn.getAttribute('data-records-filter') === 'favorites' ? 'favorites' : 'all';
+        state.renamingId = null;
+        renderRecordsList();
+      });
+    });
     loadRecords();
   }
 
@@ -825,10 +879,16 @@
     var count = Array.isArray(rec.moves) ? rec.moves.length : 0;
     var source = SOURCE_LABELS[rec.source] ? rec.source : 'review';
     var time = formatDateTime(rec.createdAt) || '—';
+    var favorite = rec.favorite === true;
+    var renaming = state.renamingId === id && id !== '';
+    var nameBlock = renaming
+      ? '<div class="record-rename-row"><input class="st-input record-rename-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" value="' + esc(name) + '" aria-label="新棋谱名称"><button type="button" class="record-action record-rename-save" data-record-action="rename-save" data-record-id="' + esc(id) + '">保存</button><button type="button" class="record-action record-rename-cancel" data-record-action="rename-cancel" data-record-id="' + esc(id) + '">取消</button></div>'
+      : '<span class="record-name">' + esc(name) + '</span>';
     return (
-      '<div class="record-item" data-record-id="' + esc(id) + '" tabindex="0" role="button" aria-label="打开棋谱：' + esc(name) + '">' +
+      '<div class="record-item' + (favorite ? ' is-favorite' : '') + (renaming ? ' is-renaming' : '') + '" data-record-id="' + esc(id) + '" tabindex="' + (renaming ? '-1' : '0') + '" role="button" aria-label="打开棋谱：' + esc(name) + '">' +
+      '<button type="button" class="record-star' + (favorite ? ' is-favorite' : '') + '" data-record-action="favorite" data-record-id="' + esc(id) + '" aria-pressed="' + (favorite ? 'true' : 'false') + '" aria-label="' + (favorite ? '取消收藏：' : '收藏棋谱：') + esc(name) + '" title="' + (favorite ? '取消收藏' : '收藏棋谱') + '">' + (favorite ? '★' : '☆') + '</button>' +
       '<div class="record-main">' +
-      '<span class="record-name">' + esc(name) + '</span>' +
+      nameBlock +
       '<span class="record-meta">' +
       '<span class="record-tag record-tag--' + source + '">' + SOURCE_LABELS[source] + '</span>' +
       '<span>' + size + ' 路</span>' +
@@ -838,9 +898,49 @@
       '<span>' + esc(time) + '</span>' +
       '</span>' +
       '</div>' +
+      '<div class="record-actions">' +
+      (renaming ? '' : '<button type="button" class="record-action record-rename" data-record-action="rename" data-record-id="' + esc(id) + '" aria-label="重命名棋谱：' + esc(name) + '">重命名</button>') +
+      '<button type="button" class="record-action record-export" data-record-action="export" data-record-id="' + esc(id) + '" aria-label="导出为 SGF：' + esc(name) + '">导出 SGF</button>' +
       '<button type="button" class="record-delete" data-record-id="' + esc(id) + '" aria-label="删除棋谱：' + esc(name) + '">删除</button>' +
+      '</div>' +
       '</div>'
     );
+  }
+
+  function recordMatchesQuery(rec, query) {
+    var q = String(query || '').trim().toLowerCase();
+    if (!q) return true;
+    var hay = [
+      rec.name, rec.blackName, rec.whiteName,
+      SOURCE_LABELS[rec.source] || '',
+      String(rec.boardSize || '') + '路'
+    ].join(' ').toLowerCase();
+    return q.split(/\s+/).every(function (part) { return hay.indexOf(part) !== -1; });
+  }
+
+  function filteredRecords() {
+    return state.records.filter(function (rec) {
+      if (state.recordsFilter === 'favorites' && rec.favorite !== true) return false;
+      return recordMatchesQuery(rec, state.recordsQuery);
+    });
+  }
+
+  function updateRecordsSidebar() {
+    var all = state.records || [];
+    var favCount = all.filter(function (rec) { return rec.favorite === true; }).length;
+    var allCount = byId('records-count-all');
+    var favCountEl = byId('records-count-favorites');
+    if (allCount) allCount.textContent = String(all.length);
+    if (favCountEl) favCountEl.textContent = String(favCount);
+    qsa('.records-filter').forEach(function (btn) {
+      var on = btn.getAttribute('data-records-filter') === (state.recordsFilter === 'favorites' ? 'favorites' : 'all');
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    var heading = byId('records-heading');
+    if (heading) heading.textContent = state.recordsFilter === 'favorites' ? '收藏棋谱' : '全部棋谱';
+    var search = byId('records-search');
+    if (search && search.value !== state.recordsQuery) search.value = state.recordsQuery;
   }
 
   function renderRecordsList() {
@@ -852,6 +952,16 @@
     state.deleteConfirmBtn = null;
     var listEl = byId('records-list');
     if (!listEl) return;
+    updateRecordsSidebar();
+    var summaryEl = byId('records-summary');
+    var all = state.records || [];
+    var shown = filteredRecords();
+    var hasQuery = !!String(state.recordsQuery || '').trim();
+    if (summaryEl) {
+      if (state.recordsLoading) summaryEl.textContent = '正在读取棋谱…';
+      else if (state.recordsError) summaryEl.textContent = '';
+      else summaryEl.textContent = (hasQuery ? '找到 ' + shown.length + ' 条 · ' : '') + '共 ' + all.length + ' 条，其中收藏 ' + all.filter(function (rec) { return rec.favorite === true; }).length + ' 条';
+    }
     if (state.recordsLoading) {
       listEl.innerHTML = '<div class="records-loading">正在读取棋谱…</div>';
       return;
@@ -862,12 +972,24 @@
         ' <button id="btn-records-retry" class="st-btn st-btn--cinnabar st-btn--small" type="button">重新读取</button></div>';
       return;
     }
-    if (!state.records.length) {
+    if (!all.length) {
       listEl.innerHTML =
         '<div class="records-empty">还没有保存的棋谱。<span class="records-empty-hint">复盘一局，或导入一份 SGF 棋谱。</span></div>';
       return;
     }
-    listEl.innerHTML = state.records.map(recordItemHtml).join('');
+    if (!shown.length) {
+      listEl.innerHTML = state.recordsFilter === 'favorites' && !hasQuery
+        ? '<div class="records-empty">还没有收藏棋谱。<span class="records-empty-hint">点棋谱左侧的 ☆，收藏后就会出现在这里。</span></div>'
+        : '<div class="records-empty">没有找到匹配的棋谱。<span class="records-empty-hint">换个关键词试试；搜索会匹配名称、黑方、白方、来源和棋盘路数。</span></div>';
+      return;
+    }
+    listEl.innerHTML = shown.map(recordItemHtml).join('');
+    if (state.renamingId) {
+      var renameInput = qs('.record-rename-input', listEl);
+      if (renameInput) {
+        try { renameInput.focus(); renameInput.select(); } catch (e) { /* ignore */ }
+      }
+    }
   }
 
   function resetDeleteConfirmButton() {
@@ -900,6 +1022,18 @@
       loadRecords();
       return;
     }
+    var actionEl = target.closest('[data-record-action]');
+    if (actionEl) {
+      ev.stopPropagation();
+      var action = actionEl.getAttribute('data-record-action');
+      var actionId = actionEl.getAttribute('data-record-id') || '';
+      if (action === 'favorite') toggleRecordFavorite(actionId);
+      else if (action === 'rename') beginRenameRecord(actionId);
+      else if (action === 'rename-save') commitRenameRecord(actionId);
+      else if (action === 'rename-cancel') cancelRenameRecord();
+      else if (action === 'export') exportRecordSgf(actionId);
+      return;
+    }
     var del = target.closest('.record-delete');
     if (del) {
       ev.stopPropagation();
@@ -911,11 +1045,143 @@
   }
 
   function onRecordsListKeydown(ev) {
-    if (ev.key !== 'Enter' && ev.key !== ' ') return;
     var target = ev.target;
+    if (target && target.classList && target.classList.contains('record-rename-input')) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        commitRenameRecord(target.closest('.record-item') ? target.closest('.record-item').getAttribute('data-record-id') : '');
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cancelRenameRecord();
+      }
+      return;
+    }
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
     if (!target || !target.classList || !target.classList.contains('record-item')) return;
     ev.preventDefault();
     openRecordById(target.getAttribute('data-record-id'));
+  }
+
+  function findRecordIndex(id) {
+    for (var i = 0; i < state.records.length; i++) {
+      if (String(state.records[i].id) === String(id)) return i;
+    }
+    return -1;
+  }
+
+  function replaceRecordInState(saved) {
+    if (!saved || saved.id === undefined || saved.id === null) return false;
+    var idx = findRecordIndex(saved.id);
+    if (idx < 0) return false;
+    state.records[idx] = saved;
+    return true;
+  }
+
+  function beginRenameRecord(id) {
+    if (!id || findRecordIndex(id) < 0) {
+      setRecordsStatus('这份棋谱缺少编号，无法重命名。', 'error');
+      return;
+    }
+    clearDeleteConfirmState();
+    state.renamingId = String(id);
+    renderRecordsList();
+  }
+
+  function cancelRenameRecord() {
+    state.renamingId = null;
+    renderRecordsList();
+  }
+
+  async function commitRenameRecord(id) {
+    if (state.renamingBusy) return;
+    var idx = findRecordIndex(id);
+    var input = qs('#records-list .record-rename-input');
+    if (idx < 0 || !input) return;
+    var name = String(input.value || '').replace(/\s+/g, ' ').trim();
+    name = Array.from(name).slice(0, 60).join('');
+    if (!name) {
+      setRecordsStatus('棋谱名称不能为空。', 'error');
+      try { input.focus(); } catch (e) { /* ignore */ }
+      return;
+    }
+    var save = bridgeFn('saveRecord');
+    if (!save) {
+      setRecordsStatus('棋谱服务尚未就绪，请稍后再试。', 'error');
+      return;
+    }
+    state.renamingBusy = true;
+    try {
+      var res = await save(Object.assign({}, state.records[idx], { name: name }));
+      if (state.view !== 'records' || !state.active) return;
+      if (!res || res.ok !== true || !res.record) throw new Error((res && res.error) || '重命名失败，请稍后再试。');
+      replaceRecordInState(res.record);
+      state.renamingId = null;
+      state.renamingBusy = false;
+      renderRecordsList();
+      setRecordsStatus('棋谱已重命名为「' + res.record.name + '」。', 'ok');
+      showToast('已重命名棋谱。', 'ok');
+    } catch (e) {
+      if (state.view !== 'records' || !state.active) return;
+      state.renamingBusy = false;
+      setRecordsStatus('重命名失败：' + safeErr(e), 'error');
+    }
+  }
+
+  async function toggleRecordFavorite(id) {
+    if (state.favoriteBusyId) return;
+    var idx = findRecordIndex(id);
+    if (idx < 0) return;
+    var rec = state.records[idx];
+    var next = !(rec.favorite === true);
+    var save = bridgeFn('saveRecord');
+    if (!save) {
+      setRecordsStatus('棋谱服务尚未就绪，请稍后再试。', 'error');
+      return;
+    }
+    state.favoriteBusyId = String(id);
+    try {
+      var res = await save(Object.assign({}, rec, { favorite: next }));
+      if (state.view !== 'records' || !state.active) return;
+      if (!res || res.ok !== true || !res.record) throw new Error((res && res.error) || '收藏失败，请稍后再试。');
+      replaceRecordInState(res.record);
+      state.favoriteBusyId = null;
+      renderRecordsList();
+      setRecordsStatus(next ? '已加入收藏。' : '已取消收藏。', 'ok');
+    } catch (e) {
+      if (state.view !== 'records' || !state.active) return;
+      state.favoriteBusyId = null;
+      setRecordsStatus('收藏失败：' + safeErr(e), 'error');
+      showToast('收藏失败：' + safeErr(e), 'error');
+    }
+  }
+
+  async function exportRecordSgf(id) {
+    if (state.exportingId) return;
+    var idx = findRecordIndex(id);
+    var exporter = bridgeFn('exportSgf');
+    if (idx < 0) return;
+    if (!exporter || !window.DafeiyuSgf || typeof window.DafeiyuSgf.toSgf !== 'function') {
+      setRecordsStatus('当前环境暂不支持导出 SGF。', 'error');
+      return;
+    }
+    var rec = state.records[idx];
+    state.exportingId = String(id);
+    try {
+      var text = window.DafeiyuSgf.toSgf(rec);
+      var res = await exporter({ suggestedName: rec.name || '棋谱', text: text });
+      if (state.view !== 'records' || !state.active) return;
+      if (!res || res.ok !== true) throw new Error((res && res.error) || '导出失败，请稍后再试。');
+      state.exportingId = null;
+      if (res.canceled) { setRecordsStatus('已取消导出。', 'ok'); return; }
+      setRecordsStatus('已导出 SGF：' + (res.fileName || (rec.name + '.sgf')), 'ok');
+      showToast('SGF 已导出。', 'ok');
+    } catch (e) {
+      if (state.view !== 'records' || !state.active) return;
+      state.exportingId = null;
+      setRecordsStatus('导出失败：' + safeErr(e), 'error');
+      showToast('导出失败：' + safeErr(e), 'error');
+    }
   }
 
   function openRecordById(id) {
@@ -1158,7 +1424,10 @@
       '<section class="review-side study-review-scroll" aria-label="看谱操作与候选点">' +
       '<section class="review-panel study-review-filebar">' +
       '<div class="study-review-title-row"><span id="review-record-name" class="review-record-name"></span><span id="review-save-state" class="review-save-state" role="status" aria-live="polite"></span></div>' +
+      '<div class="review-file-actions">' +
       '<button id="btn-review-save" class="st-btn st-btn--cinnabar study-review-save-btn" type="button">保存到我的棋谱</button>' +
+      '<button id="btn-review-export-sgf" class="st-btn st-btn--paper" type="button">导出为 SGF</button>' +
+      '</div>' +
       '</section>' +
       '<section class="review-panel">' +
       '<div class="review-nav-row">' +
@@ -1215,7 +1484,7 @@
       state.moves = normalizeMoves(record.moves, size);
       state.viewIndex = state.moves.length;
       state.name = typeof record.name === 'string' && record.name.trim() ? record.name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
-      state.originSource = record.source === 'import' ? 'import' : 'review';
+      state.originSource = SOURCE_LABELS[record.source] ? record.source : 'review';
       state.recordId = record.id === null || record.id === undefined ? null : record.id;
     } else {
       state.boardSize = 19;
@@ -1508,6 +1777,7 @@
     if (back) back.addEventListener('click', onReviewBack);
     var saveBtn = byId('btn-review-save');
     if (saveBtn) saveBtn.addEventListener('click', openSaveModal);
+    bindClick('btn-review-export-sgf', exportReviewSgf);
     bindClick('btn-review-position', function () { requestReviewAnalysis('position'); });
     bindClick('btn-review-situation', function () { requestReviewAnalysis('situation'); });
     bindClick('review-analysis-close', function () { closeReviewAnalysis(); });
@@ -2261,7 +2531,7 @@
     var initials = state.initialStones.map(function (s) { return { color: s.color, x: s.x, y: s.y }; });
     var record = {
       name: name,
-      source: state.originSource === 'import' ? 'import' : 'review',
+      source: SOURCE_LABELS[state.originSource] ? state.originSource : 'review',
       boardSize: state.boardSize,
       komi: state.komi,
       initialStones: initials,
@@ -2348,6 +2618,37 @@
         btn.disabled = false;
         btn.textContent = '保存';
       }
+    }
+  }
+
+  // ------------------------------------------------------------------ 导出当前复盘为 SGF
+  async function exportReviewSgf() {
+    if (state.view !== 'review' || !state.active || state.exportingReview) return;
+    var exporter = bridgeFn('exportSgf');
+    var btn = byId('btn-review-export-sgf');
+    if (!exporter || !window.DafeiyuSgf || typeof window.DafeiyuSgf.toSgf !== 'function') {
+      setReviewStatus('当前环境暂不支持导出 SGF。', 'error');
+      return;
+    }
+    state.exportingReview = true;
+    if (btn) { btn.disabled = true; btn.textContent = '导出中…'; }
+    try {
+      var name = defaultReviewName();
+      var record = buildReviewRecord(name);
+      var text = window.DafeiyuSgf.toSgf(record);
+      var res = await exporter({ suggestedName: name, text: text });
+      if (state.view !== 'review' || !state.active) return;
+      if (!res || res.ok !== true) throw new Error((res && res.error) || '导出失败，请稍后再试。');
+      if (res.canceled) { setReviewStatus('已取消导出。', 'ok'); return; }
+      setReviewStatus('已导出 SGF：' + (res.fileName || (name + '.sgf')), 'ok');
+      showToast('SGF 已导出。', 'ok');
+    } catch (e) {
+      if (state.view !== 'review' || !state.active) return;
+      setReviewStatus('导出失败：' + safeErr(e), 'error');
+      showToast('导出失败：' + safeErr(e), 'error');
+    } finally {
+      state.exportingReview = false;
+      if (btn && state.view === 'review' && btn.isConnected) { btn.disabled = false; btn.textContent = '导出为 SGF'; }
     }
   }
 

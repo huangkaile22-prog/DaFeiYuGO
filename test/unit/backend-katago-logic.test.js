@@ -64,13 +64,14 @@ const STRAT_MOVES = [
 ];
 
 test('KataGoEngine：5 档难度 → maxVisits 与候选手数映射', () => {
-  assert.deepEqual(DIFFICULTY_VISITS, { relaxed: 24, casual: 38, friendly: 60, serious: 100, master: 160 });
-  assert.deepEqual(DIFFICULTY_TOP_N, { relaxed: 6, casual: 5, friendly: 3, serious: 2, master: 1 });
-  assert.equal(KataGoEngine.RELAXED_TOP_N, 6);
-  assert.equal(KataGoEngine.CASUAL_TOP_N, 5);
-  assert.equal(KataGoEngine.FRIENDLY_TOP_N, 3);
-  assert.equal(KataGoEngine.SERIOUS_TOP_N, 2);
-  assert.equal(KataGoEngine.MASTER_TOP_N, 1);
+  // v0.7：整体强度向下平移一档；新摸鱼 12/8，新全力仅到旧认真 100/2。
+  assert.deepEqual(DIFFICULTY_VISITS, { relaxed: 12, casual: 24, friendly: 38, serious: 60, master: 100 });
+  assert.deepEqual(DIFFICULTY_TOP_N, { relaxed: 8, casual: 6, friendly: 5, serious: 3, master: 2 });
+  assert.equal(KataGoEngine.RELAXED_TOP_N, 8);
+  assert.equal(KataGoEngine.CASUAL_TOP_N, 6);
+  assert.equal(KataGoEngine.FRIENDLY_TOP_N, 5);
+  assert.equal(KataGoEngine.SERIOUS_TOP_N, 3);
+  assert.equal(KataGoEngine.MASTER_TOP_N, 2);
 });
 
 test('KataGoEngine：getMove 请求字段（5 档 visits、initialStones、pass 保留、坐标规范化）', async () => {
@@ -119,7 +120,7 @@ test('KataGoEngine：getMove 请求字段（5 档 visits、initialStones、pass 
   const { engine, queries } = makeFakeEngine(makeMessage({}, DEFAULT_MOVES));
   const res = await engine.getMove({});
   assert.equal(res.ok, true);
-  assert.equal(queries[0].maxVisits, 24);
+  assert.equal(queries[0].maxVisits, 12);
   assert.equal(queries[0].boardXSize, 9);
   assert.equal(queries[0].boardYSize, 9);
   assert.equal(queries[0].komi, 7.5);
@@ -131,7 +132,7 @@ test('KataGoEngine：getMove 请求字段（5 档 visits、initialStones、pass 
   // 未知难度回退 relaxed
   const unknown = await engine.getMove({ difficulty: 'impossible' });
   assert.equal(unknown.ok, true);
-  assert.equal(queries[2].maxVisits, 24);
+  assert.equal(queries[2].maxVisits, 12);
 });
 
 test('KataGoEngine.analyze：默认值、maxVisits 夹取、字段映射、ownership/initialStones 透传', async () => {
@@ -249,14 +250,14 @@ test('KataGoEngine.analyze：默认值、maxVisits 夹取、字段映射、owner
   assert.match(r5.error, /bad moves/);
 });
 
-test('KataGoEngine.getMove：5 档难度候选手数递进（relaxed6→casual5→friendly3→serious2→master1）', async () => {
+test('KataGoEngine.getMove：5 档难度候选手数递进（v0.7 relaxed8→casual6→friendly5→serious3→master2）', async () => {
   const random = () => 0.999;
   const expectations = [
-    ['relaxed', 'H8'], // top6，目标接近总权重 119 → 第 6 个
-    ['casual', 'G7'], // top5，总权重 117 → 第 5 个
-    ['friendly', 'C3'], // top3，总权重 105 → 第 3 个
-    ['serious', 'E5'], // top2，总权重 90 → 第 2 个
-    ['master', 'D4'] // 最优
+    ['relaxed', 'H8'], // top8（现有 6 个都入池），总权重 119 → 第 6 个
+    ['casual', 'H8'], // top6，总权重 119 → 第 6 个
+    ['friendly', 'G7'], // top5，总权重 117 → 第 5 个
+    ['serious', 'C3'], // top3，总权重 105 → 第 3 个
+    ['master', 'E5'] // top2，总权重 90 → 第 2 个（不再保证最优）
   ];
   for (const [difficulty, expected] of expectations) {
     const { engine } = makeFakeEngine(makeMessage({ winrate: 0.6, scoreLead: 2, visits: 160 }, STRAT_MOVES), { random });
@@ -273,7 +274,7 @@ test('KataGoEngine.getMove：5 档难度候选手数递进（relaxed6→casual5�
     assert.equal(res.moveLoss, 0);
     assert.equal(res.winrateLoss, 0);
   }
-  // 权重随访问数：friendly 的 random=0.5 → target=0.5*105=52.5 → D4（累计 60）
+  // 权重随访问数：friendly（top5，总权重 117）random=0.5 → target=58.5 → D4（累计 60）
   {
     const { engine } = makeFakeEngine(makeMessage({ winrate: 0.6, scoreLead: 2, visits: 160 }, STRAT_MOVES), { random: () => 0.5 });
     assert.equal((await engine.getMove({ difficulty: 'friendly' })).move, 'D4');
@@ -284,9 +285,9 @@ test('KataGoEngine.getMove：5 档难度候选手数递进（relaxed6→casual5�
     assert.equal((await engine.getMove({ difficulty: 'friendly' })).move, 'E5');
   }
   {
-    // friendly random=0.9 → 94.5 > 90 → C3
+    // friendly random=0.9 → target=105.3 → F6（累计 113；C3 累计只到 105）
     const { engine } = makeFakeEngine(makeMessage({ winrate: 0.6, scoreLead: 2, visits: 160 }, STRAT_MOVES), { random: () => 0.9 });
-    assert.equal((await engine.getMove({ difficulty: 'friendly' })).move, 'C3');
+    assert.equal((await engine.getMove({ difficulty: 'friendly' })).move, 'F6');
   }
 });
 
@@ -303,7 +304,7 @@ test('KataGoEngine.getMove：避免选出过于离谱的着法（与 root 差距
     const res = await engine.getMove({ difficulty });
     assert.equal(res.ok, true);
     assert.notEqual(res.move, 'E5', `${difficulty} 不应选出离谱的 E5`);
-    const pool = difficulty === 'master' ? ['D4'] : difficulty === 'serious' || difficulty === 'friendly' ? ['D4', 'F6'] : ['D4', 'F6'];
+    const pool = ['D4', 'F6'];
     assert.ok(pool.includes(res.move), `${difficulty} → ${res.move}`);
   }
   // 若全部候选都超限，则退回原始候选，仍返回一手棋而不是报错

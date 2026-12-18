@@ -5,6 +5,29 @@
 
 ---
 
+## v0.7.0 — 2026-12-18（15 项需求；升级/更新/死活题/日志/吃子赛）
+
+### 交付范围
+- 版本升至 **0.7.0**（`package.json` / `package-lock` / 运行时 / 静态备用版本）。旧标签未改动；`v0.7.0-dev` 交付后合入 `main` 并打 `v0.7.0`。
+- 安装升级：`scripts/build-installer.nsi` 自动请求旧窗口关闭、结束旧核心、清空旧安装目录（仅带 `resources\app.asar` marker 的目录），并按 `DisplayName=大肥鱼GO` 清理历史卸载登记（含旧 electron-builder GUID 项）；用户 `%APPDATA%` 数据不碰。支持 `/S /UPDATE` + `DAFEIYU_UPDATE=1` 静默升级后重启新版。
+- 应用内更新：`src/main/updater.js` + 主进程 IPC、preload 桥、设置→关于「应用更新」面板（检查/下载进度/退出并安装）；仅 `api.github.com` 固定 latest、下载逐跳白名单、`update.json` 校验 SHA-256/大小/Release 资产一致、下载 `.part` 校验后原子落盘、安装前重验。真实发布资产需为 `DaFeiYuGO-0.7.0-setup.exe` 与 `update.json`；`scripts/make-update-manifest.js` 生成清单。**未签名**，SmartScreen 限制仍在。
+- 文案/教程：主菜单「与大肥鱼复盘」「与大肥鱼学棋」；第12课「拆边与拆一」纠正空一路为拆一、空两路为拆二，相关题面/反馈/固定话术全改；设置新增「教程坐标类型」numeric/letter/hanzi（默认 letter，跳过 I），`lessons.js` 统一本地化课程、`getLessonContext` 与 `localTutorReply`，e2e 验证数字 6-4/4-4 与字母 F4/D4 切换。
+- 我的棋谱：全部/收藏计数、搜索、星标收藏（`records.json` 可选 `favorite`，缺省更新保留）、行内重命名（1–60 字）、导出 SGF；对局记录名 `[昵称]vs[大肥鱼] · MM-DD HH:mm`。结算新增「让大肥鱼复盘这局」直接进复盘；复盘/棋谱行均可导出 SGF；`toSgf` 增加 `RE`。ESC 分层返回/关闭，复盘 `Ctrl/Cmd+Z` 撤销一手。新用户默认全屏（旧 schema 的默认 window 仅迁移一次）。
+- 吃子模式：9 路开局可选吃 3/5 子；`GoGame.captureGoal`，提满立即 `reason:'capture'`；HUD/结算/禁用申请数子与协商；e2e 覆盖选项、目标 HUD、直接复盘（引擎提子判定由单测覆盖，e2e 用仅测试钩子注入终局）。
+- 死活题：`scripts/import-tsumego.js` 解析用户本地 1016 个 SGF → `assets/tsumego/catalog.json` **7258 条 / 19 类 / 4 组**；7258 全部可预览，2476 题带参考首手（explicit 421、reference-unmarked 171、reference-variations 408、reference-mainline 1476，共 2538 个首手点、54 题多解），4782 题由本地 KataGo 180 visits 现算；SDK 5 个逐节点改色局面、13 路 heart-go、无 FF/无 SZ/前导文字/多余右括号/空过手均容错；原文/授权注意见 `assets/tsumego/README.md`。渲染 `puzzles.js/.css`：主题棋盘、坐标、旁边的角色/台词/表情、区域→坐标→看答案、重做、错题重试、搜索/分页、收藏进度 localStorage、分类计数、来源与答案类型徽标。`build.files` 纳入 `assets/tsumego/**/*`。
+- 诊断与长局：`src/main/logger.js` JSONL（2 MiB×3、敏感键/聊天正文脱敏、系统摘要）+ 主进程15s 指标、渲染1s 事件循环延迟/15s 心跳、崩溃/无响应/引擎失败/未捕获异常；设置导出 txt（上限2 MiB，超出标注省略）。未主动复现可能致卡死的极端长局。
+- AI 难度整体下调一档：visits/topN = 12/8、24/6、38/5、60/3、100/2；真实 `katago-smoke` 与单测已改预期。
+
+### 验证（2026-12-18）
+- **单测 161/161**（原 117 + v0.7 新增：吃子 3/5 阈值/序列化/撤销/非9路、拆一与三种坐标、收藏/设置迁移、SGF RE、Logger 10、Updater 28 等）；`node --test test/unit` 通过，Node 20/24 均通过（模块测试）。
+- **KataGo 冒烟 PASS**（真实 b10c128/Eigen：启动、9/13 路、initialStones、五档、avoidMoves、stop/restart）；`DeepSeek mock PASS`；资产自检 **134**。
+- **真实 Electron e2e 234/234、49 张截图**：开发版；打包核心（`test-results/v07-pack-log-*.txt`）；启动器（强制 `ELECTRON_RUN_AS_NODE=1` 验证清理，`v07-wrapper-log-201013.txt`）；安装后（`test-results/v070-installed-log.txt`、`v070-installed-shots/`）。新增 36 项覆盖死活题全流程（到动态 KataGo 首手与 ESC）、首页 Star（monkeypatch 外部打开）、更新面板各状态、日志导出文件、坐标切换、棋谱星标/搜索/重命名/导出、吃子赛 HUD/ESC/结算/直达复盘、Ctrl+Z、复盘 ESC/SGF 导出。
+- **真实升级/卸载（最终安装包）**：本机已安装 v0.6.1（94 文件，核心 0.6.1.0）→ 实际静默升级 v0.7.0：94 文件 / 441,853,805 B；核心 0.7.0.0 / `5BCB…B61B`；预埋的旧版残留文件（含 `resources\old-v061-residue.bin`）与合成的旧 electron-builder GUID 卸载项/旧目录全部清理；卸载登记仅剩 `大肥鱼GO | 0.7.0`；桌面与开始菜单快捷方式重建；`%APPDATA%\大肥鱼GO` 的 settings/secrets/records/Local State/Preferences/SharedStorage 6 个文件哈希逐一不变。随后静默卸载：安装目录、快捷方式、`Software\大肥鱼GO`、卸载项全部清除，用户数据哈希仍一致；再全新静默安装最终版成功（94 文件、核心/asar 与交付目录逐字节哈希一致）。安装包验证前需复制到普通 `%TEMP%` 运行：DSH 工作区文件带 Low integrity 标签，直接运行会以 Low IL 启动、无法写 HKCU（环境限制，不是安装器逻辑）。
+- **交付哈希**（最终安装包）：`DaFeiYuGO-0.7.0-setup.exe` 184,043,900 B / SHA-256 `6ABBF3035229F09BD041E2B5906F421517008F49319DDC6EFB6B280E7CD37416`；`DaFeiYuGO-0.7.0-win-x64.zip` 231,017,834 B / `403BCCA0AC5F4B0008D5CE56B14518E3CD3989A49DBA8FC58E251A5F7E8912D4`；`DaFeiYuGO-0.7.0-update.json` `3EA713182EF718243E265B575CD9A4ED39D6CB46A7161A1EDAB7EF04996B2E89`；核心 `5BCBCA383C7B932C3DF00CFC9B847D5F63570B62ECDC2CB133C452F560FDB61B`；启动器 `CB77E0AC506D7CE72A144EE291625485DF3E3590EFC732E751923B577C5838C4`；`app.asar` `F8833308C63B8A1DA5984D4EAC103726FA2D5FFF126B291B4EBDD8045B0AA474`（134,152,146 B，含 catalog）。
+- GitHub：仓库 <https://github.com/huangkaile22-prog/DaFeiYuGO>，tag `v0.7.0`；Release 页 <https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.0> 附 `DaFeiYuGO-0.7.0-setup.exe`、`update.json`、`DaFeiYuGO-0.7.0-win-x64.zip`，`main`、`v0.7.0-dev` 与 tag 同步推送。
+
+---
+
 ## 启动拦截排查与签名支持 — 2026-12-18（SmartScreen，未改版本号、未重新打包）
 
 用户反馈启动时出现蓝色“Windows 已保护你的电脑 / Microsoft Defender SmartScreen 阻止了无法识别的应用启动”，且此前没有。排查结论：这是 Windows 的启动信誉检查，不是 Electron/前端代码的回归。

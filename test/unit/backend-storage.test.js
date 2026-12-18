@@ -65,10 +65,12 @@ test('Store: 新目录默认设置（v0.2 全部新字段）与 sanitized 形状
       apiBase: 'https://api.deepseek.com',
       theme: 'classic',
       background: 'golden-bay',
-      windowMode: 'window',
+      windowMode: 'fullscreen',
       resolution: '1360x860',
       playerNickname: '你',
-      aiNickname: '大肥鱼'
+      aiNickname: '大肥鱼',
+      coordinateStyle: 'letter',
+      captureMode: 'normal'
     });
     assert.deepEqual(s, {
       difficulty: 'relaxed',
@@ -86,10 +88,12 @@ test('Store: 新目录默认设置（v0.2 全部新字段）与 sanitized 形状
       apiBase: 'https://api.deepseek.com',
       theme: 'classic',
       background: 'golden-bay',
-      windowMode: 'window',
+      windowMode: 'fullscreen',
       resolution: '1360x860',
       playerNickname: '你',
       aiNickname: '大肥鱼',
+      coordinateStyle: 'letter',
+      captureMode: 'normal',
       hasApiKey: false,
       apiKeyMasked: '',
       apiKeyEncrypted: false
@@ -246,7 +250,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     assert.equal(s2.windowMode, 'frameless');
     assert.equal(s2.resolution, '1920x1080');
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
-    assert.equal(raw.version, 1);
+    assert.equal(raw.version, 2);
     assert.equal(raw.theme, 'happy-stones');
     assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
   } finally {
@@ -286,7 +290,9 @@ test('Store: 旧版 settings.json 缺少新字段时补默认值，旧 difficult
     assert.equal(s.handicapCount, 2);
     assert.equal(s.provider, 'deepseek');
     assert.equal(s.theme, 'classic');
-    assert.equal(s.windowMode, 'window');
+    assert.equal(s.windowMode, 'fullscreen');
+    assert.equal(s.coordinateStyle, 'letter');
+    assert.equal(s.captureMode, 'normal');
     assert.equal(s.resolution, '1360x860');
     assert.equal(s.hasApiKey, false);
     // 旧 difficulty 的 relaxed/friendly 也合法

@@ -308,6 +308,23 @@
     var name = record.name === undefined || record.name === null ? '' : String(record.name);
     var blackName = typeof record.blackName === 'string' ? record.blackName.replace(/\s+/g, ' ').trim() : '';
     var whiteName = typeof record.whiteName === 'string' ? record.whiteName.replace(/\s+/g, ' ').trim() : '';
+    // v0.7：对局结果（胜负/吃子赛/认输/数子）写入标准 RE 属性，复盘和棋谱导出后仍可追溯。
+    var resultTag = '';
+    if (isPlainObject(record.result)) {
+      var rw = record.result.winner;
+      if (rw === 'B' || rw === 'W') {
+        var rs = '';
+        if (record.result.reason === 'resign') rs = 'R';
+        else if (record.result.reason === 'capture') rs = 'Capture';
+        else if (record.result.reason === 'two_pass' || record.result.reason === 'count') {
+          var rm = Number(record.result.margin);
+          if (Number.isFinite(rm)) rs = String(Math.abs(rm));
+        }
+        resultTag = 'RE[' + rw + '+' + rs + ']';
+      } else if (rw === 'draw') {
+        resultTag = 'RE[0]';
+      }
+    }
 
     var initial = record.initialStones;
     if (initial === undefined || initial === null) initial = [];
@@ -349,6 +366,7 @@
       'SZ[' + size + ']KM[' + String(komiNum) + ']GN[' + escapeSgfValue(name) + ']' +
       (blackName ? 'PB[' + escapeSgfValue(blackName) + ']' : '') +
       (whiteName ? 'PW[' + escapeSgfValue(whiteName) + ']' : '') +
+      resultTag +
       (ab.length ? 'AB' + ab.join('') : '') +
       (aw.length ? 'AW' + aw.join('') : '');
     return '(;' + rootProps + moveText + ')';

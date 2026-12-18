@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('dafeiyu', {
   getInfo: () => ipcRenderer.invoke('app:info'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   getManifests: () => ipcRenderer.invoke('assets:manifests'),
+  getTsumegoCatalog: () => ipcRenderer.invoke('tsumego:catalog'),
   saveSettings: (patch) => ipcRenderer.invoke('settings:save', patch),
   loadGame: () => ipcRenderer.invoke('game:load'),
   saveGame: (state) => ipcRenderer.invoke('game:save', state),
@@ -16,6 +17,24 @@ contextBridge.exposeInMainWorld('dafeiyu', {
   saveRecord: (record) => ipcRenderer.invoke('records:save', record),
   getRecord: (id) => ipcRenderer.invoke('records:get', id),
   deleteRecord: (id) => ipcRenderer.invoke('records:delete', id),
+  exportSgf: (payload) => ipcRenderer.invoke('export:sgf', payload),
+  exportLogs: () => ipcRenderer.invoke('logs:export'),
+  logsStatus: () => ipcRenderer.invoke('logs:status'),
+  logEvent: (payload) => {
+    try { ipcRenderer.send('logs:renderer', payload); } catch { /* 忽略日志发送失败 */ }
+  },
+  updaterState: () => ipcRenderer.invoke('updater:state'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  onUpdaterState: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, state) => {
+      try { callback(state); } catch { /* 忽略回调错误 */ }
+    };
+    ipcRenderer.on('updater:state-changed', listener);
+    return () => ipcRenderer.removeListener('updater:state-changed', listener);
+  },
   engineStatus: () => ipcRenderer.invoke('engine:status'),
   analyze: (req) => ipcRenderer.invoke('engine:analyze', req),
   getMove: (req) => ipcRenderer.invoke('engine:move', req),

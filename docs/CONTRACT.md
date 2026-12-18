@@ -614,3 +614,30 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 - e2e **198 项**、40 张截图：原 193 项全部保留，新增/加强见 §23.1–23.4；终局竞态用例：A 局写入两停终局 → 注入 700ms 延时并开始数子 → 立刻不保存退出并开 B 局 → 等 1.3s 后断言仍为 B 局（`screen==='game'`、`gameId` 为 B、无结果层）且 `window.dafeiyu.loadGame()` 返回 B 的 version 2 自动存档（history 为空）。单测 `node --test test/unit` 仍 117 项；`katago-smoke` / `deepseek-mock` PASS；`scripts/check-assets.py` 134 项；开发版真实 Electron e2e 198/198（`test-results/maintenance-fix2-v061-e2e.log`）。
 - 本机验收命令差异：受控无 GPU 终端直接 `npm run test:e2e` 会立即退出（退出码 -2147483645）；以 `electron.exe --no-sandbox --disable-gpu . --smoke-test`（仅临时测试进程参数）运行同一 e2e 通过。正常桌面环境仍以 `npm run test:e2e` 为入口；不要把这些 Chromium 参数写入产品快捷方式/启动器。
 - 本轮未重建安装包/免安装版、未提交到 origin；`deliverables/DaFeiYuGO-0.6.1-*` 对应修复前构建。下次发版需重建并用打包核心、启动器、安装后分别重跑 198 项 e2e 后更新 README/CHANGELOG 哈希与计数。
+
+---
+
+## 24. v0.7.0 契约增量（2026-12-18，优先级高于前文对应旧描述）
+
+### 24.1 版本、窗口与设置
+- 版本 0.7.0。`DEFAULT_SETTINGS.windowMode='fullscreen'`、`coordinateStyle='letter'`、`captureMode='normal'`；settings schema v2，v1 中 windowMode=window 仅迁移一次。合法坐标 `numeric|letter|hanzi`，合法吃子 `normal|capture3|capture5`（仅 9 路生效）。标题栏在 fullscreen 隐藏（`body.is-fullscreen` / `--titlebar-h:0px`），e2e 全屏预期相应更新。
+
+### 24.2 更新与日志 IPC
+- preload 新增：`getTsumegoCatalog()`、`exportSgf({suggestedName,text})`、`exportLogs()`、`logsStatus()`、`logEvent(payload)`、`updaterState()`、`checkForUpdates()`、`downloadUpdate()`、`installUpdate()`、`onUpdaterState(cb)`。主进程 IPC：`tsumego:catalog`、`export:sgf`、`logs:renderer/logs:export/logs:status`、`updater:state/check/download/install`；事件 `updater:state-changed`。`--smoke-test` 下导出走 `DAFEIYU_TEST_EXPORT_DIR` / `DAFEIYU_TEST_LOGS_DIR`，否则系统保存对话框/文档目录。`exportLogs` 返回 `{ok,canceled,fileName,path,bytes,truncated}`；日志导出成功 UI `#logs-export-status`，SGF 成功 UI `#review-status` / `#records-status`。
+- `Updater`: 仅 `updateAvailable:true` 可下载；更新清单 `update.json`（`{version,asset,sha256,size,notes?}`）必须为最新正式 Release 的资产；下载包先大小后 SHA-256 再原子 rename，已有有效包 reused。`installPendingUpdate()` 重验 size/SHA 后 `spawn(installer,['/S','/UPDATE'], {detached,env.DAFEIYU_UPDATE='1'})`，500ms 后 app.quit。安装器静默完成若收到 DAFEIYU_UPDATE=1 自动启动新版。
+- 日志采用 JSONL：`%APPDATA%\大肥鱼GO\logs\main.log` 2 MiB×3，主/渲染事件带 `scope/event/data`；聊天正文/密钥脱敏；`logs:export` 上限 2 MiB、超出省略最旧条目。不要在普通 data 中用 `message/text/reply/content` 记录聊天原文（会被 Logger 替换为 `[chat content omitted]`），错误用 `{error}`/`{detail}`。
+
+### 24.3 棋谱与复盘
+- Store record 可带 `favorite:boolean`；`saveRecord` 更新时若 payload 无 favorite 保留旧值，false 会移除。对局记录名 `[玩家昵称]vs[AI昵称] · MM-DD HH:mm`。`buildGameRecordObject` 附 `blackName/whiteName`；`toSgf` 在有无 `result` 时写 `RE`（`R/Capture/数子差/0`）。`my records` 左侧全部/收藏 + 搜索（名称/黑白方/来源/路数 AND 分词）；行内 `data-record-action=favorite|rename|rename-save|rename-cancel|export`；`#records-search`、`.records-filter`、`.record-rename-input`。重命名 trim 后 1–60 字；收藏/重命名不改原 id。复盘导出 `#btn-review-export-sgf`；结果层 `#btn-review-game` 直接 `openStudyRoot('review',{reviewRecord})`，不强制保存记录。
+- ESC 分层：设置/认输/让子/对局菜单/结算层/教学/死活题/复盘子窗或返回；Ctrl/Cmd+Z 仅 study review 非输入态撤销一手。全局按键在 app.js；study.js 自身 keydown 先处理 study。`#puzzle-root` 与 app screen 'puzzles' 互斥，退出回学棋 hub。
+
+### 24.4 吃子模式
+- `new GoGame({size:9,captureGoal:3|5})` 才启用；`play()` 成功且 `captures[color]>=captureGoal` 立即 `result={winner:color,reason:'capture',captured,target}`；`toJSON/fromJSON` 保存 `captureGoal`；`undo` 清 result。UI `#opt-capture-mode [data-capture-mode=normal|capture3|capture5]` 仅 9 路显示；`gameConfig.captureMode/captureGoal`；HUD `#meta-komi` 显示目标、`#btn-count` 禁用并写“吃子模式”；结算标题「X胜 · 吃子胜」、副标题目标、副分提子数、note 目标；`reviewCurrentGame` 同普通终局。debug `debugForceCaptureWinForTest()` 仅测试注入结算。
+
+### 24.5 死活题
+- catalog schemaVersion 1：`{schemaVersion,generatedAt,total,groups:[{id,title,categories:[{id,title,description,count,source,answerInfo}]}],puzzles:[{id,categoryId,title,sourceFile,sourceIndex,boardSize,turn:'B'|'W',komi,stones:[{c,x,y}],answers:[[x,y]],answerType,answerNote,solution:[{c,x,y}]}]}`；总 7258、19 类、4 组、answerType `explicit-correct421/reference-unmarked171/reference-variations408/reference-mainline1476/none4782`。坐标 `x` 右、`y` 下、0 起。`answers=[]` 为动态题；KataGo 请求 `initialPlayer`（由 `initialStones` + turn），180 visits，取访问/胜率最高合法首手缓存于会话。`localStorage['dafeiyu.tsumego.solved.v1']` 只存已解 id；会话题“重做”只清本轮不删进度。`GoGame` 仅用于首手合法性；题目无对局结果结算。
+- UI DOM 契约：`#puzzle-root`、`#puzzle-category-list .puzzle-cat-btn[data-category-id]`、`#puzzle-list .puzzle-item[data-puzzle-id]`、`#puzzle-board .review-point[data-x][data-y]`（`has-stone` 等）、`#puzzle-answer-point/.puzzle-correct-point/.puzzle-wrong-point`、`#btn-puzzle-hint`、`#btn-puzzle-reveal`、`#btn-puzzle-retry`、`#btn-puzzle-next`、`#puzzle-answer-badge[data-type]`、`#puzzle-feedback`、`#puzzle-speech-text`、`#puzzle-solved-total`、`#puzzle-total-total`。ESC 回调 app 回学棋 hub。`learn.js` `btn-learn-puzzles` 启用并传 `onOpenPuzzles`。
+
+### 24.6 安装与发布验收
+- v0.7.0 交付：`deliverables/DaFeiYuGO-0.7.0-win-x64/`（启动器/核心/cmd）、`DaFeiYuGO-0.7.0-setup.exe`、`update.json`（Release 资产必须叫 update.json）与 zip。`scripts/make-update-manifest.js` 计算 size/SHA 生成；发布 Release tag `v0.7.0` 且附 installer + update.json，`version`/tag 一致。安装脚本 `SetRegView 64`，不得在 EnumRegKey 循环中删除当前项；当前安装目录旧文件靠 marker `resources\app.asar` 判断后整目录清理，用户数据不删。`/S` 静默安装、`DAFEIYU_UPDATE=1` 自动重启。
+- 已实测（以最终 `test-results/v07-*` 与交付说明为准）：单测 161、e2e 234、KataGo mock PASS、DeepSeek mock PASS、资产 134；开发版/打包核心/启动器/安装后 e2e；真实旧 0.6.1→0.7.0 升级与静默卸载、再全新安装。**测试环境**：工作区 Low integrity 标签会让直接从工作区启动的 NSIS 无法写 HKCU；需将安装包复制到普通 `%TEMP%`（Medium）执行（交付物标签已设 Medium）。未复现可能卡死长局；无受信任证书，NotSigned。

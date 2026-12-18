@@ -1,5 +1,5 @@
 /*!
- * 大肥鱼GO · 和大肥鱼学棋入口（教程 / 死活题占位 / 教程列表）
+ * 大肥鱼GO · 与大肥鱼学棋入口（教程 / 死活题 / 教程列表）
  * window.DafeiyuLearn.open({ view:'hub'|'lessons', onExit, onStartLesson, notice })
  */
 (function () {
@@ -11,6 +11,7 @@
     view: 'hub',
     onExit: null,
     onStartLesson: null,
+    onOpenPuzzles: null,
     backgroundId: 'golden-bay',
     session: 0,
     toastTimer: null,
@@ -110,10 +111,10 @@
       '<button id="btn-learn-back" class="study-back-btn" type="button" title="返回首页">' + BACK_ICON + '<span>返回</span></button>' +
       '</header>' +
       '<main id="learn-hub-view" class="study-menu-main learn-menu-main">' +
-      '<h1 class="study-hero-title">和大肥鱼学棋</h1>' +
+      '<h1 class="study-hero-title">与大肥鱼学棋</h1>' +
       '<div class="study-menu-rule" aria-hidden="true"></div>' +
       '<button id="btn-learn-courses" class="study-menu-entry learn-menu-entry" type="button"><span>教程</span>' + ARROW_ICON + '</button>' +
-      '<button id="btn-learn-puzzles" class="study-menu-entry learn-menu-entry learn-menu-entry--disabled" type="button" disabled aria-disabled="true" title="死活题暂未开放"><span>死活题</span><small class="learn-entry-tag">暂未开放</small></button>' +
+      '<button id="btn-learn-puzzles" class="study-menu-entry learn-menu-entry" type="button"><span>死活题</span><small class="learn-entry-tag">本地题库 · 分类练习</small></button>' +
       '</main>' +
       '<div id="learn-toast" class="study-toast" role="status" aria-live="polite"></div>' +
       '</div>'
@@ -163,7 +164,8 @@
       if (back) back.addEventListener('click', handleExit);
       var courses = byId('btn-learn-courses');
       if (courses) courses.addEventListener('click', function () { show('lessons'); });
-      // 死活题按钮 disabled：占位保留，后续填入题库入口。
+      var puzzles = byId('btn-learn-puzzles');
+      if (puzzles) puzzles.addEventListener('click', function () { if (typeof state.onOpenPuzzles === 'function') state.onOpenPuzzles(); });
     } else {
       var lback = byId('btn-lessons-back');
       if (lback) lback.addEventListener('click', function () { show('hub'); });
@@ -202,6 +204,7 @@
     state.session++;
     state.onExit = typeof opts.onExit === 'function' ? opts.onExit : null;
     state.onStartLesson = typeof opts.onStartLesson === 'function' ? opts.onStartLesson : null;
+    state.onOpenPuzzles = typeof opts.onOpenPuzzles === 'function' ? opts.onOpenPuzzles : null;
     if (!root.hidden) root.hidden = false;
     root.hidden = false;
     root.removeAttribute('hidden');
@@ -215,6 +218,7 @@
     if (state.toastTimer) { clearTimeout(state.toastTimer); state.toastTimer = null; }
     state.onExit = null;
     state.onStartLesson = null;
+    state.onOpenPuzzles = null;
     if (root) {
       root.hidden = true;
       root.innerHTML = '';

@@ -107,6 +107,9 @@
       this.size = size;
       this.komi = komi;
       this.rules = typeof opts.rules === 'string' && opts.rules ? opts.rules : 'chinese';
+      // v0.7 吃子模式：仅 9 路启用；先累计提掉对方 captureGoal 子的一方立即获胜。
+      var captureGoal = Number(opts.captureGoal);
+      this.captureGoal = size === 9 && Number.isInteger(captureGoal) && captureGoal >= 1 && captureGoal <= 30 ? captureGoal : 0;
       // 让子初始子：已在盘上、不计入 history / moveNumber；一般全为黑，受让方执黑、白先行。
       this.initialStones = normalizeInitialStones(opts.initialStones, size);
 
@@ -346,6 +349,14 @@
       this.passes = 0;
       this.turn = otherColor(color);
       this._positions.add(this._positionKey());
+      if (this.captureGoal && this.captures[color] >= this.captureGoal) {
+        this.result = {
+          winner: color,
+          reason: 'capture',
+          captured: this.captures[color],
+          target: this.captureGoal
+        };
+      }
       return { ok: true, color: color, move: move, captured: captured.slice() };
     }
 
@@ -517,7 +528,7 @@
           if (Object.prototype.hasOwnProperty.call(this.result, k)) result[k] = this.result[k];
         }
       }
-      return {
+      var json = {
         size: this.size,
         komi: this.komi,
         rules: this.rules,
@@ -527,6 +538,8 @@
         history: this.gtpMoves(),
         result: result
       };
+      if (this.captureGoal) json.captureGoal = this.captureGoal;
+      return json;
     }
 
     // ------------------------------------------------------------------ 静态辅助
@@ -579,6 +592,7 @@
         size: saved.size,
         komi: saved.komi,
         rules: saved.rules,
+        captureGoal: saved.captureGoal,
         initialStones: Array.isArray(saved.initialStones) ? saved.initialStones : []
       });
       if (saved.history !== undefined && saved.history !== null && !Array.isArray(saved.history)) {

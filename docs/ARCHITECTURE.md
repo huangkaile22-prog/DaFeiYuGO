@@ -1,10 +1,21 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：v0.6.1（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` 由 `v0.6.1-dev` 分支交付）
+> 版本：v0.7.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` 由 `v0.7.0-dev` 分支交付）
 > 更新：2026-12-18
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
 
-## 0.0.1 v0.6.1 维护审查修复（最新；未改版本号）
+## 0.0.2 v0.7.0（2026-12-18）
+
+- **设置/版本**：`package.json`、`package-lock`、`app.getVersion()`、静态备用版本统一 0.7.0；单测 161、真实 Electron e2e 234（49 张截图）、KataGo 冒烟、DeepSeek mock、资产自检 134 全通过。
+- **更新**：`src/main/updater.js`（Updater/UpdaterError/纯校验函数）只读固定 `api.github.com/.../releases/latest`，不跟随 API 重定向；`update.json` 必须与 Release 资产同名并由 `sha256`/`size` 校验；下载 stream → `.part` → SHA-256 → 原子 rename；`globalThis.fetch`（Electron 32 的 `net.fetch` 在 manual redirect 下会抛错，不能用于本流程）。`main.js` IPC `updater:check/download/install/state` 与 `updater:state-changed`；安装前重验大小+SHA，`spawn(exe,['/S','/UPDATE'],{env:{DAFEIYU_UPDATE:'1'}})` 后退出主程序。设置→关于面板展示 available/downloading/downloaded/error 状态。`scripts/make-update-manifest.js` 生成 Release 清单。
+- **日志**：`src/main/logger.js` 自实现 JSONL 日志（异步不阻塞 UI 实际是同步 appendFileSync + 大小轮转，失败不抛；默认 2 MiB×3，导出上限 2 MiB），敏感键和聊天字段脱敏；`main.js` 初始化并接 IPC `logs:renderer/logs:export/logs:status`；主进程 15s `app.getAppMetrics()`；渲染 1s event-loop lag / 15s heartbeat；未响应/崩溃/console error/未捕获异常/引擎与对话失败记录；设置导出 txt。`DAFEIYU_TEST_LOGS_DIR` 仅 `--smoke-test` 导出目标。
+- **安装升级**：`scripts/build-installer.nsi` 升级前 `FindWindow + WM_CLOSE`、`taskkill`、`SetRegView 64`；先 `DeleteRegKey Uninstall\大肥鱼GO`，再用“扫描只记录第一项→遍历结束删除→重扫”的循环清理历史 GUID 卸载项（不能边 EnumRegKey 边删除，否则索引重复导致死循环）；旧目录仅在含 `resources\app.asar` 时清理；不碰 `%APPDATA%`。`DAFEIYU_UPDATE=1` 静默装完 `Exec` 新版启动器。
+- **规则/存储/课程**：`GoGame` 构造函数仅 9 路接受 `captureGoal` 整数 1..30，`play()` 成功后 `captures[color]>=goal` 写 `{winner,reason:'capture',captured,target}`，`toJSON/fromJSON` 持久化，`undo` 清结果；`storage` schema v2：默认 `windowMode:'fullscreen'`、`coordinateStyle:'letter'`、`captureMode:'normal'`，v1→v2 只迁移一次 window→fullscreen；records 可选 `favorite` 且缺省更新保留原值。`lessons.js` 第12课修正拆一、`setCoordinateStyle/formatCoordinateText` 对课程/提示/本地回复与 `getCourse` 统一本地化；`katago.js` 五档 visits/topN 下调（12/8,24/6,38/5,60/3,100/2），`initialPlayer` 透传供死活题动态首手；`sgf.toSgf` 增加 `RE`。
+- **渲染**：`app.js` 全屏/ESC 分层、结算直达复盘、首页 Star、9 路吃子 UI/结果层、备注成绩记录名、update/log 面板与 e2e 测试钩子（`debugForceCaptureWinForTest`、`debugSetUpdaterStateForTest`）；`study.js` 记录过滤器/搜索/星标/重命名/行内 SGF 导出、复盘 SGF 导出、Ctrl+Z、ESC；`learn.js` 打开死活题；新 `puzzles.js/.css` 及 `#puzzle-root` 消费主进程 `tsumego:catalog`。
+- **题库**：`scripts/import-tsumego.js` 零依赖导入 1016 SGF→7258 题（7.1MB 紧凑 JSON），跳过 zip 备份、前导英文、容错多余右括号、逐节点 AE/AB/AW（SDK 允许跨节点改色）、顶层/直属子树切分、Correct/TR/顶层变化/主线答案策略；`assets/tsumego/README.md` 记录来源、异常、授权风险。`build.files` 包含 `assets/tsumego/**/*`。
+- **环境坑**：DSH 工作区目录/文件带 Low integrity 标签；从工作区直接运行 NSIS 会继承 Low IL，无法写 HKCU，升级会卡在清理循环（不是脚本逻辑错）。测试升级时把安装包复制到普通 `%TEMP%`（Medium）再 `/S` 运行；新交付物与安装包已用 `icacls /setintegritylevel` 设为 Medium。安装器注册表清理用两阶段扫描（先记录、后 `reg.exe delete /reg:64`），避免边枚举边删除的索引重复；不要再用 `DeleteRegKey`/`reg.exe` 失败时无界循环。`DAFEIYU_TEST_DIR` 应放在工作区可写目录（系统 TEMP 下 Electron 写 settings 可能 EPERM）。e2e 234 断言含截图 49 张。
+
+## 0.0.1 v0.6.1 维护审查修复（历史；未改版本号）
 
 - **范围**：在 `c11890c` 工作树上做全量审查与回归，未改版本号/历史标签/交付物，未推送远端。`v0.6.1-dev` 分支新增提交；`deliverables` 中 0.6.1 成品仍是修复前构建。
 - **`study.js` 保存原记录**：`buildReviewRecord()` 现在在 `state.recordId` 为字符串时有条件写入 `record.id`，因此从「我的棋谱」打开或刚保存的复盘再次保存会走 `Store.saveRecord` 的同 id 更新；`clearReviewBoard/newReviewBoard/handleReviewImport` 清掉 `recordId` 后仍新建。`confirmSaveReview` 成功继续回写 `state.recordId`。e2e 在 `records` 列表打开“复盘测试棋谱”→ 加一手 → 再保存，断言列表条数不变、原 id 保留、`moves.length===2`、`source/blackName/whiteName` 保留。

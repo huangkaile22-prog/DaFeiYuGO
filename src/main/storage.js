@@ -30,10 +30,12 @@ const DEFAULT_SETTINGS = Object.freeze({
   apiBase: 'https://api.deepseek.com',
   theme: 'classic',
   background: 'golden-bay',
-  windowMode: 'window',
+  windowMode: 'fullscreen',
   resolution: '1360x860',
   playerNickname: '你',
-  aiNickname: '大肥鱼'
+  aiNickname: '大肥鱼',
+  coordinateStyle: 'letter',
+  captureMode: 'normal'
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS);
@@ -50,6 +52,8 @@ const THEMES = new Set(['classic', 'woodstone', 'cartoon', 'subdued', 'baduktv',
 const BACKGROUNDS = new Set(['golden-bay', 'morning-sails', 'rainy-bay', 'moon-lighthouse', 'quiet-dojo', 'lotus-garden', 'snow-fireplace', 'cloud-cafe']);
 const WINDOW_MODES = new Set(['window', 'fullscreen', 'frameless']);
 const RESOLUTIONS = new Set(['1360x860', '1280x720', '1600x900', '1920x1080']);
+const COORDINATE_STYLES = new Set(['numeric', 'letter', 'hanzi']);
+const CAPTURE_MODES = new Set(['normal', 'capture3', 'capture5']);
 const RECORD_SOURCES = new Set(['game', 'review', 'import']);
 const RECORD_SIZES = new Set([9, 13, 19]);
 const RECORD_MAX_COUNT = 300;
@@ -57,6 +61,7 @@ const RECORD_MAX_MOVES = 1000;
 const RECORD_MAX_STONES = 25;
 const RECORD_MAX_NAME = 60;
 const RECORD_MAX_PLAYER_NAME = 24;
+const SETTINGS_SCHEMA_VERSION = 2; // v0.7：旧版默认窗口 → 默认全屏（仅迁移一次）
 
 function normalizePlayerName(value) {
   if (typeof value !== 'string') return '';
@@ -171,6 +176,9 @@ function sanitizeRecordData(record, existing, stored) {
   const source = RECORD_SOURCES.has(record.source) ? record.source : 'review';
   const blackName = normalizePlayerName(record.blackName);
   const whiteName = normalizePlayerName(record.whiteName);
+  let favorite = false;
+  if (record.favorite === true) favorite = true;
+  else if (record.favorite !== false && existing && existing.favorite === true) favorite = true;
 
   const stones = [];
   if (Array.isArray(record.initialStones)) {
@@ -245,6 +253,7 @@ function sanitizeRecordData(record, existing, stored) {
   };
   if (blackName) data.blackName = blackName;
   if (whiteName) data.whiteName = whiteName;
+  if (favorite) data.favorite = true;
   return {
     ok: true,
     data
@@ -295,6 +304,7 @@ class Store {
 
   _sanitizeSettings(raw) {
     const out = { ...DEFAULT_SETTINGS };
+    const legacySchema = !!(raw && typeof raw === 'object' && !Array.isArray(raw) && !(Number(raw.version) >= SETTINGS_SCHEMA_VERSION));
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       const source = raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings) ? raw.settings : raw;
       for (const key of SETTING_KEYS) {
@@ -303,6 +313,9 @@ class Store {
         if (v !== undefined) out[key] = v;
       }
     }
+    // v0.7 要求默认全屏。旧文件没有 schema 版本，无法区分旧默认值和用户主动选择，
+    // 因此仅在从旧 schema 升级的这一次把 window 迁到 fullscreen；之后用户仍可自由选回窗口。
+    if (legacySchema && out.windowMode === 'window') out.windowMode = 'fullscreen';
     return out;
   }
 
@@ -351,6 +364,10 @@ class Store {
         const label = Array.from(normalizePlayerName(value)).slice(0, 12).join('');
         return label || undefined;
       }
+      case 'coordinateStyle':
+        return typeof value === 'string' && COORDINATE_STYLES.has(value) ? value : undefined;
+      case 'captureMode':
+        return typeof value === 'string' && CAPTURE_MODES.has(value) ? value : undefined;
       default:
         return undefined;
     }
@@ -483,6 +500,8 @@ class Store {
       resolution: this._settings.resolution,
       playerNickname: this._settings.playerNickname || '你',
       aiNickname: this._settings.aiNickname || '大肥鱼',
+      coordinateStyle: this._settings.coordinateStyle || 'letter',
+      captureMode: this._settings.captureMode || 'normal',
       hasApiKey: !!apiKey,
       apiKeyMasked: apiKey ? maskApiKey(apiKey) : '',
       apiKeyEncrypted: encrypted
@@ -526,7 +545,7 @@ class Store {
       }
     }
 
-    const fileObj = { version: 1, ...next };
+    const fileObj = { version: SETTINGS_SCHEMA_VERSION, ...next };
     if (this.appVersion) fileObj.appVersion = this.appVersion;
     this._atomicWrite(this.settingsPath, JSON.stringify(fileObj, null, 2));
     this._settings = next;

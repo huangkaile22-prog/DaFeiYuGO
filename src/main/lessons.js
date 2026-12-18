@@ -35,7 +35,7 @@
     opening: '布局优先级通常是：占角 → 守角 / 挂角 → 拆边 → 中腹；角上最容易围空。',
     guard: '守角是自己占角后补一手巩固角地，有小飞、大飞、单关等形状。',
     approach: '挂角是对方占了角之后，在它附近落子，不让对方独占地盘；小飞挂最常用。',
-    extension: '拆边是沿着边展开棋子、扩大地盘并让它安定；拆二是最基础的边路安定形状。',
+    extension: '拆边是沿着边展开棋子、扩大地盘并让它安定。沿边拆时，两颗棋子之间空一个交叉点叫「拆一」，空两个交叉点叫「拆二」。',
     joseki: '定式是角上双方大致两分的常见应对；要理解每一步的目的并配合全局，不要死记硬背。'
   };
 
@@ -716,7 +716,7 @@
           action: { type: 'identify', targets: [[3, 3]] },
           correct: ['对，这里就是左上角星位。', '星位是布局常用的占角点，兼顾角地和向外发展。'],
           wrong: ['那里不是左上角的星位。退回上一步，找左上角第四条横线和第四条竖线的交点。'],
-          explain: '13 路与 19 路棋盘的星位在 4-4 位置；左上角星位是 D4，即 0 基坐标 (3,3)。',
+      explain: '13 路与 19 路棋盘的星位在 4-4 位置；左上角星位也应在这里。',
           tutorFallback: '左上角星位：从左边数第 4 列、从上边数第 4 行（D4）。'
         },
         quizStep('star-feature', '星位的特点', {
@@ -863,7 +863,7 @@
           action: { type: 'identify', targets: [[3, 3]] },
           correct: ['对，这就是白棋占住的左上角星位。', '挂角就是从这颗星位附近靠近，限制白棋独占角地。'],
           wrong: ['那里不是白棋的星位。退回上一步，看左上角的白子。'],
-          explain: '白棋占住左上角星位 D4；挂角就是靠近这颗子落子。',
+      explain: '白棋占住左上角星位 D4；挂角就是靠近这颗子落子。',
           tutorFallback: '左上角那颗白子在星位 D4，点它。'
         },
         quizStep('guard-vs-approach', '守角与挂角', {
@@ -885,15 +885,15 @@
     },
 
     // ---------------------------------------------------------------------
-    // 第 12 课：拆边与拆二（大纲 15）
+    // 第 12 课：拆边与拆一（大纲 15；原先把空一路误称为拆二，已按“空一路=拆一”纠正）
     // ---------------------------------------------------------------------
     {
       id: 'extension',
-      title: '拆边与拆二',
-      summary: '理解拆边的作用，学会沿边拆二并认识根据地。',
-      intro: '这一课讲边上展开的工夫：拆边和拆二。',
-      tutorFallback: '我们在上「拆边与拆二」这一课。先看棋盘上的提示，有不懂的可以问我。',
-      offTopic: '我们先专心把「拆边与拆二」学完吧。眼前这一步：',
+      title: '拆边与拆一',
+      summary: '理解拆边的作用，学会沿边拆一并认识根据地；拆一空一路，拆二空两路。',
+      intro: '这一课讲边上展开的工夫：拆边和拆一。',
+      tutorFallback: '我们在上「拆边与拆一」这一课。先看棋盘上的提示，有不懂的可以问我。',
+      offTopic: '我们先专心把「拆边与拆一」学完吧。眼前这一步：',
       steps: [
         quizStep('extension-what', '拆边的作用', {
           teach: [
@@ -910,46 +910,46 @@
         }),
         {
           id: 'extension-two-play',
-          title: '摆出拆二',
+          title: '摆出拆一',
           boardSize: 13,
           setup: [{ color: 'B', x: 3, y: 3 }],
           userColor: 'B',
           teach: [
-            '拆二是边上最基础的安定形状：从己方棋子沿边隔两路下子（两子之间空一路）。',
-            '棋盘上已有一颗黑星位。请在它右边沿边拆二（下在 (5,3)，即从黑子往右两列）。'
+            '拆一是边上最基础的安定形状：从己方棋子沿边隔一路下子（两颗棋子之间空一个交叉点）。',
+            '棋盘上已有一颗黑星位。请在它右边沿边拆一（下在 (5,3)，即从黑子往右两列）。'
           ],
-          question: '在星位右边沿边拆二',
+          question: '在星位右边沿边拆一',
           action: { type: 'play', targets: [[5, 3]] },
-          correct: ['对，这就是拆二：两颗黑子之间隔一路。', '拆二之后有了一定地盘空间，棋形也更容易做活。'],
-          wrong: ['那里不是拆二的位置。退回上一步，从黑子往右数两列、同一行落子。'],
-          explain: '从 (3,3) 的黑子向右两列下在 (5,3)，两颗黑子之间空一路，就是沿边拆二。',
-          tutorFallback: '从黑子往右数两列（中间空一路），同一行下子就是拆二。'
+          correct: ['对，这就是拆一：两颗黑子之间空一个交叉点。', '拆一之后有了一定地盘空间，棋形也更容易做活。'],
+          wrong: ['那里不是拆一的位置。退回上一步，从黑子往右数两列、同一行落子。'],
+      explain: '从 (3,3) 的黑子向右两列下在 (5,3)，两颗黑子之间空一路，就是沿边拆一；拆二要在中间空两路。',
+          tutorFallback: '从黑子往右数两列，中间空一个交叉点，同一行下子就是拆一。拆二要比这个再多空一路。'
         },
-        quizStep('extension-why', '拆二为什么安定', {
-          teach: ['拆二让棋块在边上有了根基，对方不容易一口气把整块棋攻死。'],
-          question: '拆二为什么有助于安定？',
-          options: ['有了根据地的空间，容易做眼，不容易被整体攻击', '因为拆二可以立刻提掉对方', '因为拆二让棋子变成禁着点', '因为拆二可以跳过对方回合'],
+        quizStep('extension-why', '拆一为什么安定', {
+          teach: ['拆一让棋块在边上有了根基，对方不容易一口气把整块棋攻死。'],
+          question: '拆一为什么有助于安定？',
+          options: ['有了根据地的空间，容易做眼，不容易被整体攻击', '因为拆一可以立刻提掉对方', '因为拆一让棋子变成禁着点', '因为拆一可以跳过对方回合'],
           correctIndex: 0,
-          correct: ['对，拆二给棋块留下了做眼的空间。', '在边上有了根据地，棋块就不容易被对方追着打。'],
+          correct: ['对，拆一给棋块留下了做眼的空间。', '在边上有了根据地，棋块就不容易被对方追着打。'],
           wrong: ['再想想：安定的关键是什么？有空间做眼。'],
-          explain: '拆二让棋块在边上有了根据地的空间，容易做眼，不容易被整体攻击。',
-          tutorFallback: '拆二让棋块有空间做眼，所以更容易安定。'
+          explain: '拆一让棋块在边上有了根据地的空间，容易做眼，不容易被整体攻击。',
+          tutorFallback: '拆一让棋块有空间做眼，所以更容易安定。'
         }),
         quizStep('base', '什么是根据地', {
           teach: ['根据地就是棋块生存的根基：有足够空间，能做出两只眼。'],
           question: '围棋里的「根据地」主要指什么？',
           options: ['能保证棋块生存、做出两只眼的空间', '棋盘上的一条线', '被对方提掉的棋子', '已经是地盘的边角'],
           correctIndex: 0,
-          correct: ['对，根据地就是棋块生存的空间。', '拆边、拆二都是为了让棋块获得根据地。'],
+          correct: ['对，根据地就是棋块生存的空间。', '拆边、拆一都是为了让棋块获得根据地。'],
           wrong: ['再想想：棋块要活下来最需要什么？'],
           explain: '根据地是棋块生存的根基：有空间做出两只眼。',
           tutorFallback: '根据地就是能让棋块做眼活下来的空间。'
         }),
         summaryStep([
-          '这一课记住：拆边是沿边展开棋子，扩大地盘并让棋形安定；拆二是两子之间空一路的边路基础形状。',
-          '拆二给棋块留下做眼的空间，也就是根据地。',
+          '这一课记住：拆边是沿边展开棋子，扩大地盘并让棋形安定；空一路叫拆一，空两路才叫拆二。本课摆的是拆一。',
+          '拆一给棋块留下做眼的空间，也就是根据地。',
           '有哪里想再听一遍可以直接问我；看完点「完成课程」。'
-        ], '本课学了拆边的作用、拆二的摆法与根据地。')
+        ], '本课学了拆边的作用、拆一的摆法与根据地，并分清了拆一与拆二。')
       ]
     },
 
@@ -995,14 +995,14 @@
           userColor: 'B',
           teach: [
             '「点三三」是直接下在对方星位内侧的三三位置，钻进角里拿实地。',
-            '左上角的白棋星位在 D4，三三位置就在它斜向内侧的 C3。请点 (2,2) 落子，体验点三三。'
+            '左上角的白棋星位在 D4，三三位置就在它斜向内侧的 C3。请点在左上角内侧的三三位置，体验点三三。'
           ],
           question: '在左上角三三位置落子，点三三',
           action: { type: 'play', targets: [[2, 2]] },
           correct: ['对，这就是点三三。', '点三三能拿到角部实地，但也要让对方在外面形成外势。'],
           wrong: ['那里不是三三位置。退回上一步，从左上角往内数三列、三行。'],
-          explain: '点三三是下在对方星位内侧的三三位置（这里是 (2,2) 的 C3）。',
-          tutorFallback: '白星位在 D4，往左上角内侧斜一格就是三三 C3，点那里。'
+      explain: '点三三是下在对方星位内侧的三三位置（这里就是 C3）。',
+      tutorFallback: '白星位在 D4，往左上角内侧斜一格就是三三 C3，点那里。'
         },
         quizStep('point-three-three-tradeoff', '实地与外势', {
           teach: ['点三三本质是一种取舍：拿实地，还是让对方取外势。'],
@@ -1047,7 +1047,7 @@
           action: { type: 'identify', targets: [[3, 2], [2, 3]] },
           correct: ['对，这里就是小目。', '小目比星位更靠近角，更偏重实地。'],
           wrong: ['那里不是小目。退回上一步，找左上角第四条线和第三条线交点。'],
-          explain: '小目在角上 3-4 位置；左上角的 D3 (3,2) 和 C4 (2,3) 都是小目。',
+      explain: '小目在角上 3-4 位置；左上角的 D3 和 C4 都是小目。',
           tutorFallback: '左上角小目：从左边数第 4 列、从上边数第 3 行（或反过来），即 D3 或 C4。'
         },
         quizStep('komoku-feature', '小目的特点', {
@@ -1158,9 +1158,83 @@
     }
   ];
 
-  function getCourse(id) {
+  var COORD_LETTERS = 'ABCDEFGHJKLMNOPQRST';
+  var HANZI_NUMBERS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九'];
+  var activeCoordinateStyle = 'native';
+
+  function hanziNumber(n) {
+    return HANZI_NUMBERS[n] || String(n);
+  }
+  function pointForStyle(x, y, style) {
+    if (style === 'numeric') return (x + 1) + '-' + (y + 1);
+    if (style === 'hanzi') return hanziNumber(x + 1) + '-' + hanziNumber(y + 1);
+    return COORD_LETTERS.charAt(x) + String(y + 1);
+  }
+
+  /**
+   * 教程固定话术里的坐标统一由这里转换。原始教案同时存在 (x,y)、D4、4-4 三种写法；
+   * numeric = 从左到右/从上到下的 1 基数字对，letter = 字母+数字，hanzi = 汉字数字。
+   * 纵向一律采用学习界面/SGF 图上的“从上往下数”，与教案原有的 C3、D4 示例一致。
+   */
+  function formatCoordinateText(text, style) {
+    if (style !== 'numeric' && style !== 'letter' && style !== 'hanzi') return text;
+    var out = String(text);
+    // (x,y)：教案里是 0 基坐标，例如 (3,3) 表示第 4 列第 4 行。
+    out = out.replace(/\(\s*(\d{1,2})\s*,\s*(\d{1,2})\s*\)/g, function (m, sx, sy) {
+      var x = Number(sx);
+      var y = Number(sy);
+      if (x < 0 || y < 0 || x > 18 || y > 18) return m;
+      return pointForStyle(x, y, style);
+    });
+    // 字母+数字坐标：纵向同样是自上而下。
+    out = out.replace(/[A-HJ-T](?:1[0-9]|[1-9])/g, function (m) {
+      var col = COORD_LETTERS.indexOf(m.charAt(0));
+      var row = Number(m.slice(1));
+      if (col < 0 || row < 1 || row > 19) return m;
+      if (style === 'numeric') return (col + 1) + '-' + row;
+      if (style === 'hanzi') return hanziNumber(col + 1) + '-' + hanziNumber(row);
+      return m;
+    });
+    // 3-4 / 4-4 这类路数写法：3-4 的小目对应 C4 或 D3，两者都对。
+    out = out.replace(/(^|[^0-9])([1-9]|1[0-9])-([1-9]|1[0-9])(?![0-9])/g, function (m, prefix, sa, sb) {
+      var a = Number(sa);
+      var b = Number(sb);
+      if (style === 'numeric') return prefix + a + '-' + b;
+      if (style === 'hanzi') return prefix + hanziNumber(a) + '-' + hanziNumber(b);
+      if (a === 4 && b === 3) return prefix + 'D3/C4';
+      if (a === 3 && b === 4) return prefix + 'C4/D3';
+      return prefix + COORD_LETTERS.charAt(a - 1) + b;
+    });
+    return out;
+  }
+
+  function localizeLessonValue(value, style) {
+    if (typeof value === 'string') return formatCoordinateText(value, style);
+    if (Array.isArray(value)) return value.map(function (item) { return localizeLessonValue(item, style); });
+    if (value && typeof value === 'object') {
+      var out = {};
+      Object.keys(value).forEach(function (key) { out[key] = localizeLessonValue(value[key], style); });
+      return out;
+    }
+    return value;
+  }
+
+  function getRawCourse(id) {
     for (var i = 0; i < COURSES.length; i++) if (COURSES[i].id === id) return COURSES[i];
     return null;
+  }
+
+  function getCourse(id) {
+    var raw = getRawCourse(id);
+    if (!raw) return null;
+    if (activeCoordinateStyle === 'native') return raw;
+    return localizeLessonValue(raw, activeCoordinateStyle);
+  }
+
+  /** 设置教程话术的坐标类型：numeric | letter | hanzi；'native' 仅供无 UI 的旧测试保留原文。 */
+  function setCoordinateStyle(style) {
+    activeCoordinateStyle = (style === 'numeric' || style === 'letter' || style === 'hanzi') ? style : 'native';
+    return activeCoordinateStyle;
   }
 
   function getStep(course, index) {
@@ -1170,28 +1244,33 @@
 
   function listCourses() {
     return COURSES.map(function (c) {
-      return { id: c.id, title: c.title, summary: c.summary, stepCount: c.steps.length };
+      return {
+        id: c.id,
+        title: formatCoordinateText(c.title, activeCoordinateStyle),
+        summary: formatCoordinateText(c.summary, activeCoordinateStyle),
+        stepCount: c.steps.length
+      };
     });
   }
 
   /** 给对话 payload 用的当前教学上下文（纯数据、可序列化）。 */
   function getLessonContext(courseId, stepIndex, phase) {
-    var course = getCourse(courseId) || COURSES[0];
+    var course = getRawCourse(courseId) || COURSES[0];
     if (!course) return null;
     var idx = Math.max(0, Math.min(course.steps.length - 1, Number(stepIndex) || 0));
     var step = course.steps[idx];
     return {
       mode: true,
       courseId: course.id,
-      courseTitle: course.title,
-      courseSummary: course.summary,
+      courseTitle: formatCoordinateText(course.title, activeCoordinateStyle),
+      courseSummary: formatCoordinateText(course.summary, activeCoordinateStyle),
       stepId: step.id,
-      stepTitle: step.title,
+      stepTitle: formatCoordinateText(step.title, activeCoordinateStyle),
       stepIndex: idx,
       stepCount: course.steps.length,
       phase: phase === 'done' || phase === 'await' ? phase : (phase === 'intro' ? 'intro' : 'await'),
-      question: step.question || '',
-      explain: step.explain || course.summary
+      question: formatCoordinateText(step.question || '', activeCoordinateStyle),
+      explain: formatCoordinateText(step.explain || course.summary, activeCoordinateStyle)
     };
   }
 
@@ -1199,9 +1278,9 @@
    * 未接入 DeepSeek（或调用失败）时的固定教学话术：只使用本文件内的固定句子与当前步骤提示，
    * 不做开放式闲聊。输入 {message, courseId, stepIndex, phase}，返回 {emotion, reply}。
    */
-  function localTutorReply(input) {
+  function localTutorReplyRaw(input) {
     var p = input && typeof input === 'object' ? input : {};
-    var course = getCourse(p.courseId) || COURSES[0];
+    var course = getRawCourse(p.courseId) || COURSES[0];
     if (!course) return { emotion: 'thinking', reply: '我们先把这一课学完吧。' };
     var idx = Math.max(0, Math.min(course.steps.length - 1, Number(p.stepIndex) || 0));
     var step = getStep(course, idx) || course.steps[0];
@@ -1222,7 +1301,7 @@
     if (/活棋|死棋|双活|两眼/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.life };
     if (/守角|小飞|大飞|单关/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.guard };
     if (/挂角/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.approach };
-    if (/拆边|拆二|根据地|安定/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.extension };
+    if (/拆边|拆一|拆二|根据地|安定/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.extension };
     if (/定式|点三三|外势/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.joseki };
     if (/星位|天元|坐标|四线/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.star };
     if (/布局|占角|中腹/.test(text)) return { emotion: 'thinking', reply: CONCEPT_LINES.opening };
@@ -1259,6 +1338,12 @@
     return { emotion: 'thinking', reply: course.tutorFallback };
   }
 
+  function localTutorReply(input) {
+    var res = localTutorReplyRaw(input);
+    if (res && typeof res.reply === 'string') res.reply = formatCoordinateText(res.reply, activeCoordinateStyle);
+    return res;
+  }
+
   return {
     courses: COURSES,
     conceptLines: CONCEPT_LINES,
@@ -1266,6 +1351,8 @@
     getCourse: getCourse,
     getStep: getStep,
     getLessonContext: getLessonContext,
-    localTutorReply: localTutorReply
+    localTutorReply: localTutorReply,
+    setCoordinateStyle: setCoordinateStyle,
+    formatCoordinateText: formatCoordinateText
   };
 });

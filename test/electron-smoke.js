@@ -1,6 +1,11 @@
 'use strict';
 
-// 大肥鱼GO v0.6.1 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
+const fs = require('node:fs');
+const path = require('node:path');
+const { GoGame } = require('../src/main/go-engine');
+const tsumegoCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'tsumego', 'catalog.json'), 'utf8'));
+
+// 大肥鱼GO v0.7.0 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
 // 不访问真实 DeepSeek：台词走主进程本地兜底，KataGo 使用真实引擎；使用临时 userData。
 
 module.exports = async ({ app, win, run, wait, screenshot }) => {
@@ -72,7 +77,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v0\.6\.1/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.6.1 测试版本 and author QQ');
+  assert(/v0\.7\.0/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.7.0 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
@@ -128,17 +133,17 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     };
   })()`);
   log('landing:', JSON.stringify({ buttons: landing.buttons, tbHeight: landing.tbHeight, char: landing.char, foot: landing.foot }));
-  assert(landing.appTitlebar && landing.tbHeight === 38 && landing.tbLogo && landing.brandHidden, 'custom title bar visible at top with brand hidden on home so it blends into background');
-  assert(landing.tbBg === 'rgba(0, 0, 0, 0)' && landing.tbBgImage === 'none' && landing.tbBorderBottom === '0px' && landing.tbShadow === 'none' && landing.screenTop === 0, 'top bar is transparent and blends into the page background', { bg: landing.tbBg, img: landing.tbBgImage, border: landing.tbBorderBottom, shadow: landing.tbShadow, screenTop: landing.screenTop });
+  assert(landing.state && landing.state.windowMode === 'fullscreen' && win.isFullScreen() === true && !landing.appTitlebar && landing.tbHeight === 0 && landing.tbLogo && landing.brandHidden, 'v0.7 defaults to real fullscreen; custom title bar is hidden and background reaches the top');
+  assert(landing.tbBg === 'rgba(0, 0, 0, 0)' && landing.tbBgImage === 'none' && landing.tbBorderBottom === '0px' && landing.tbShadow === 'none' && landing.screenTop === 0, 'fullscreen page starts at y=0 and hidden title bar has no visible chrome', { bg: landing.tbBg, img: landing.tbBgImage, border: landing.tbBorderBottom, shadow: landing.tbShadow, screenTop: landing.screenTop });
   assert(/Ma Shan Zheng/.test(landing.fonts.title) && /LXGW WenKai/.test(landing.fonts.body) && landing.fonts.loadedOldDisplay && landing.fonts.loadedOldBody, 'fonts restored to v0.3 (LXGW WenKai + Ma Shan Zheng)', landing.fonts);
   assert(!landing.oldDecor.eyebrow && !landing.oldDecor.sub && !landing.oldDecor.brush && !landing.oldDecor.tabsFoot && !landing.oldDecor.hint, 'decorative taglines and brush watermark removed');
-  assert(['win-min', 'win-max', 'win-close'].every((id) => landing.windowControls.includes(id)), 'custom title bar carries min/max/close controls');
+  assert(['win-min', 'win-max', 'win-close'].every((id) => landing.windowControls.includes(id)), 'custom title bar keeps min/max/close controls for windowed mode');
   assert(landing.landingVisible && landing.setupHidden, 'landing page shown first, setup page hidden');
-  assert(landing.buttons.length === 6 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '和大肥鱼复盘' && landing.buttons[2] === '和大肥鱼学棋' && landing.buttons[3] === '我的棋谱' && landing.buttons[4] === '设置' && landing.buttons[5] === '退出', 'landing button order is 对局/复盘/学棋/我的棋谱/设置/退出', landing.buttons);
-  assert(landing.rows.length === 6 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '和大肥鱼复盘' && landing.rows[2].buttons[0].text === '和大肥鱼学棋' && landing.rows[3].buttons[0].text === '我的棋谱' && landing.rows[4].buttons[0].text === '设置' && landing.rows[5].buttons[0].text === '退出', 'landing is laid out as six rows: 对局 / 复盘 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
+  assert(landing.buttons.length === 6 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '与大肥鱼复盘' && landing.buttons[2] === '与大肥鱼学棋' && landing.buttons[3] === '我的棋谱' && landing.buttons[4] === '设置' && landing.buttons[5] === '退出', 'landing button order is 对局/复盘/学棋/我的棋谱/设置/退出', landing.buttons);
+  assert(landing.rows.length === 6 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '与大肥鱼复盘' && landing.rows[2].buttons[0].text === '与大肥鱼学棋' && landing.rows[3].buttons[0].text === '我的棋谱' && landing.rows[4].buttons[0].text === '设置' && landing.rows[5].buttons[0].text === '退出', 'landing is laid out as six rows: 对局 / 复盘 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
   const rowButtons = landing.rows.slice(1).map(r => r.buttons[0]);
   assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[1].top > rowButtons[0].top && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top && rowButtons[4].top > rowButtons[3].top, '复盘/学棋/我的棋谱/设置/退出 use the same font and sit in order with 设置 and 退出 below 我的棋谱', rowButtons);
-  assert(landing.foot.includes('v0.6.1') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
+  assert(landing.foot.includes('v0.7.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
   assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
   assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
   assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
@@ -210,11 +215,15 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     back: !!document.querySelector('#btn-setup-back'),
     landingHidden: !!document.querySelector('#title-landing')?.hidden,
     start: !!document.querySelector('#btn-start'), options: document.querySelectorAll('#title-setup .seg-btn').length,
+    captureBtns: [...document.querySelectorAll('#opt-capture-mode [data-capture-mode]')].map((b) => b.dataset.captureMode),
+    captureRowVisible: !document.querySelector('#opt-capture-row')?.hidden,
+    capturePressed: document.querySelector('#opt-capture-mode [aria-pressed="true"]')?.dataset.captureMode || '',
     formOpt: !!document.querySelector('#title-setup #opt-form'), formBtns: document.querySelectorAll('#title-setup [data-form]').length,
     setupText: document.querySelector('#title-setup')?.innerText || '',
     state: ${stateExpr}
   }))()`);
-  assert(setupInfo.back && setupInfo.landingHidden && setupInfo.start && setupInfo.options === 18, '与大肥鱼对局 opens setup subpage with back button', setupInfo.options);
+  assert(setupInfo.back && setupInfo.landingHidden && setupInfo.start && setupInfo.options === 21, '与大肥鱼对局 opens setup subpage with back button and 9x9 capture options', setupInfo.options);
+  assert(setupInfo.captureRowVisible && setupInfo.captureBtns.join(',') === 'normal,capture3,capture5' && setupInfo.capturePressed === 'normal', '9x9 setup offers normal / capture3 / capture5 with normal selected by default', setupInfo);
   assert(!setupInfo.formOpt && setupInfo.formBtns === 0 && !/Q 版|成熟版|形态/.test(setupInfo.setupText), 'Q版/成熟版 is no longer shown in the start setup page');
   await screenshot('title-setup');
   await click('#btn-setup-back');
@@ -261,7 +270,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     };
   })()`);
   log('game ui:', JSON.stringify({ bg: gameInfo.bg, stage: gameInfo.stage && { border: gameInfo.stage.border, radius: gameInfo.stage.radius, background: gameInfo.stage.background, overflow: gameInfo.stage.overflow }, char: gameInfo.char && { h: gameInfo.char.rect.h, opacity: gameInfo.char.opacity } }));
-  assert(gameInfo.appTitlebar && gameInfo.tbBg === 'rgba(0, 0, 0, 0)' && gameInfo.screenTop === 0 && /LXGW WenKai/.test(gameInfo.bodyFont), 'custom title bar remains transparent over the game background');
+  assert(!gameInfo.appTitlebar && gameInfo.state && gameInfo.state.windowMode === 'fullscreen' && gameInfo.screenTop === 0 && /LXGW WenKai/.test(gameInfo.bodyFont), 'fullscreen game hides the title bar and fills the window');
   assert(gameInfo.gameMenuBtn && gameInfo.menuBars === 3, 'left three-line menu button present in game');
   assert(!gameInfo.oldTopbar && !gameInfo.oldNewgame && !gameInfo.oldPills && !gameInfo.oldSettingsBtn && !gameInfo.oldResignBtn && !gameInfo.emotionLabel, 'old in-game top bar, emotion label and board resign button removed');
   assert(gameInfo.gameMenuHidden, 'game menu starts hidden');
@@ -588,7 +597,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#screen-title')}) && (${visible('#title-landing')}); })()`, 5000, 'result home returns to landing');
   assert(true, 'result overlay 回到棋室 returns to landing');
 
-  // 16. 和大肥鱼复盘：先设置主题与昵称（验证复盘同步主题/音效/胜率条/昵称），入口直接给出 打开棋谱/新建棋谱
+  // 16. 与大肥鱼复盘：先设置主题与昵称（验证复盘同步主题/音效/胜率条/昵称），入口直接给出 打开棋谱/新建棋谱
   await click('#btn-landing-settings');
   await waitFor(visible('#settings-modal'), 5000, 'settings modal reopens for v0.6 review sync');
   await click('[data-settings-tab="image"]');
@@ -619,9 +628,9 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     text: (document.querySelector('#study-root')?.innerText || '')
   }))()`);
   log('review menu:', JSON.stringify({ title: studyMenu.title, entries: studyMenu.entries, brandHidden: studyMenu.brandHidden }));
-  assert(studyMenu.title === '和大肥鱼复盘' && studyMenu.entries.length === 2 && studyMenu.entries[0] === '打开棋谱' && studyMenu.entries[1] === '新建棋谱', '复盘 entry is titled 和大肥鱼复盘 and offers 打开棋谱/新建棋谱 directly', studyMenu.entries);
+  assert(studyMenu.title === '与大肥鱼复盘' && studyMenu.entries.length === 2 && studyMenu.entries[0] === '打开棋谱' && studyMenu.entries[1] === '新建棋谱', '复盘 entry is titled 与大肥鱼复盘 and offers 打开棋谱/新建棋谱 directly', studyMenu.entries);
   assert(studyMenu.backVisible && studyMenu.brandHidden, '复盘 page has a back button and the top bar brand is hidden on home/study screens');
-  assert(studyMenu.backTop >= 38 && studyMenu.backHit, '复盘返回键位于标题栏下方且可被鼠标命中，不与拖动区冲突', { top: studyMenu.backTop, hit: studyMenu.backHit });
+  assert(studyMenu.backTop >= 6 && studyMenu.backHit, '复盘返回键在顶部可被鼠标命中，不与拖动区冲突', { top: studyMenu.backTop, hit: studyMenu.backHit });
   await screenshot('review-menu');
 
   await importSgf('#study-open-input', '打开棋谱测试.sgf', '(;GM[1]FF[4]SZ[9]GN[打开棋谱测试]KM[7.5]PB[执剑人kl]PW[涯ya];B[ee];W[fd])');
@@ -668,7 +677,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => document.querySelector('#review-move-info')?.textContent === '第 2 / 2 手' && document.querySelectorAll('#review-board .review-point.has-stone').length === 2)()`, 5000, 'review undo returns to imported moves');
   await screenshot('study-open-direct');
   const reviewBackHit = await run("(() => { const el = document.querySelector('#btn-review-back'); if (!el) return { top: 0, hit: false }; const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { top: Math.round(r.top), hit: !!(hit && hit.closest('#btn-review-back')) }; })()");
-  assert(reviewBackHit.top >= 38 && reviewBackHit.hit, '复盘内返回键不被顶部拖动区挡住，可正常命中点击', reviewBackHit);
+  assert(reviewBackHit.top >= 6 && reviewBackHit.hit, '复盘内返回键不被顶部拖动区挡住，可正常命中点击', reviewBackHit);
   await click('#btn-review-back');
   await waitFor(visible('#study-menu-view'), 5000, 'study menu returns after opened SGF');
   await click('#btn-study-new');
@@ -889,7 +898,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'records back returns to landing');
   assert(true, '我的棋谱 back returns home');
 
-  // 18. 首页「和大肥鱼学棋」：15 节课可滚动列表；弱化退出/放大引导、答对自动下一步、可拖动随堂弹窗、无 Key 固定话术
+  // 18. 首页「与大肥鱼学棋」：15 节课可滚动列表；弱化退出/放大引导、答对自动下一步、可拖动随堂弹窗、无 Key 固定话术
   await click('#btn-landing-learn');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'learn' && (${visible('#learn-root')}) && (${visible('#learn-hub-view')}); })()`, 5000, 'learn hub opens from landing');
   const learnHub = await run(`(() => {
@@ -910,14 +919,83 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     };
   })()`);
   log('learn hub:', JSON.stringify(learnHub));
-  assert(learnHub.title === '和大肥鱼学棋' && learnHub.entries.length === 2 && learnHub.entries[0] === '教程' && /死活题/.test(learnHub.entries[1]) && /教程/.test(learnHub.courseText), 'learn hub shows 教程 and 死活题 as two text entries', learnHub.entries);
-  assert(learnHub.puzzlesDisabled && learnHub.puzzlesAria === 'true' && learnHub.puzzleCursor === 'not-allowed' && learnHub.puzzleColor !== learnHub.courseColor, '死活题 is disabled, greyed out and not clickable', learnHub);
-  assert(learnHub.back && learnHub.backTop >= 38 && learnHub.backHittable && learnHub.brandHidden, 'learn hub back button sits below the title bar, is hittable and the brand is hidden', { top: learnHub.backTop, hit: learnHub.backHittable });
-  await run("(() => { const b = document.querySelector('#btn-learn-puzzles'); if (b) b.click(); return true; })()");
-  await wait(200);
-  assert((await run(`(${visible('#learn-hub-view')}) && !(${visible('#learn-lessons-view')})`)), 'clicking the disabled 死活题 entry does not navigate');
+  assert(learnHub.title === '与大肥鱼学棋' && learnHub.entries.length === 2 && learnHub.entries[0] === '教程' && /死活题/.test(learnHub.entries[1]) && /教程/.test(learnHub.courseText), 'learn hub shows 教程 and 死活题 as two text entries', learnHub.entries);
+  assert(!learnHub.puzzlesDisabled && learnHub.puzzlesAria !== 'true' && learnHub.puzzleCursor === 'pointer' && /本地题库/.test(learnHub.puzzleText), 'v0.7 死活题 is enabled with its local question-bank label', learnHub);
+  assert(learnHub.back && learnHub.backTop >= 6 && learnHub.backHittable && learnHub.brandHidden, 'learn hub back button is near the top, hittable and the brand is hidden', { top: learnHub.backTop, hit: learnHub.backHittable });
   await screenshot('learn-hub');
 
+  // 18a. v0.7 死活题：全量 7258 题 / 19 分类，主题棋盘、角色旁边观看、提醒/看答案、静态与引擎动态判题
+  const easy1 = tsumegoCatalog.puzzles.find((p) => p.id === 'ggg-easy-01');
+  const easy2 = tsumegoCatalog.puzzles.find((p) => p.id === 'ggg-intermediate-02');
+  const heartPuzzle = tsumegoCatalog.puzzles.find((p) => p.id === 'ggg-other-heart-go-problem');
+  const firstQjzm = tsumegoCatalog.puzzles.find((p) => p.categoryId === 'qjzm');
+  const previewGame = new GoGame({ size: easy1.boardSize, komi: easy1.komi == null ? 7.5 : easy1.komi, rules: 'chinese', initialStones: easy1.stones.map((s) => ({ color: s.c, x: s.x, y: s.y })) });
+  previewGame.turn = easy1.turn;
+  let wrongPoint = null;
+  for (let y = 0; y < easy1.boardSize && !wrongPoint; y++) for (let x = 0; x < easy1.boardSize; x++) {
+    if (previewGame.board[y][x] !== 0) continue;
+    if (easy1.answers.some((a) => a[0] === x && a[1] === y)) continue;
+    if (!previewGame.whyIllegal(x, y)) { wrongPoint = [x, y]; break; }
+  }
+  assert(wrongPoint && easy1.answers.length >= 1 && easy2.answers.length >= 2 && heartPuzzle.answers.length === 0, 'e2e test fixtures: explicit single/multi answer and engine-only puzzle present');
+  await click('#btn-learn-puzzles');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'puzzles' && (${visible('#puzzle-root')}) && document.querySelectorAll('#puzzle-category-list .puzzle-cat-btn').length === 19 && document.querySelectorAll('#puzzle-category-list .puzzle-group').length === 4 && document.querySelector('#puzzle-total-total')?.textContent === '7258' && document.querySelectorAll('#puzzle-board .review-point').length === 361 && document.querySelector('#puzzle-board')?.dataset.theme === 'woodstone' && document.querySelector('#puzzle-character-img')?.naturalWidth > 0; })()`, 30000, 'puzzle catalog loads: 7258 questions, 19 categories, themed board and character');
+  const puzzleInitial = await run(`(() => ({ title: document.querySelector('#puzzle-title')?.textContent || '', points: document.querySelectorAll('#puzzle-board .review-point').length, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, theme: document.querySelector('#puzzle-board')?.dataset.theme || '', themeKind: document.querySelector('#puzzle-board')?.dataset.themeKind || '', grid: document.querySelectorAll('#puzzle-board .study-brd-grid line').length, charLoaded: document.querySelector('#puzzle-character-img')?.naturalWidth > 0, charVisible: document.querySelector('#puzzle-character-img')?.getClientRects().length > 0, speech: document.querySelector('#puzzle-speech-text')?.textContent || '', bg: document.querySelector('#puzzle-bg')?.getAttribute('src') || '' }))()`);
+  assert(puzzleInitial.title.includes(firstQjzm.title.split('·').slice(-1)[0]) && puzzleInitial.points === 361 && puzzleInitial.stones === firstQjzm.stones.length && puzzleInitial.theme === 'woodstone' && puzzleInitial.grid >= 38, 'puzzle preview uses same theme board, setup stones, and catalog first question', puzzleInitial);
+  assert(puzzleInitial.charLoaded && puzzleInitial.charVisible && /轮到/.test(puzzleInitial.speech) && /backgrounds\//.test(puzzleInitial.bg), '大肥鱼 stands beside the themed preview board with instructions', puzzleInitial);
+  await screenshot('puzzles-preview');
+
+  await click('#puzzle-category-list [data-category-id="ggg-easy"]');
+  await waitFor(`(() => document.querySelector('#puzzle-category-title')?.textContent === 'GoGameGuru 分级·简单' && (document.querySelector('#puzzle-title')?.textContent || '').includes('第01题') && document.querySelectorAll('#puzzle-board .review-point').length === 361 && document.querySelectorAll('#puzzle-board .review-point.has-stone').length === ${easy1.stones.length} && document.querySelector('#puzzle-answer-badge')?.dataset.type === 'explicit-correct')()`, 8000, 'easy category opens explicit-answer preview');
+  const puzzlePreview = await run(`(() => ({ badge: document.querySelector('#puzzle-answer-badge')?.textContent || '', stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, theme: document.querySelector('#puzzle-board')?.dataset.theme || '', turn: document.querySelector('#puzzle-turn-label')?.textContent || '', source: document.querySelector('#puzzle-source')?.textContent || '', charSrc: document.querySelector('#puzzle-character-img')?.getAttribute('src') || '' }))()`);
+  assert(puzzlePreview.stones === easy1.stones.length && puzzlePreview.badge.includes('公开题库标注正解') && /19 路/.test(puzzlePreview.turn) && puzzlePreview.source.includes('ggg-easy-01') && /02_Q版|03_成熟版/.test(puzzlePreview.charSrc), 'explicit puzzle preview shows answer source, 19x19 turn and themed character', puzzlePreview);
+  await click('#btn-puzzle-hint');
+  const hint1 = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', answerMarks: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length })");
+  assert(hint1.feedback.includes('大肥鱼提醒') && /一带/.test(hint1.feedback) && hint1.answerMarks === 0 && /一带/.test(hint1.speech), 'first hint gives a region clue without revealing the answer', hint1);
+  await click('#btn-puzzle-hint');
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1", 3000, 'second hint highlights the correct first move');
+  const answerLabel = 'ABCDEFGHJKLMNOPQRST'[easy1.answers[0][0]] + String(easy1.answers[0][1] + 1);
+  const hint2 = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', markers: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length })");
+  assert(hint2.feedback.includes(answerLabel) && hint2.speech.includes(answerLabel) && hint2.markers === 1, 'second hint reveals the exact coordinate and marks it on the board', { hint2, answerLabel });
+  await click(`#puzzle-board .review-point[data-x="${wrongPoint[0]}"][data-y="${wrongPoint[1]}"]`);
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length === 1 && /不是这里/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'wrong puzzle move is marked and explained');
+  const puzzleWrong = await run("({ wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length, feedback: document.querySelector('#puzzle-feedback')?.textContent || '', solved: document.querySelectorAll('#puzzle-board .puzzle-correct-point').length })");
+  assert(puzzleWrong.wrong === 1 && puzzleWrong.solved === 0 && /再想想/.test(puzzleWrong.feedback), 'wrong attempt stays unsolved and asks the player to think again', puzzleWrong);
+  await click('#puzzle-board .puzzle-answer-point');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 1 && /答对啦/.test(document.querySelector('#puzzle-feedback')?.textContent || '') && document.querySelector('#puzzle-list .puzzle-item.is-active.is-solved .puzzle-item-name')?.textContent.includes('第01题') && document.querySelector('#puzzle-solved-total')?.textContent === '1')()`, 5000, 'correct puzzle move marks solved and updates sidebar/list counts');
+  const puzzleSolved = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', stored: JSON.parse(localStorage.getItem('dafeiyu.tsumego.solved.v1') || '[]'), solvedTotal: document.querySelector('#puzzle-solved-total')?.textContent || '' })");
+  assert(puzzleSolved.stored.includes('ggg-easy-01') && /答对啦/.test(puzzleSolved.feedback) && /下一题/.test(puzzleSolved.speech) && puzzleSolved.solvedTotal === '1', 'solved progress is persisted locally and 大肥鱼 gives praise', puzzleSolved);
+  await screenshot('puzzles-solved');
+  await click('#btn-puzzle-next');
+  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('第02题') && document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .has-stone').length > 0", 5000, 'next puzzle resets reveal and wrong markers');
+  await click('#puzzle-category-list [data-category-id="ggg-intermediate"]');
+  await click('#puzzle-list [data-puzzle-id="ggg-intermediate-02"]');
+  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('第02题') && document.querySelector('#puzzle-category-title')?.textContent === 'GoGameGuru 分级·中级'", 5000, 'multi-answer intermediate puzzle selected');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === ${easy2.answers.length} && document.querySelector('#puzzle-feedback')?.textContent.includes('或'))()`, 4000, 'multi-solution puzzle highlights every accepted first move');
+  const multiAnswers = await run("[...document.querySelectorAll('#puzzle-board .puzzle-answer-point')].map(p => [Number(p.dataset.x), Number(p.dataset.y)])");
+  assert(multiAnswers.length === easy2.answers.length && easy2.answers.every((a) => multiAnswers.some((b) => b[0] === a[0] && b[1] === a[1])), 'all imported accepted moves are shown for a multi-answer puzzle', { multiAnswers, expected: easy2.answers });
+  const secondAnswerLabel = 'ABCDEFGHJKLMNOPQRST'[easy2.answers[1][0]] + String(easy2.answers[1][1] + 1);
+  assert((await run("document.querySelector('#puzzle-feedback')?.textContent || ''")).includes(secondAnswerLabel), 'multi-answer reveal includes all coordinates', secondAnswerLabel);
+  await click('#puzzle-board .puzzle-answer-point');
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-correct-point').length >= 2 && document.querySelector('#puzzle-solved-total')?.textContent === '2'", 3000, 'one of multiple accepted answers is judged correct');
+  await click('#btn-puzzle-retry');
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 0 && document.querySelector('#puzzle-feedback')?.textContent.includes('找出最关键的第一手')", 3000, 'retry clears the current round while keeping solved history');
+
+  await click('#puzzle-category-list [data-category-id="ggg-other"]');
+  await click('#puzzle-list [data-puzzle-id="ggg-other-heart-go-problem"]');
+  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('心形题') && document.querySelector('#puzzle-answer-badge')?.dataset.type === 'none' && document.querySelectorAll('#puzzle-board .review-point').length === 169", 5000, 'no-answer 13x13 heart puzzle opens for local engine solving');
+  await click('#btn-puzzle-hint');
+  await waitFor("document.querySelector('#puzzle-answer-badge')?.dataset.type === 'engine' && /大肥鱼提醒/.test(document.querySelector('#puzzle-feedback')?.textContent || '') && !document.querySelector('#btn-puzzle-reveal')?.disabled && document.querySelector('#puzzle-answer-badge')?.textContent.includes('KataGo')", 90000, 'KataGo computes a first-move reference for a pure-problem puzzle on demand');
+  await click('#btn-puzzle-reveal');
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1 && /答案是|参考首手|KataGo/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'engine-computed answer can be revealed');
+  const engineAnswer = await run("(() => { const p = document.querySelector('#puzzle-board .puzzle-answer-point'); return { x: Number(p?.dataset.x), y: Number(p?.dataset.y), label: document.querySelector('#puzzle-speech-text')?.textContent || '', feedback: document.querySelector('#puzzle-feedback')?.textContent || '' }; })()");
+  assert(Number.isInteger(engineAnswer.x) && Number.isInteger(engineAnswer.y) && /参考首手|答案是/.test(engineAnswer.feedback) && engineAnswer.label.length > 0, 'dynamic engine answer has a board coordinate and 大肥鱼 speech', engineAnswer);
+  await click('#puzzle-board .puzzle-answer-point');
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 1 && /答对啦/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'player can answer a no-solution puzzle using the computed move');
+  await screenshot('puzzles-engine-solved');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'learn' && (${visible('#learn-hub-view')}) && document.querySelector('#puzzle-root').hidden; })()`, 5000, 'ESC returns from puzzles to learn hub');
   await click('#btn-learn-courses');
   await waitFor(`(() => (${visible('#learn-lessons-view')}) && document.querySelectorAll('#learn-course-list .learn-course-item').length === 15)()`, 5000, 'lesson list opens with 15 courses');
   const lessonList = await run(`(() => {
@@ -1148,6 +1226,194 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(visible('#game-menu'), 3000, 'menu opens after finish-race game B');
   await click('#menu-discard-exit');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#game-menu').hidden; })()`, 5000, 'finish-race game B discarded back to landing');
+
+  // 17. v0.7 验收：首页 GitHub、应用内更新面板、日志导出、坐标类型、棋谱收藏/搜索/重命名/导出、吃子赛与结算直达复盘、Ctrl+Z/ESC
+  // 17a. 首页 GitHub 仓库 / Star 按钮
+  const ghInfo = await run(`(() => { const b = document.querySelector('#btn-landing-github'); if (!b) return null; const r = b.getBoundingClientRect(); return { visible: b.getClientRects().length > 0, text: (b.innerText || '').replace(/\\s+/g, ' ').trim(), title: b.getAttribute('title') || '', top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height) }; })()`);
+  assert(ghInfo && ghInfo.visible && ghInfo.w > 200 && ghInfo.h >= 26 && /GitHub/.test(ghInfo.text) && /Star/.test(ghInfo.text) && /github/i.test(ghInfo.title), 'home page shows a visible GitHub Star button below the menu', ghInfo);
+  const electronShell = require('electron').shell;
+  const originalOpenExternal = electronShell.openExternal;
+  let openedExternalUrl = '';
+  electronShell.openExternal = async (url) => { openedExternalUrl = String(url); return ''; };
+  try {
+    await click('#btn-landing-github');
+    await wait(350);
+  } finally {
+    electronShell.openExternal = originalOpenExternal;
+  }
+  assert(openedExternalUrl === 'https://github.com/huangkaile22-prog/DaFeiYuGO', 'GitHub Star button opens the project repository externally', openedExternalUrl);
+
+  // 17b. 设置·关于：应用内检查/下载/安装更新面板与诊断日志导出
+  await click('#btn-landing-settings');
+  await waitFor(visible('#settings-modal'), 3000, 'settings opens for v0.7 about checks');
+  await click('[data-settings-tab="about"]');
+  await waitFor(visible('#settings-panel-about'), 3000, 'about panel opens');
+  const aboutUi = await run(`(() => ({
+    version: document.querySelector('#about-version')?.textContent || '',
+    updateVersion: document.querySelector('#update-version-label')?.textContent || '',
+    updateStatus: document.querySelector('#update-status')?.textContent || '',
+    diagnostics: !!document.querySelector('#settings-panel-about .diagnostics-panel'),
+    logsBtn: document.querySelector('#btn-export-logs')?.getClientRects().length > 0,
+    checkBtn: document.querySelector('#btn-check-update')?.getClientRects().length > 0,
+    checkText: document.querySelector('#btn-check-update')?.textContent || '',
+    downloadHidden: document.querySelector('#btn-download-update')?.hidden,
+    installHidden: document.querySelector('#btn-install-update')?.hidden,
+    updateNote: document.querySelector('#update-panel')?.innerText || ''
+  }))()`);
+  assert(aboutUi.version.includes('v0.7.0') && aboutUi.updateVersion === 'v0.7.0' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.7.0 and explains GitHub update flow', aboutUi);
+  assert(aboutUi.diagnostics && aboutUi.logsBtn && aboutUi.checkBtn && aboutUi.checkText.includes('检查更新') && aboutUi.downloadHidden === true && aboutUi.installHidden === true && /点击「检查更新」/.test(aboutUi.updateStatus), 'about panel offers diagnostic log export and a resting update check button', aboutUi);
+  const updateInfoBase = { available: true, latestVersion: '0.7.1', reason: null, notes: 'v0.7.1 修复说明\n保留全部存档', release: { tag: 'v0.7.1', name: 'v0.7.1', url: 'https://github.com/huangkaile22-prog/DafeiYuGO/releases/tag/v0.7.1', publishedAt: null }, asset: { name: 'DaFeiYuGO-0.7.1-setup.exe', size: 183000000, sha256: 'a'.repeat(64) } };
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'available', currentVersion: '0.7.0', info: updateInfoBase, progress: null, downloaded: null, error: null })})`);
+  await wait(80);
+  const updateAvail = await run("({ status: document.querySelector('#update-status')?.textContent || '', notes: document.querySelector('#update-notes')?.textContent || '', notesHidden: document.querySelector('#update-notes')?.hidden, checkHidden: document.querySelector('#btn-check-update')?.hidden, downloadHidden: document.querySelector('#btn-download-update')?.hidden, downloadText: document.querySelector('#btn-download-update')?.textContent || '', installHidden: document.querySelector('#btn-install-update')?.hidden, dlDisabled: document.querySelector('#btn-download-update')?.disabled })");
+  assert(/发现新版本 v0\.7\.1/.test(updateAvail.status) && !updateAvail.notesHidden && updateAvail.notes.includes('修复说明') && updateAvail.checkHidden === false && updateAvail.downloadHidden === false && updateAvail.downloadText === '下载更新' && updateAvail.installHidden === true && updateAvail.dlDisabled === false, 'update-available state shows version/notes and a download button only', updateAvail);
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'downloading', currentVersion: '0.7.0', info: updateInfoBase, progress: { phase: 'download', loaded: 91500000, total: 183000000, percent: 50, reused: false }, downloaded: null, error: null })})`);
+  await wait(80);
+  const updateProgress = await run("({ status: document.querySelector('#update-status')?.textContent || '', checkHidden: document.querySelector('#btn-check-update')?.hidden, downloadHidden: document.querySelector('#btn-download-update')?.hidden, installHidden: document.querySelector('#btn-install-update')?.hidden })");
+  assert(/正在下载更新：50%/.test(updateProgress.status) && /87\.3 MB \/ 174\.5 MB/.test(updateProgress.status) && updateProgress.checkHidden && updateProgress.downloadHidden && updateProgress.installHidden, 'download progress shows percent and transferred/total bytes', updateProgress);
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'downloaded', currentVersion: '0.7.0', info: updateInfoBase, progress: { phase: 'done', loaded: 183000000, total: 183000000, percent: 100, reused: false }, downloaded: { version: '0.7.1', fileName: 'DaFeiYuGO-0.7.1-setup.exe', size: 183000000, sha256: 'a'.repeat(64), reused: false }, error: null })})`);
+  await wait(80);
+  const updateReady = await run("({ status: document.querySelector('#update-status')?.textContent || '', cls: document.querySelector('#update-status')?.className || '', checkHidden: document.querySelector('#btn-check-update')?.hidden, installHidden: document.querySelector('#btn-install-update')?.hidden, installText: document.querySelector('#btn-install-update')?.textContent || '', downloadHidden: document.querySelector('#btn-download-update')?.hidden })");
+  assert(/已下载并通过 SHA-256 校验/.test(updateReady.status) && /is-ok/.test(updateReady.cls) && updateReady.checkHidden && updateReady.downloadHidden && updateReady.installHidden === false && updateReady.installText === '退出并安装', 'downloaded state offers verified 退出并安装 action', updateReady);
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'error', currentVersion: '0.7.0', info: null, progress: null, downloaded: null, error: '检查更新失败：模拟网络错误' })})`);
+  await wait(80);
+  const updateError = await run("({ status: document.querySelector('#update-status')?.textContent || '', cls: document.querySelector('#update-status')?.className || '', checkHidden: document.querySelector('#btn-check-update')?.hidden, downloadHidden: document.querySelector('#btn-download-update')?.hidden, installHidden: document.querySelector('#btn-install-update')?.hidden })");
+  assert(updateError.status === '检查更新失败：模拟网络错误' && /is-error/.test(updateError.cls) && !updateError.checkHidden && updateError.downloadHidden && updateError.installHidden, 'update error is shown clearly and only retry is offered', updateError);
+  await run("window.__dafeiyu.debugSetUpdaterStateForTest({ status: 'idle', currentVersion: '0.7.0', info: null, progress: null, downloaded: null, error: null }); true");
+  const logExportDir = process.env.DAFEIYU_TEST_LOGS_DIR;
+  const logsBefore = fs.existsSync(logExportDir) ? fs.readdirSync(logExportDir).filter((f) => f.endsWith('.txt')) : [];
+  await click('#btn-export-logs');
+  await waitFor("(() => { const el = document.querySelector('#logs-export-status'); return !!el && /已导出：/.test(el.textContent || '') && /is-ok/.test(el.className) && document.querySelector('#btn-export-logs')?.disabled === false; })()", 15000, 'diagnostic log bundle exported from settings');
+  const logsAfter = fs.readdirSync(logExportDir).filter((f) => f.endsWith('.txt'));
+  const newLogFiles = logsAfter.filter((f) => !logsBefore.includes(f));
+  let logBundleText = '';
+  if (newLogFiles.length) logBundleText = fs.readFileSync(path.join(logExportDir, newLogFiles[0]), 'utf8');
+  assert(newLogFiles.length === 1 && logBundleText.includes('[系统信息]') && logBundleText.includes('services.ready') && logBundleText.includes('renderer/heartbeat') === false && logBundleText.includes('"scope":"renderer"') && /"event":"heartbeat"/.test(logBundleText), 'exported log bundle contains system info, main events and renderer heartbeat diagnostics', { files: newLogFiles, bytes: logBundleText.length });
+  await screenshot('settings-about-v07');
+
+  // 17c. 教程坐标类型设置：数字-数字 / 字母-数字 / 汉字数字随设置切换
+  await click('[data-settings-tab="match"]');
+  await waitFor(visible('#settings-panel-match'), 3000, 'match settings opens for coordinate style');
+  const coordBefore = await getState();
+  await click('#opt-coordinate-style [data-coordinate-style="numeric"]');
+  const coordStaged = await run("({ pressed: document.querySelector('#opt-coordinate-style [aria-pressed=\"true\"]')?.dataset.coordinateStyle || '', state: window.__dafeiyu.getState() })");
+  assert(coordBefore.coordinateStyle === 'letter' && coordStaged.pressed === 'numeric' && coordStaged.state.coordinateStyle === 'letter', 'coordinate-style choice is staged in settings until save', { before: coordBefore.coordinateStyle, staged: coordStaged.pressed, state: coordStaged.state.coordinateStyle });
+  await click('#btn-save-settings');
+  await waitFor(`!(${visible('#settings-modal')})`, 6000, 'settings closes after saving numeric coordinates');
+  await waitFor("window.__dafeiyu.getState().coordinateStyle === 'numeric'", 5000, 'numeric coordinate style applied');
+  const numericCourse = await run("(() => { const c = window.DafeiyuLessons.getCourse('extension'); return { title: c.title, teach: c.steps[1].teach.join(' '), correct: c.steps[1].correct.join(' '), explain: c.steps[1].explain }; })()");
+  assert(numericCourse.title === '拆边与拆一' && numericCourse.teach.includes('6-4') && numericCourse.explain.includes('4-4') && numericCourse.correct.includes('空一个交叉点'), 'numeric coordinate style rewrites the corrected 拆一 lesson and its fixed wording', numericCourse);
+  await click('#btn-landing-settings');
+  await waitFor(visible('#settings-modal'), 3000, 'settings reopens to restore letter coordinates');
+  await click('[data-settings-tab="match"]');
+  await waitFor(visible('#settings-panel-match'), 3000, 'match settings visible again');
+  await click('#opt-coordinate-style [data-coordinate-style="letter"]');
+  await click('#btn-save-settings');
+  await waitFor(`!(${visible('#settings-modal')}) && window.__dafeiyu.getState().coordinateStyle === 'letter'`, 7000, 'letter coordinate style restored');
+  const letterCourse = await run("(() => { const c = window.DafeiyuLessons.getCourse('extension'); return { teach: c.steps[1].teach.join(' '), explain: c.steps[1].explain }; })()");
+  assert(letterCourse.teach.includes('F4') && letterCourse.explain.includes('D4'), 'letter coordinate style restores D4/F4 in fixed wording', letterCourse);
+  await click('#btn-landing-settings');
+  await waitFor(visible('#settings-modal'), 3000, 'settings opens for ESC test');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+  await waitFor(`!(${visible('#settings-modal')}) && window.__dafeiyu.getState().settingsOpen === false`, 3000, 'ESC closes settings back to the current screen');
+  assert(true, 'ESC closes an open settings dialog');
+
+  // 17d. 我的棋谱：左侧全部/收藏、搜索、星标收藏、重命名、导出 SGF
+  await click('#btn-landing-records');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && (${visible('#study-records-view')}) && document.querySelectorAll('#records-list .record-item').length >= 3; })()`, 7000, 'records view opens for v0.7 list tools');
+  const recBase = await run(`(() => ({ items: [...document.querySelectorAll('#records-list .record-item')].map((el) => ({ id: el.dataset.recordId || '', name: (el.querySelector('.record-name')?.textContent || '').trim(), star: el.querySelector('.record-star')?.getAttribute('aria-pressed') || '' })), countAll: document.querySelector('#records-count-all')?.textContent || '', countFav: document.querySelector('#records-count-favorites')?.textContent || '', heading: document.querySelector('#records-heading')?.textContent || '', summary: document.querySelector('#records-summary')?.textContent || '', filters: [...document.querySelectorAll('.records-filter')].map((b) => b.dataset.recordsFilter), search: !!document.querySelector('#records-search'), exportButtons: document.querySelectorAll('#records-list .record-export').length }))()`);
+  assert(recBase.filters.join(',') === 'all,favorites' && recBase.heading === '全部棋谱' && recBase.search && recBase.countAll === String(recBase.items.length) && recBase.countFav === '0' && recBase.exportButtons === recBase.items.length && /共 \d+ 条，其中收藏 0 条/.test(recBase.summary), 'records page has all/favorites tabs, live counts, search and per-row export buttons', recBase);
+  const targetRec = recBase.items[0];
+  const recActionReal = (id, action) => run(`(() => { const item = [...document.querySelectorAll('#records-list .record-item')].find((el) => el.dataset.recordId === ${jsString(id)}); if (!item) throw new Error('record not found: ' + ${jsString(id)}); const btn = item.querySelector('[data-record-action="' + ${jsString(action)} + '"]'); if (!btn) throw new Error('record action missing: ' + ${jsString(action)}); btn.click(); return true; })()`);
+  const recSnapshot = () => run(`(() => { const item = [...document.querySelectorAll('#records-list .record-item')].find((el) => el.dataset.recordId === ${jsString(targetRec.id)}); return { exists: !!item, name: item ? (item.querySelector('.record-name')?.textContent || '').trim() : '', star: item ? (item.querySelector('.record-star')?.getAttribute('aria-pressed') || '') : '', countAll: document.querySelector('#records-count-all')?.textContent || '', countFav: document.querySelector('#records-count-favorites')?.textContent || '', heading: document.querySelector('#records-heading')?.textContent || '', count: document.querySelectorAll('#records-list .record-item').length, summary: document.querySelector('#records-summary')?.textContent || '', status: document.querySelector('#records-status')?.textContent || '', listText: document.querySelector('#records-list')?.textContent || '' }; })()`);
+  await recActionReal(targetRec.id, 'favorite');
+  await waitFor(`(() => { const item = [...document.querySelectorAll('#records-list .record-item')].find(el => el.dataset.recordId === ${jsString(targetRec.id)}); return item && item.classList.contains('is-favorite') && item.querySelector('.record-star')?.getAttribute('aria-pressed') === 'true' && document.querySelector('#records-count-favorites')?.textContent === '1'; })()`, 5000, 'star marks favorite and updates counters');
+  const starredSaved = await run(`window.dafeiyu.getRecord(${jsString(targetRec.id)})`);
+  assert(starredSaved && starredSaved.favorite === true, 'favorite star is persisted in the record store', { id: targetRec.id, favorite: starredSaved && starredSaved.favorite });
+  await click('.records-filter[data-records-filter="favorites"]');
+  await waitFor(`document.querySelectorAll('#records-list .record-item').length === 1 && document.querySelector('#records-heading')?.textContent === '收藏棋谱' && document.querySelector('.records-filter[data-records-filter="favorites"]')?.getAttribute('aria-selected') === 'true'`, 4000, 'favorites tab shows only starred records');
+  await run("(() => { const el = document.querySelector('#records-search'); el.value = 'zzzz-no-such-record-v07'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await waitFor("document.querySelectorAll('#records-list .record-item').length === 0 && (document.querySelector('#records-list')?.textContent || '').includes('没有找到匹配的棋谱') && (document.querySelector('#records-summary')?.textContent || '').includes('找到 0 条')", 4000, 'search within favorites shows a clear empty-result message and zero count');
+  await run("(() => { const el = document.querySelector('#records-search'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await click('.records-filter[data-records-filter="all"]');
+  await waitFor(`document.querySelectorAll('#records-list .record-item').length === ${recBase.items.length} && document.querySelector('#records-heading')?.textContent === '全部棋谱'`, 4000, 'all tab restores the full list');
+  await recActionReal(targetRec.id, 'rename');
+  await waitFor("(() => { const i = document.querySelector('#records-list .record-rename-input'); return !!i && document.activeElement === i; })()", 3000, 'rename opens an inline focused input');
+  await run("(() => { const el = document.querySelector('#records-list .record-rename-input'); el.value = '七路验收复盘'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await recActionReal(targetRec.id, 'rename-save');
+  await waitFor(`(() => { const item = [...document.querySelectorAll('#records-list .record-item')].find(el => el.dataset.recordId === ${jsString(targetRec.id)}); return item && (item.querySelector('.record-name')?.textContent || '') === '七路验收复盘' && /已重命名/.test(document.querySelector('#records-status')?.textContent || '') && !document.querySelector('#records-list .record-rename-input'); })()`, 5000, 'rename saves inline and updates the list');
+  const renamedSaved = await run(`window.dafeiyu.getRecord(${jsString(targetRec.id)})`);
+  assert(renamedSaved && renamedSaved.name === '七路验收复盘' && renamedSaved.favorite === true, 'renaming preserves favorite flag and persists to disk', { name: renamedSaved && renamedSaved.name, favorite: renamedSaved && renamedSaved.favorite });
+  await run("(() => { const el = document.querySelector('#records-search'); el.value = '七路验收复盘'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await waitFor(`document.querySelectorAll('#records-list .record-item').length === 1 && (document.querySelector('#records-list .record-name')?.textContent || '') === '七路验收复盘' && (document.querySelector('#records-summary')?.textContent || '').includes('找到 1 条')`, 4000, 'search matches the renamed record and reports the result count');
+  await run("(() => { const el = document.querySelector('#records-search'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await waitFor(`document.querySelectorAll('#records-list .record-item').length === ${recBase.items.length}`, 4000, 'clearing record search restores the list');
+  const exportDir = process.env.DAFEIYU_TEST_EXPORT_DIR;
+  fs.mkdirSync(exportDir, { recursive: true });
+  const sgfBefore = fs.readdirSync(exportDir).filter((f) => f.endsWith('.sgf'));
+  await recActionReal(targetRec.id, 'export');
+  await waitFor("(() => { const st = document.querySelector('#records-status')?.textContent || ''; return /已导出 SGF：/.test(st) && /七路验收复盘/.test(st); })()", 10000, 'record row exports SGF through the main-process save bridge');
+  const sgfAfterRecord = fs.readdirSync(exportDir).filter((f) => f.endsWith('.sgf'));
+  const newRecordSgfs = sgfAfterRecord.filter((f) => !sgfBefore.includes(f));
+  const recordSgfText = newRecordSgfs.length ? fs.readFileSync(path.join(exportDir, newRecordSgfs[0]), 'utf8') : '';
+  assert(newRecordSgfs.length === 1 && /^\(;GM\[1\]/.test(recordSgfText) && /SZ\[(9|13|19)\]/.test(recordSgfText) && /PB\[/.test(recordSgfText) && /PW\[/.test(recordSgfText), 'exported SGF file exists, is valid SGF text and includes player names', { files: newRecordSgfs, head: recordSgfText.slice(0, 120) });
+  await click('.records-filter[data-records-filter="favorites"]');
+  await waitFor("document.querySelectorAll('#records-list .record-item').length === 1", 4000, 'favorite filter still contains the renamed, exported record');
+  await run("document.querySelector('#records-list .record-item .record-star').click(); true");
+  await waitFor("document.querySelectorAll('#records-list .record-item').length === 0 && (document.querySelector('#records-list')?.textContent || '').includes('还没有收藏棋谱') && document.querySelector('#records-count-favorites')?.textContent === '0'", 5000, 'unstarring inside favorites removes the row and restores favorites empty state');
+  await click('.records-filter[data-records-filter="all"]');
+  await waitFor(`document.querySelectorAll('#records-list .record-item').length === ${recBase.items.length}`, 4000, 'unstarred record remains in all records');
+  await screenshot('records-v07-tools');
+  await click('#btn-records-back');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'records back returns to landing after v0.7 tools');
+
+  // 17e. 9 路吃子赛（3 子）→ ESC 菜单 → 结算 → 「让大肥鱼复盘这局」→ 复盘 Ctrl+Z / 导出 SGF / ESC 返回
+  const nickForGame = await getSettings();
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 4000, 'setup opens for capture3 game');
+  await run(`(() => { const pick = (s) => { const el = document.querySelector(s); if (!el) throw new Error('missing ' + s); el.click(); }; pick('#opt-size [data-size="9"]'); pick('#opt-difficulty [data-difficulty="relaxed"]'); pick('#opt-color [data-color="B"]'); pick('#opt-capture-mode [data-capture-mode="capture3"]'); return true; })()`);
+  await wait(100);
+  const captureSetup = await run("({ pressed: document.querySelector('#opt-capture-mode [aria-pressed=\"true\"]')?.dataset.captureMode || '', hint: document.querySelector('#option-hint')?.textContent || '', rowVisible: !document.querySelector('#opt-capture-row')?.hidden })");
+  assert(captureSetup.pressed === 'capture3' && captureSetup.rowVisible && /先提掉对方 3 颗/.test(captureSetup.hint), 'setup lets 9x9 capture3 be selected and explains the win condition', captureSetup);
+  await click('#btn-start');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'game' && s.boardSize === 9 && s.gameConfig && s.gameConfig.captureMode === 'capture3' && s.gameConfig.captureGoal === 3 && s.turn === s.playerColor && !s.aiThinking && s.historyLength === 0 && s.reactionInFlight === 0; })()`, 12000, 'capture3 game starts with target 3');
+  const captureHud = await run("({ meta: document.querySelector('#meta-komi')?.textContent || '', countText: document.querySelector('#btn-count')?.textContent || '', countDisabled: document.querySelector('#btn-count')?.disabled, passDisabled: document.querySelector('#btn-pass')?.disabled, resultHidden: document.querySelector('#result-overlay')?.hidden })");
+  assert(/吃子模式 · 先提 3 子胜/.test(captureHud.meta) && captureHud.countText === '吃子模式' && captureHud.countDisabled === true && captureHud.passDisabled === false && captureHud.resultHidden === true, 'capture3 HUD replaces scoring request with the capture target', captureHud);
+  await run("(() => { const p = document.querySelector('.point[data-x=\"4\"][data-y=\"4\"]'); if (!p) throw new Error('missing capture board point'); p.click(); return true; })()");
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.moveNumber >= 2 && s.historyLength >= 2 && !s.aiThinking && s.turn === s.playerColor && s.reactionInFlight === 0; })()`, 30000, 'capture3 game accepts player and AI moves');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+  await waitFor(`(() => { const s = ${stateExpr}; const m = document.querySelector('#game-menu'); return s && s.gameMenuOpen === true && m && !m.hidden && (${visible('#game-menu')}); })()`, 3000, 'ESC opens the in-game menu during capture3');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+  await waitFor(`(() => { const s = ${stateExpr}; const m = document.querySelector('#game-menu'); return s && s.gameMenuOpen === false && m && m.hidden; })()`, 3000, 'ESC again closes the in-game menu');
+  assert(true, 'ESC opens and closes the game menu');
+  await screenshot('capture3-game');
+  await run("window.__dafeiyu.debugForceCaptureWinForTest()");
+  await waitFor(`(() => { const s = ${stateExpr}; const o = document.querySelector('#result-overlay'); return s && s.result && s.result.reason === 'capture' && s.result.target === 3 && s.result.captured === 3 && o && !o.hidden; })()`, 8000, 'capture3 result overlay appears at the target');
+  const captureResult = await run("({ title: document.querySelector('#result-title')?.textContent || '', sub: document.querySelector('#result-sub')?.textContent || '', note: document.querySelector('#result-note')?.textContent || '', black: document.querySelector('#result-black')?.textContent || '', white: document.querySelector('#result-white')?.textContent || '', reviewText: document.querySelector('#btn-review-game')?.textContent || '', reviewVisible: document.querySelector('#btn-review-game')?.getClientRects().length > 0, reviewDisabled: document.querySelector('#btn-review-game')?.disabled, countHidden: !document.querySelector('#btn-save-record')?.hidden })");
+  assert(/黑胜 · 吃子胜/.test(captureResult.title) && /先提满 3 子，立即获胜/.test(captureResult.sub) && /目标 3 子/.test(captureResult.note) && captureResult.black === '提子 3 子' && captureResult.reviewVisible && !captureResult.reviewDisabled && captureResult.reviewText === '让大肥鱼复盘这局', 'capture3 settlement shows capture-specific title, counts and the direct review button', captureResult);
+  await screenshot('capture3-result');
+  await click('#btn-review-game');
+  await waitFor(`(() => { const s=${stateExpr}; return s && s.screen === 'study' && (${visible('#study-review-view')}) && (document.querySelector('#review-record-name')?.textContent || '').includes('vs') && document.querySelector('#review-move-info')?.textContent === '第 2 / 2 手' && document.querySelector('#btn-review-export-sgf')?.getClientRects().length > 0; })()`, 8000, '结算页 button enters review directly with game record');
+  const directReview = await run("({ name: document.querySelector('#review-record-name')?.textContent || '', move: document.querySelector('#review-move-info')?.textContent || '', stones: document.querySelectorAll('#review-board .review-point.has-stone').length, exportText: document.querySelector('#btn-review-export-sgf')?.textContent || '', saveText: document.querySelector('#btn-review-save')?.textContent || '' })");
+  const expectedPrefix = '[' + (nickForGame.playerNickname || '你') + ']vs[' + (nickForGame.aiNickname || '大肥鱼') + ']';
+  assert(directReview.name.startsWith(expectedPrefix) && directReview.move === '第 2 / 2 手' && directReview.stones === 2 && directReview.exportText === '导出为 SGF' && directReview.saveText.includes('保存'), 'direct review uses [player]vs[AI] name, the played moves and exposes SGF export/save', directReview);
+  await screenshot('review-from-result');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true");
+  await waitFor("document.querySelector('#review-move-info')?.textContent === '第 1 / 1 手' && document.querySelectorAll('#review-board .review-point.has-stone').length === 1", 5000, 'Ctrl+Z in review removes exactly the last move');
+  assert(true, 'Ctrl+Z undoes one move in the review page');
+  const reviewBeforeExport = fs.readdirSync(exportDir).filter((f) => f.endsWith('.sgf'));
+  await click('#btn-review-export-sgf');
+  await waitFor("(() => { const st = document.querySelector('#review-status')?.textContent || ''; return /已导出 SGF：/.test(st) && document.querySelector('#btn-review-export-sgf')?.disabled === false; })()", 10000, 'review page exports SGF');
+  const reviewAfterExport = fs.readdirSync(exportDir).filter((f) => f.endsWith('.sgf'));
+  const newReviewSgfs = reviewAfterExport.filter((f) => !reviewBeforeExport.includes(f));
+  const reviewSgfText = newReviewSgfs.length ? fs.readFileSync(path.join(exportDir, newReviewSgfs[0]), 'utf8') : '';
+  assert(newReviewSgfs.length === 1 && /^\(;GM\[1\]/.test(reviewSgfText) && /SZ\[9\]/.test(reviewSgfText) && /;B\[/.test(reviewSgfText) && /PB\[/.test(reviewSgfText) && /PW\[/.test(reviewSgfText), 'review SGF export writes a 9x9 game with its moves and player names', { files: newReviewSgfs, head: reviewSgfText.slice(0, 140) });
+  await screenshot('review-exported');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && !(${visible('#study-review-view')}) && (${visible('#study-menu-view')}); })()`, 5000, 'ESC in review returns to the review menu');
+  assert(true, 'ESC returns from review to its menu');
+  await click('#btn-study-back');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'study back returns to landing after v0.7 review checks');
 
   // 16. 音频清单（用户新语音/清脆选项音）
   const manifests = await run('window.dafeiyu.getManifests()');
