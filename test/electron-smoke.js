@@ -555,7 +555,8 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(/黑胜\s*6\.5\s*目/.test(countResult.title) && /双方同意数子/.test(countResult.sub), 'accepted count proposal produces a count-based result', countResult);
   assert(/约\s*6\.5\s*目|\d/.test(countResult.black) && /约\s*\d/.test(countResult.white) && /引擎判断/.test(countResult.note), 'result overlay shows both sides scores and engine note');
   assert(countResult.state.result && countResult.state.result.reason === 'count' && !countResult.saveHidden && countResult.saveText === '保存棋谱', 'result overlay offers 保存棋谱');
-  await click('#btn-save-record');
+  // 同一任务里连点两次：保存请求还没返回时第二次点击不得再写入一条重复棋谱。
+  await run("(() => { const b = document.querySelector('#btn-save-record'); if (!b) throw new Error('missing #btn-save-record'); b.click(); b.click(); return true; })()");
   await waitFor(`(() => { const s = ${stateExpr}; const b = document.querySelector('#btn-save-record'); return s && s.recordSaved === true && b && b.disabled && /已保存/.test(b.textContent || ''); })()`, 5000, 'saved game record');
   const recordsAfterGame = await run("window.dafeiyu.listRecords()");
   assert(Array.isArray(recordsAfterGame) && recordsAfterGame.length === 2 && recordsAfterGame[0].source === 'game' && recordsAfterGame[0].boardSize === 9 && Array.isArray(recordsAfterGame[0].moves) && recordsAfterGame[0].result && recordsAfterGame[0].result.reason === 'count', 'saved game record is listed in 我的棋谱 data with source=game and result', { count: recordsAfterGame && recordsAfterGame.length, first: recordsAfterGame && recordsAfterGame[0] && { name: recordsAfterGame[0].name, source: recordsAfterGame[0].source, reason: recordsAfterGame[0].result && recordsAfterGame[0].result.reason } });
@@ -844,6 +845,29 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && (document.querySelector('#review-record-name')?.textContent || '').includes('复盘测试棋谱') && b && b.dataset.size === '19' && b.dataset.theme === 'woodstone' && document.querySelectorAll('#review-board .review-point').length === 361 && document.querySelectorAll('#review-board .study-brd-grid line').length >= 38 && (document.querySelector('#review-move-info')?.textContent || '') === '第 1 / 1 手' && (document.querySelector('#review-eval-status')?.textContent || '') === '分析完成' && document.querySelectorAll('#review-board .review-point.has-stone').length === 1; })()`, 35000, 'clicking a record opens it in themed review');
   assert(true, 'clicking a saved record opens the review page with its moves');
   await screenshot('review-from-records');
+
+  // 从「我的棋谱」打开旧记录 → 再摆一手 → 再次保存：应更新原记录而非新增重复条目。
+  const beforeResave = await run("window.dafeiyu.listRecords()");
+  const resaveTarget = beforeResave.find((r) => r.name === '复盘测试棋谱');
+  await reviewPoint(15, 15);
+  await waitFor(`(() => (document.querySelector('#review-move-info')?.textContent || '') === '第 2 / 2 手' && document.querySelectorAll('#review-board .review-point.has-stone').length === 2)()`, 5000, 'opened record accepts an additional review move');
+  await click('#btn-review-save');
+  await waitFor(visible('#review-save-modal'), 3000, 'resave modal opens for edited saved record');
+  const resavePrefill = await run("document.querySelector('#review-save-name')?.value || ''");
+  await click('#btn-review-save-confirm');
+  await waitFor(`(() => { const m = document.querySelector('#review-save-modal'); const st = document.querySelector('#review-save-state'); return m && m.hidden && st && (st.textContent || '').includes('已保存'); })()`, 5000, 'edited record saved');
+  const afterResave = await run("window.dafeiyu.listRecords()");
+  const resavedRecord = afterResave.find((r) => r.id === resaveTarget.id);
+  assert(
+    resavePrefill === '复盘测试棋谱' &&
+      Array.isArray(afterResave) && afterResave.length === beforeResave.length &&
+      new Set(afterResave.map((r) => r.id)).size === afterResave.length &&
+      !!resavedRecord && resavedRecord.moves.length === 2 &&
+      resavedRecord.source === 'review' && resavedRecord.blackName === '阿飞' && resavedRecord.whiteName === '鱼鱼',
+    're-saving an edited record from 我的棋谱 updates the same entry instead of creating a duplicate',
+    { before: beforeResave.length, after: afterResave.map((r) => ({ id: r.id, name: r.name, moves: (r.moves || []).length })), prefill: resavePrefill }
+  );
+
   await click('#btn-review-back');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && (${visible('#study-records-view')}) && document.querySelectorAll('#records-list .record-item').length === 4; })()`, 5000, 'review back from records returns to records list');
   assert(true, 'review opened from 我的棋谱 returns to the list');
@@ -1037,6 +1061,93 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await click('#btn-learn-back');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#learn-root').hidden; })()`, 5000, 'learn back returns to landing');
   assert(true, '学棋 hub → 教程（15 节可滚动）→ 自动下一步与可拖动答题课 → 完成 → 返回首页 works');
+
+  // 16d. 并发时序回归：聊天请求在途时，悔棋请求不能被旧回复清掉；落子/停一手后，旧回复也不能复活旧悔棋请求。
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 3000, 'setup opens for pending-race game');
+  await click('#opt-size [data-size="9"]');
+  await click('#opt-color [data-color="B"]');
+  await click('#btn-start');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'game' && s.turn === s.playerColor && s.colorMode === 'B' && s.moveNumber === 0 && s.historyLength === 0 && !s.aiThinking && s.reactionInFlight === 0 && Array.isArray(s.chatLog) && s.chatLog.length >= 1; })()`, 12000, 'fresh normal game ready for pending-race checks');
+
+  // 16d-1：聊天回复较慢时，AI 悔棋请求先到达；旧回复返回时不得把刚建立的 ai_request 覆盖成旧 pending（null）。
+  const raceStart = await run(`(() => {
+    const input = document.querySelector('#chat-input'); const send = document.querySelector('#btn-send');
+    if (!input || !send) throw new Error('missing chat composer');
+    const before = (window.__dafeiyu.getState().chatLog || []).length;
+    input.value = '你好'; input.dispatchEvent(new Event('input', { bubbles: true }));
+    send.click();
+    const injected = window.__dafeiyu.setPendingForTest('ai_request');
+    return { before, injected, pendingNow: window.__dafeiyu.getState().pending };
+  })()`);
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.chatBusy === false && s.chatLog.length >= ${raceStart.before + 2} && s.pending === 'ai_request'; })()`, 10000, 'stale chat reply leaves concurrently created AI undo request intact');
+  const pendingRace1 = await run("(() => { const chips = [...document.querySelectorAll('#quick-replies .chip')].map(b => (b.textContent || '').trim()); return { state: window.__dafeiyu.getState(), chips }; })()");
+  assert(
+    raceStart.injected && raceStart.pendingNow === 'ai_request' &&
+      pendingRace1.state.pending === 'ai_request' && pendingRace1.state.chatBusy === false &&
+      pendingRace1.chips.includes('好呀，重下吧') && pendingRace1.chips.includes('不行，自己救'),
+    'a chat reply arriving after an AI undo request does not clear that new request',
+    { start: raceStart, pending: pendingRace1.state.pending, chips: pendingRace1.chips }
+  );
+
+  // 16d-2：带着旧 pending='ai_request' 发聊天后立刻停一手（落子即继续本局）；回复到达后不得复活已作废的 ai_request。
+  const race2Start = await run(`(() => {
+    const input = document.querySelector('#chat-input'); const send = document.querySelector('#btn-send'); const pass = document.querySelector('#btn-pass');
+    if (!input || !send || !pass) throw new Error('missing race controls');
+    const before = (window.__dafeiyu.getState().chatLog || []).length;
+    input.value = '我先看看棋盘'; input.dispatchEvent(new Event('input', { bubbles: true }));
+    send.click();
+    const pendingAfterSend = window.__dafeiyu.getState().pending;
+    const passDisabledBefore = pass.disabled;
+    pass.click();
+    return { before, pendingAfterSend, pendingAfterPass: window.__dafeiyu.getState().pending, passDisabledBefore };
+  })()`);
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.chatBusy === false && s.chatLog.length >= ${race2Start.before + 2}; })()`, 10000, 'chat reply returns after board changed');
+  const pendingRace2 = await getState();
+  assert(
+    !race2Start.passDisabledBefore && race2Start.pendingAfterSend === 'ai_request' && race2Start.pendingAfterPass === null &&
+      pendingRace2.pending === null && (pendingRace2.historyLength >= 1 || pendingRace2.result),
+    'a stale chat reply does not revive an obsolete undo request after the player passes',
+    { start: race2Start, after: { pending: pendingRace2.pending, historyLength: pendingRace2.historyLength, turn: pendingRace2.turn, result: pendingRace2.result && pendingRace2.result.reason } }
+  );
+
+  // 收尾：等待大肥鱼应手（或终局结果层出现），不保存退出，回到首页，避免影响后续音频检查。
+  await waitFor(`(() => { const s = ${stateExpr}; const o = document.querySelector('#result-overlay'); return s && s.screen === 'game' && ((s.result && o && !o.hidden) || (!s.aiThinking && !s.result && s.turn === s.playerColor)); })()`, 25000, 'AI replies or game ends after pass');
+  await run("(() => { const s = window.__dafeiyu.getState(); const o = document.querySelector('#result-overlay'); if (s.result && o && !o.hidden) { document.querySelector('#btn-result-home')?.click(); } else { document.querySelector('#btn-menu')?.click(); document.querySelector('#menu-discard-exit')?.click(); } return true; })()");
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#game-menu').hidden; })()`, 8000, 'pending-race game cleaned up to landing');
+  assert(true, 'pending-race regression game cleans up without saving a throwaway record');
+
+  // 16e. 终局竞态：两次停一手进入数子结算等待引擎时，玩家立即弃局并开新局；旧结算回调不得清掉新局自动存档、弹结果层或抛错。
+  const beforeFinishRace = await getState();
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 3000, 'setup opens for finish-race game A');
+  await click('#btn-start');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'game' && s.gameId > ${beforeFinishRace.gameId} && s.turn === s.playerColor && s.moveNumber === 0 && !s.aiThinking && s.reactionInFlight === 0 && s.chatLog.length >= 1; })()`, 12000, 'game A ready for finish-race');
+  await wait(700); // 让开局预评估先完成，确保下面的延时只落到终局数子请求上
+  const gameA = await getState();
+  const finishRaceStart = await run("(() => { const d = window.__dafeiyu.delayNextAnalyzeForTest(700); const started = window.__dafeiyu.debugStartTwoPassCountForTest(); const s = window.__dafeiyu.getState(); return { d, started, countingResult: s.result && s.result.reason }; })()");
+  await click('#btn-menu');
+  await waitFor(visible('#game-menu'), 3000, 'menu opens while final counting waits for engine');
+  await click('#menu-discard-exit');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#game-menu').hidden; })()`, 5000, 'game A discarded while its final-count callback is still pending');
+  await click('#btn-landing-play');
+  await waitFor(visible('#title-setup'), 3000, 'setup opens for finish-race game B');
+  await click('#btn-start');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'game' && s.gameId > ${gameA.gameId} && s.turn === s.playerColor && s.moveNumber === 0 && !s.aiThinking && s.reactionInFlight === 0 && s.chatLog.length >= 1; })()`, 12000, 'game B starts while game A final-count callback is still pending');
+  const gameB = await getState();
+  await wait(1300);
+  const finishRace = await run("(async () => { const s = window.__dafeiyu.getState(); const o = document.querySelector('#result-overlay'); const snap = await window.dafeiyu.loadGame(); return { screen: s.screen, gameId: s.gameId, result: s.result, overlayHidden: !!o && o.hidden, savedVersion: snap && snap.version, savedHistory: snap && snap.game && Array.isArray(snap.game.history) ? snap.game.history.length : -1 }; })()");
+  assert(
+    finishRaceStart.d === 700 && finishRaceStart.started && finishRaceStart.countingResult === 'two_pass' &&
+      finishRace.screen === 'game' && finishRace.gameId === gameB.gameId && !finishRace.result && finishRace.overlayHidden &&
+      finishRace.savedVersion === 2 && finishRace.savedHistory === 0,
+    'a stale final-count callback from game A leaves game B active and its autosave intact',
+    { race: finishRaceStart, after: finishRace, gameB: gameB.gameId }
+  );
+  await click('#btn-menu');
+  await waitFor(visible('#game-menu'), 3000, 'menu opens after finish-race game B');
+  await click('#menu-discard-exit');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#game-menu').hidden; })()`, 5000, 'finish-race game B discarded back to landing');
 
   // 16. 音频清单（用户新语音/清脆选项音）
   const manifests = await run('window.dafeiyu.getManifests()');

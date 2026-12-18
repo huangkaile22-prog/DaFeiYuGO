@@ -2259,7 +2259,7 @@
       return o;
     });
     var initials = state.initialStones.map(function (s) { return { color: s.color, x: s.x, y: s.y }; });
-    return {
+    var record = {
       name: name,
       source: state.originSource === 'import' ? 'import' : 'review',
       boardSize: state.boardSize,
@@ -2269,6 +2269,10 @@
       blackName: state.blackName || '',
       whiteName: state.whiteName || ''
     };
+    // 从「我的棋谱」打开或刚保存过的复盘继续修改后再次保存，更新原记录而不是新建重复条目；
+    // 清空/新建/导入会清掉 recordId，因此那些情况仍会新建记录。
+    if (typeof state.recordId === 'string' && state.recordId) record.id = state.recordId;
+    return record;
   }
 
   function openSaveModal() {

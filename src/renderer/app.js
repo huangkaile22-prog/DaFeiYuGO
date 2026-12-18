@@ -85,7 +85,7 @@
     game: null, gameId: 0, gameConfig: null, playerColor: 'B', aiColor: 'W', opening: null, handicap: null,
     pending: null, undoRequestsLeft: 2, aiUndoAskedMoves: [], aiUndoAvoidMoves: [],
     proposal: null, proposalBusy: false, aiProposalAsked: { resign: false, count: false },
-    countRequestBusy: false, recordSaved: false, savedRecordId: null,
+    countRequestBusy: false, recordSaved: false, savedRecordId: null, recordSaving: false,
     chatLog: [], recentLines: [], speech: '……', emotion: 'welcome', lastGreeting: '',
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
     result: null, resultLine: '', resultEngine: false,
@@ -110,12 +110,22 @@
   let aiDelayTimer = null;
   let aiDelayResolve = null;
   let lastLaughAt = 0;
+  let saveRecordSeq = 0;
+  let analyzeDelayForTestMs = 0;
   const voiceStats = { laughPlayed: 0, otherPlayed: 0, routineLaughSkipped: 0 };
 
   const $ = (id) => document.getElementById(id);
   const qs = (sel, root) => (root || document).querySelector(sel);
   const qsa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function apiAnalyze(req) {
+    const delay = analyzeDelayForTestMs;
+    if (delay > 0) {
+      analyzeDelayForTestMs = 0;
+      await sleep(delay);
+    }
+    return state.api.analyze(req);
+  }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n, d) => { const x = Number(n); return Number.isFinite(x) ? x.toFixed(d == null ? 1 : d) : '—'; };
   const pct = (n) => Math.max(0, Math.min(100, Math.round(Number(n) * 100)));
@@ -935,6 +945,7 @@
     state.pending = null; state.undoRequestsLeft = 2; state.aiUndoAskedMoves = []; state.aiUndoAvoidMoves = [];
     state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
     state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false; state.savedRecordId = null;
+    state.recordSaving = false; saveRecordSeq++;
     state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
     state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
     state.analysis = null; state.analysisBusy = false; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
@@ -980,6 +991,7 @@
     state.pending = ['ai_request', 'player_request'].includes(saved.pending) ? saved.pending : null;
     state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
     state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false; state.savedRecordId = null;
+    state.recordSaving = false; saveRecordSeq++;
     state.undoRequestsLeft = Number.isInteger(saved.undoRequestsLeft) ? saved.undoRequestsLeft : 2;
     state.aiUndoAskedMoves = Array.isArray(saved.aiUndoAskedMoves) ? saved.aiUndoAskedMoves : [];
     state.aiUndoAvoidMoves = [];
@@ -1383,7 +1395,7 @@
     const g = state.game; if (!g || g.result || !state.api) return;
     const gid = state.gameId; const key = posKey(g); const movesLen = g.history.length;
     try {
-      const res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 40 });
+      const res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 40 });
       if (!res || !res.ok || state.game !== g || state.gameId !== gid || g.history.length !== movesLen || g.result) return;
       const pp = perspective(res.root, state.playerColor);
       state.preEval = { key: key, winrate: pp.winrate, lead: pp.lead };
@@ -1398,7 +1410,7 @@
     const key = posKey(g);
     if (state.preEval && state.preEval.key === key) return state.preEval;
     try {
-      const res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 40 });
+      const res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 40 });
       if (!res || !res.ok || state.game !== g || state.gameId !== gid || g.result) return null;
       const pp = perspective(res.root, state.playerColor);
       const pe = { key: key, winrate: pp.winrate, lead: pp.lead };
@@ -1723,7 +1735,7 @@
     const gid = state.gameId; const len = g.history.length;
     state.countRequestBusy = true; renderAllGame();
     let res = null;
-    try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 80 }); } catch (e) { res = null; }
+    try { res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 80 }); } catch (e) { res = null; }
     if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result || state.result || state.gameMenuOpen || state.settingsOpen) {
       if (state.game === g && state.gameId === gid) { state.countRequestBusy = false; renderAllGame(); }
       return;
@@ -1778,12 +1790,26 @@
     } catch (e) { return null; }
   }
   async function saveCurrentGameRecord() {
-    const g = state.game; if (!g || !state.result || state.recordSaved) return;
+    const g = state.game; if (!g || !state.result || state.recordSaved || state.recordSaving) return;
     if (!state.api || typeof state.api.saveRecord !== 'function') { showToast('棋谱保存功能还没有准备好。', 'warn'); return; }
-    const saved = await persistGameRecord(g);
-    if (!saved) { showToast('保存棋谱失败，请稍后再试。', 'error'); return; }
+    const seq = ++saveRecordSeq;
+    const btn = $('btn-save-record');
+    state.recordSaving = true;
+    if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+    let saved = null;
+    try {
+      saved = await persistGameRecord(g);
+    } finally {
+      if (seq === saveRecordSeq) state.recordSaving = false;
+    }
+    if (seq !== saveRecordSeq || state.game !== g || !state.result) return;
+    if (!saved) {
+      if (btn) { btn.disabled = false; btn.textContent = '保存棋谱'; }
+      showToast('保存棋谱失败，请稍后再试。', 'error');
+      return;
+    }
     state.recordSaved = true;
-    const btn = $('btn-save-record'); if (btn) { btn.disabled = true; btn.textContent = '已保存到我的棋谱'; }
+    if (btn) { btn.disabled = true; btn.textContent = '已保存到我的棋谱'; }
     showToast('这局棋谱已保存到「我的棋谱」', 'ok'); playEffect('notify');
   }
 
@@ -1800,14 +1826,17 @@
   }
   async function finishGame() {
     const g = state.game; if (!g || !g.result) return;
+    const gid = state.gameId;
     invalidateAsync(); state.aiThinking = false; state.chatBusy = false; state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis();
     state.result = g.result;
     let usedEngine = false;
     if (g.result.reason === 'two_pass' && state.api && !g.result.engine) {
       try {
         state.counting = true; renderTurnStatus(); renderTyping();
-        const res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 80 });
-        if (res && res.ok && res.root && state.game === g) {
+        const res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 80 });
+        // 终局数子等待引擎期间，玩家可能已从菜单重新开局或退出；过期回调不得继续结算、清档或弹结果层。
+        if (state.game !== g || state.gameId !== gid || state.screen !== 'game') return;
+        if (res && res.ok && res.root) {
           const cp = res.root.currentPlayer || g.turn;
           const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
           const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
@@ -1822,12 +1851,14 @@
           }
         }
       } catch (e) { /* 回退本地计分 */ }
+      if (state.game !== g || state.gameId !== gid || state.screen !== 'game') return;
       state.counting = false;
     }
     usedEngine = !!(g.result && g.result.engine);
     state.resultEngine = usedEngine;
     state.savedGame = null;
     try { if (state.api) await state.api.clearGame(); } catch (e) {}
+    if (state.game !== g || state.gameId !== gid || state.screen !== 'game' || !state.result) return;
     showResultOverlay();
     renderAllGame();
     playEffect(state.result.winner === state.playerColor ? 'win' : 'lose');
@@ -1877,7 +1908,7 @@
     setText($('result-white'), '约 ' + fmt(whiteScore) + ' 目');
     setText($('result-note'), '含贴目 ' + g.komi + ' 目 · ' + (state.resultEngine ? '引擎判断' : '本地估算'));
     setText($('result-line-text'), '……');
-    state.recordSaved = false;
+    saveRecordSeq++; state.recordSaving = false; state.recordSaved = false;
     const saveBtn = $('btn-save-record');
     if (saveBtn) { saveBtn.hidden = !(state.api && typeof state.api.saveRecord === 'function'); saveBtn.disabled = false; saveBtn.textContent = '保存棋谱'; }
     const typing = $('result-typing'); if (typing) typing.hidden = false;
@@ -2109,7 +2140,7 @@
     const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
     renderGameChrome();
     let res = null;
-    try { res = await state.api.analyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
+    try { res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
     if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result) return;
     state.analysisBusy = false;
     if (!res || !res.ok || !res.root) {
@@ -2281,10 +2312,12 @@
     const validDecision = legalDecisionForContext(decision, pending, canUndo);
     state.apiSource = source;
     pushChatEntry('ai', reply);
-    state.speech = reply; state.emotion = emotion; state.pending = pending; // decision applied below only if board unchanged
+    state.speech = reply; state.emotion = emotion;
     playVoice(emotion);
     const unchanged = g.history.length === historySnapshot && g.turn === turnSnapshot && state.gameId === gid;
-    if (unchanged) {
+    // 只有棋盘与悔棋请求都仍停在发消息时的状态，才允许这次回复改动 pending；
+    // 否则清空/恢复旧 pending 会复活已经作废的悔棋请求，或覆盖刚产生的 AI 请求。
+    if (unchanged && state.pending === pending) {
       if (validDecision === 'accept_ai_undo' && pending === 'ai_request') {
         const last = g.history[g.history.length - 1];
         undoAiAndReplay(last ? last.move : null);
@@ -2296,8 +2329,6 @@
         state.pending = null;
       } else if (validDecision === 'hold_player_request') {
         state.pending = 'player_request';
-      } else {
-        state.pending = pending;
       }
     }
     renderAllGame(); scheduleSave();
@@ -2721,6 +2752,26 @@
         return true;
       },
       countDecisionForTest: function (aiWinrate, aiLead, size) { return countDecision(aiWinrate, aiLead, size || state.boardSize || 9); },
+      // 仅供 e2e 构造并发时序：模拟 AI 悔棋请求在聊天回复前后到达。
+      setPendingForTest: function (pending) {
+        if (pending !== null && pending !== 'ai_request' && pending !== 'player_request') return false;
+        if (!state.game || state.result || state.game.result) return false;
+        state.pending = pending;
+        renderAllGame();
+        return true;
+      },
+      // 仅供 e2e 稳定复现“终局数子等待引擎时玩家已退出/重开”的竞态。
+      delayNextAnalyzeForTest: function (ms) {
+        analyzeDelayForTestMs = Math.max(0, Math.min(10000, Number(ms) || 0));
+        return analyzeDelayForTestMs;
+      },
+      debugStartTwoPassCountForTest: function () {
+        const g = state.game; if (!g || g.result || state.result) return false;
+        const ls = g.localScore();
+        g.setFinalResult({ winner: ls.winner, reason: 'two_pass', margin: ls.margin, blackScore: ls.blackScore, whiteScore: ls.whiteScore });
+        finishGame();
+        return true;
+      },
       debugForceProposal: function (type, blackWinrate, blackLead) {
         const g = state.game; if (!g || g.result || state.result) return false;
         const t = type === 'resign' ? 'resign' : 'count';

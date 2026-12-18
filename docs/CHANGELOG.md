@@ -5,6 +5,24 @@
 
 ---
 
+## 维护审查修复 — 2026-12-18（并发时序、重复棋谱、复盘原记录更新；未改版本号）
+
+在 v0.6.1 工作树（`c11890c`）上完成深度审查并修复；本轮不升版本号、不改历史标签、不重新打包交付物。单测仍 117 项、资产自检仍 134 项；Electron e2e 断言 193 → **198 项**。
+
+### 修复
+1. **从「我的棋谱」打开旧记录后再次保存会新建重复条目**（`src/renderer/study.js` `buildReviewRecord`）：`state.recordId` 原本只写不读。现在有 recordId 时随保存请求带 `id`，Store `saveRecord` 走同 id 更新；清空/新建/导入会清掉 recordId，仍新建记录。
+2. **终局数子等待引擎期间退出/重开，旧回调破坏新局**（`src/renderer/app.js` `finishGame`）：等 `analyze` 与 `clearGame` 返回后校验 `state.game / gameId / screen / result`；过期直接返回，不再清掉新局的 `savegame.json`、不弹旧结果层，也不会在 `state.result` 已清空后访问 `winner` 抛错。新增 `apiAnalyze` 统一入口（仅测试钩子可注入一次性延时）。
+3. **聊天回复乱改悔棋 pending**（`src/renderer/app.js` `sendChatText`）：不再在收到回复时先无条件写回发送时的 pending；只有棋盘与 pending 都仍停在发消息时的状态才应用 decision。修复旧回复清掉并发到达的新 AI 悔棋请求、或在玩家已落子/停一手后复活作废请求。
+4. **结果层连点「保存棋谱」写出重复记录**（`src/renderer/app.js` `saveCurrentGameRecord`）：新增 `recordSaving / saveRecordSeq`；保存期间禁用按钮并显示“保存中…”，失败恢复可重试，新局/结果层重置令牌让旧回调失效。
+5. **e2e 回归**（`test/electron-smoke.js`）：保存棋谱改为同一任务连点两次仍只新增 1 条；从我的棋谱打开“复盘测试棋谱”加一手再保存，断言原 id、总数不变、2 手、来源/昵称保留；新增 `setPendingForTest` 两个聊天/悔棋并发时序用例；新增 `delayNextAnalyzeForTest + debugStartTwoPassCountForTest` 终局数子竞态用例（A 局弃局后开 B 局，旧回调不破坏 B 的自动存档）；总断言 **198 项**、仍 40 张截图、0 renderer console error。
+
+### 验证
+- `node --test test/unit` 117/117；`node test/katago-smoke.js` PASS；`node test/deepseek-mock.js` PASS；`scripts/check-assets.py` 134 项。
+- 开发版真实 Electron e2e **198/198 PASS**（`test-results/maintenance-fix2-v061-e2e.log`、40 张截图 `maintenance-fix2-v061-shots/`）。本机受控终端里 `npm run test:e2e` 会因无 GPU/沙箱环境立即退出，改用 `electron.exe --no-sandbox --disable-gpu . --smoke-test` 同一真窗口测试通过；常规桌面仍用 `npm run test:e2e`。两份 `--no-sandbox --disable-gpu` 仅用于本机测试环境，不写入应用启动参数。
+- 未重新打包/安装/推送；`deliverables` 中的 0.6.1 成品与安装包仍是本轮修复前构建，需在下次交付时重建并重跑打包版、启动器与安装后 e2e。
+
+---
+
 ## v0.6.1 — 2026-12-18（教学 UI/自动下一步/可拖动答题弹窗、顶部返回键、复盘导航落子声、15 节课程覆盖 21 知识点、清脆按钮音效）
 
 基于已打标签的 `v0.6.0`（提交 `309004d`，标签 `v0.6.0`）新建分支 `v0.6.1-dev`，按用户 5 项修改要求实现，版本号 **0.6.1**。历史标签与旧交付不改。

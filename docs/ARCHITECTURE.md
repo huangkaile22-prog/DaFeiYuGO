@@ -4,7 +4,17 @@
 > 更新：2026-12-18
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
 
-## 0.0 v0.6.1 更新速查（最新，优先阅读）
+## 0.0.1 v0.6.1 维护审查修复（最新；未改版本号）
+
+- **范围**：在 `c11890c` 工作树上做全量审查与回归，未改版本号/历史标签/交付物，未推送远端。`v0.6.1-dev` 分支新增提交；`deliverables` 中 0.6.1 成品仍是修复前构建。
+- **`study.js` 保存原记录**：`buildReviewRecord()` 现在在 `state.recordId` 为字符串时有条件写入 `record.id`，因此从「我的棋谱」打开或刚保存的复盘再次保存会走 `Store.saveRecord` 的同 id 更新；`clearReviewBoard/newReviewBoard/handleReviewImport` 清掉 `recordId` 后仍新建。`confirmSaveReview` 成功继续回写 `state.recordId`。e2e 在 `records` 列表打开“复盘测试棋谱”→ 加一手 → 再保存，断言列表条数不变、原 id 保留、`moves.length===2`、`source/blackName/whiteName` 保留。
+- **`app.js` 终局竞态**：`finishGame()` 捕获 `gid`，`await apiAnalyze(...)`（two-pass 80 visits）和 `await state.api.clearGame()` 返回后都校验 `state.game===g && state.gameId===gid && state.screen==='game'`（后者再校验 `state.result`）；过期直接 return，禁止设置 `state.savedGame=null`、调用 `clearGame()`、`showResultOverlay()`、访问 `state.result.winner`。这防止数子等待期间从菜单「不保存退出」或「重新对局」后，旧回调删掉新局自动存档或抛 TypeError。`apiAnalyze(req)` 仅在有测试钩子延时（`analyzeDelayForTestMs`）时 `sleep`，生产默认直通 `state.api.analyze`。
+- **`app.js` 聊天 pending 竞态**：`sendChatText` 在 `await state.api.chat` 返回后不再先执行 `state.pending = pending`；仅当 `unchanged`（history 长度/轮次/gameId 未变）且 `state.pending === pending`（发送时的快照）时才应用 `validDecision`（`hold_player_request` 仅在此时写 `player_request`）。否则回复照常显示，但当前 pending 由棋盘动作/AI 反应各自维护。修复两个方向：并发到达的新 `ai_request` 不被旧回复清成 null；玩家落子/停一手后旧 `ai_request` 不被旧回复复活。
+- **`app.js` 保存棋谱防连点**：`saveCurrentGameRecord()` 用 `state.recordSaving` 与模块级 `saveRecordSeq`；调用即加锁并禁用 `#btn-save-record` 显示“保存中…”，失败恢复“保存棋谱”，成功“已保存到我的棋谱”；`beginGame/continueGame/showResultOverlay` 重置状态并递增令牌。`exitGameFromMenu(true)` 的 `persistGameRecord` 不变。
+- **测试钩子（仅 `window.__dafeiyu`，生产 UI 无入口）**：`setPendingForTest(pending)` 仅在存在未终局对局时设置 `null|ai_request|player_request` 并重绘；`delayNextAnalyzeForTest(ms)` 设置下一次 `apiAnalyze` 的一次性延时（0–10000ms）；`debugStartTwoPassCountForTest()` 用本地 `localScore()` 写入 `reason:'two_pass'` 并调用 `finishGame()`（不 await）供 e2e 复现终局数子竞态。新增 e2e：两个聊天/悔棋并发用例 + 一个“终局延时 700ms→不保存退出 A→开 B→等 1.3s→B 仍 screen=game/无结果层/`loadGame()` 为 B 的 version 2 存档”用例。
+- **e2e 当前断言 198 项、40 张截图**（`test-results/maintenance-fix2-v061-e2e.log`）：新增/加强包括连点保存只新增 1 条、原记录再保存不重复（+1 断言）、聊天并发（+2）、竞态测试局清理（+1）、终局数子竞态（+1）。`node --test test/unit` 仍 117 项；`katago-smoke`/`deepseek-mock` PASS；资产自检 134 项。本机受控终端需用 `electron.exe --no-sandbox --disable-gpu . --smoke-test`（参数只用于测试进程，不写入应用），普通桌面用 `npm run test:e2e`。
+
+## 0.0 v0.6.1 发布时更新速查（历史；最新维护修复见 §0.0.1）
 
 - **课程 15 节与大纲映射**：`src/main/lessons.js` 的 `COURSES` 扩为 15 节课（`listCourses()` 返回 15 项、`getCourse(id)`），覆盖 `C:\Users\29850\Desktop\goniang\课程大纲.txt` 21 个知识点：
   `board-basics` 棋盘·坐标·星位（大纲1-2）→ `liberties` 气与数气（3）→ `capture` 提子（4）→ `forbidden` 禁着点（5）→ `atari` 打吃与逃跑（6）→ `ko` 打劫（7）→ `eyes-life` 眼、活棋与双活（8-9）→ `counting` 数子与胜负（10）→ `opening` 布局：占角与星位（11-12）→ `corner-defense` 守角：小飞·大飞·单关（13）→ `approach` 挂角（14）→ `extension` 拆边与拆二（15）→ `star-joseki` 星位定式与点三三（16-18）→ `komoku` 小目与无忧角（19-20）→ `joseki-principles` 定式原则（21）。

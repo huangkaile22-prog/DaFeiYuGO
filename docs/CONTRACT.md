@@ -588,3 +588,29 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 ### 22.7 测试/验收（v0.6.1）
 - 单测仍 `node --test test/unit` 117 项全部通过（lessons 测试更新为 15 课/大纲覆盖/quiz 字段 + 全部 play 动作 GoGame 合法性；教学对话测试改用 liberties/气与数气）。KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 134 项。
 - e2e `test/electron-smoke.js` v0.6.1 共 **193 项**、40 张截图；开发版、打包核心、启动器、安装后均 **193/193 通过**（`test-results/v061-dev-e2e.log`、`v061-pack-log.txt`、`v061-wrapper-log.txt`、`v061-installed-log.txt`），新增覆盖见 §22.2-22.6，其余 v0.6.0 对局/复盘/记录流程保留。版本与交付目录为 `0.6.1` / `DaFeiYuGO-0.6.1-win-x64`（93 文件）/ `DaFeiYuGO-0.6.1-setup.exe`（183,642,129 B）/ `deliverables/DaFeiYuGO-0.6.1-交付说明.txt`；旧交付与历史标签保留。安装向导、静默安装/卸载已验证（94 文件→卸载清空）；SHA-256：setup `CD20482F2AAC5C8E85C6FC8463C0BC6EEA313B31825E698E94CC79EAFE618BBD`，核心 `C937BA0A09F2F59E63B7D66EBC2A68E47F8E02CF3C7CDC5AA32B91BDDB4E4E85`，启动器 `1BA877A72A74158ACF7EEC529E0F0BC0C82B79C288C9606FEA97A116B681CAAF`。
+
+---
+
+## 23. v0.6.1 维护审查修复（2026-12-18；未改版本号，补充/覆盖前文对应语义）
+
+### 23.1 复盘保存原记录
+- `study.js buildReviewRecord(name)`：当 `state.recordId` 为非空字符串时返回对象包含 `id`；`window.dafeiyu.saveRecord(record)` 带原 id 时，Store 更新同 id 记录而不新增。`enterReview(record)` 从记录读入 `recordId`，`confirmSaveReview` 成功后回写 `res.record.id`；`clearReviewBoard / newReviewBoard / handleReviewImport` 与导入口均把 `recordId` 清为 `null`，这些路径保存仍新建。`source` 仍为 `originSource==='import' ? 'import' : 'review'`（从对局记录打开再编辑保存会更新原条目并把来源改为复盘）。
+- 回归：`test/electron-smoke.js` 从「我的棋谱」打开“复盘测试棋谱”（19 路、1 手、`woodstone` 主题、昵称 阿飞/鱼鱼）→ 在 `(15,15)` 再下一手 → 打开保存弹窗确认预填名 → 保存后断言 `listRecords()` 条数仍为 4、该 id 仍在且唯一、`moves.length===2`、`source==='review'`、`blackName==='阿飞'`、`whiteName==='鱼鱼'`。
+
+### 23.2 终局结算过期回调
+- `app.js finishGame()` 捕获当前 `gid`；在 `await apiAnalyze(...)`（`reason==='two_pass'` 且未带 engine 时 80 visits 数子）与 `await state.api.clearGame()` 之后都验证 `state.game===g && state.gameId===gid && state.screen==='game'`（`clearGame` 之后还要求 `state.result` 非空）。任一不满足立即 return，不写 `state.savedGame`、不调用 `clearGame`、不 `showResultOverlay/renderAllGame/playEffect/fireEndReaction`。`finishGame` 入口先 `invalidateAsync()` 的既有行为保留。
+- `apiAnalyze(req)` 为 `app.js` 内部统一分析入口（6 处调用），生产等价于 `state.api.analyze(req)`；仅 `window.__dafeiyu.delayNextAnalyzeForTest(ms)` 设置的一次性 0–10000ms 延时会先 `sleep`，延时值读取后立即清零。
+
+### 23.3 聊天回复与悔棋 pending
+- `sendChatText` 的聊天请求在途时，`pending`、history/turn 快照与 `canUndo` 仅代表发消息时刻。回复返回时：先显示回复与情绪；只有 `unchanged`（`g.history.length===historySnapshot && g.turn===turnSnapshot && state.gameId===gid`）且 `state.pending===pendingSnapshot` 才应用 `legalDecisionForContext` 的 decision 并更新 pending；否则不改 pending、不撤棋、不复位悔棋计数。该路径不改变 `undoRequestsLeft` 的既有扣减时机（AI 请求真正建立时扣减；玩家请求由状态机）。
+- 回归钩子 `window.__dafeiyu.setPendingForTest(pending)`：仅接受 `null|'ai_request'|'player_request'`，需存在未终局对局，写 pending 后重绘；生产 UI 无入口。e2e 用例：发聊天后同步注入 `ai_request`，回复到达后 pending 仍为 `ai_request` 且快捷回复“好呀，重下吧/不行，自己救”仍在；带 `ai_request` 发聊天后同步点 `#btn-pass`，回复到达后 pending 仍为 `null`（不复活的旧请求）。
+
+### 23.4 结果层保存棋谱防连点
+- `state.recordSaving` 与模块级 `saveRecordSeq`：`saveCurrentGameRecord()` 发现 `recordSaving` 或 `recordSaved` 为真直接返回；进入时置真、禁用 `#btn-save-record` 并显示“保存中…”，`persistGameRecord` 返回后仅在令牌未过期且仍为同一局/仍有结果时更新 UI；失败恢复可点“保存棋谱”，成功“已保存到我的棋谱”。`beginGame/continueGame/showResultOverlay` 重置 `recordSaving=false` 并递增令牌，旧异步回调不会修改新对局/新结果层按钮。
+- e2e 在结果层同一任务连点两次 `#btn-save-record`，`listRecords()` 仍只新增 1 条（共 2 条）。
+
+### 23.5 测试钩子与验收（维护修复后）
+- `window.__dafeiyu` 新增 `setPendingForTest(pending)`、`delayNextAnalyzeForTest(ms)`、`debugStartTwoPassCountForTest()`（用 `g.localScore()` 写本地 `reason:'two_pass'` 并调用 `finishGame()` 以便确定性复现过期回调；仅调试/e2e 使用）。
+- e2e **198 项**、40 张截图：原 193 项全部保留，新增/加强见 §23.1–23.4；终局竞态用例：A 局写入两停终局 → 注入 700ms 延时并开始数子 → 立刻不保存退出并开 B 局 → 等 1.3s 后断言仍为 B 局（`screen==='game'`、`gameId` 为 B、无结果层）且 `window.dafeiyu.loadGame()` 返回 B 的 version 2 自动存档（history 为空）。单测 `node --test test/unit` 仍 117 项；`katago-smoke` / `deepseek-mock` PASS；`scripts/check-assets.py` 134 项；开发版真实 Electron e2e 198/198（`test-results/maintenance-fix2-v061-e2e.log`）。
+- 本机验收命令差异：受控无 GPU 终端直接 `npm run test:e2e` 会立即退出（退出码 -2147483645）；以 `electron.exe --no-sandbox --disable-gpu . --smoke-test`（仅临时测试进程参数）运行同一 e2e 通过。正常桌面环境仍以 `npm run test:e2e` 为入口；不要把这些 Chromium 参数写入产品快捷方式/启动器。
+- 本轮未重建安装包/免安装版、未提交到 origin；`deliverables/DaFeiYuGO-0.6.1-*` 对应修复前构建。下次发版需重建并用打包核心、启动器、安装后分别重跑 198 项 e2e 后更新 README/CHANGELOG 哈希与计数。
