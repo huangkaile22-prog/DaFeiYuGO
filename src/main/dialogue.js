@@ -20,7 +20,20 @@ const FORMS = ['q', 'mature'];
 const DIFFICULTIES = ['relaxed', 'casual', 'friendly', 'serious', 'master'];
 const DIFFICULTY_LABELS = { relaxed: '摸鱼', casual: '陪练', friendly: '棋友', serious: '认真', master: '全力' };
 const GTP_COLUMNS = 'ABCDEFGHJKLMNOPQRST';
-const EVENTS = ['greeting', 'player_good', 'player_blunder', 'ai_good', 'ai_blunder', 'player_pass', 'game_end', 'idle_nudge'];
+const EVENTS = [
+  'greeting',
+  'player_good',
+  'player_blunder',
+  'ai_good',
+  'ai_blunder',
+  'player_pass',
+  'game_end',
+  'idle_nudge',
+  'ai_resign_request',
+  'ai_count_request',
+  'count_agree',
+  'count_refuse'
+];
 const DECISIONS = [
   'none',
   'accept_ai_undo',
@@ -710,6 +723,132 @@ const IDLE_NUDGE_LINES = {
   }
 };
 
+// v0.5：认输/数子申请与回应的本地兜底（Q/成熟 × 形态/难度；不索夸、不编造、无旧场景词、wantsUndo 恒 false）。
+const EVENT_LOCAL_BASE = {
+  ai_resign_request: {
+    q: [
+      '这盘我落后太多了，再撑下去也只是硬撑……能让我认输吗？',
+      '形势已经拉不回来了。要不，这盘就算我输？',
+      '我算了好几遍，确实差得远。可以认输吗？'
+    ],
+    mature: [
+      '这盘的差距已经追不回来了。如果你不反对，我想认输。',
+      '形势已定，我落后太多。可以让我体面地认输吗？',
+      '再下下去也难有转机。我想认输，你意下如何？'
+    ]
+  },
+  ai_count_request: {
+    q: [
+      '这盘形势已经清楚了，我们数子结束吧？',
+      '再下也改不了多少啦。可以收官数子了吗？',
+      '我这边领先不少，继续下太磨人。我们数子定胜负吧？'
+    ],
+    mature: [
+      '局势已经基本确定，继续下去意义不大。可以数子结束吗？',
+      '盘面差距已经清楚。若无异议，我们就收官数子吧。',
+      '胜负已定，不如现在数子。你同意吗？'
+    ]
+  },
+  count_agree: {
+    q: [
+      '好呀，那就数子吧。棋盘上见分晓。',
+      '行，听你的。我们把这盘数清楚。',
+      '可以，数子就数子。我来一起看。'
+    ],
+    mature: [
+      '好，我同意数子。这样也省得再耗下去。',
+      '行，那就收官数子。我没有异议。',
+      '可以。既然你提了，我们就数子。'
+    ]
+  },
+  count_refuse: {
+    q: [
+      '现在数子太早啦，形势还没明朗呢。再下一会儿吧？',
+      '唔，我还想再走走看。现在收官，我可不服气。',
+      '再等等嘛，棋盘上还有地方没定呢。我们继续下？'
+    ],
+    mature: [
+      '现在数子还早。形势未明，我想继续下完。',
+      '盘面还有变数，此时收官不妥。再下几手看看。',
+      '我不同意现在数子。胜负未定，继续下吧。'
+    ]
+  }
+};
+
+const EVENT_LOCAL_TONE = {
+  ai_resign_request: {
+    q: {
+      relaxed: '刚才还说自己算准了……唉，能让我认输吗？',
+      casual: '差距这么大，我还想再撑一下，可确实撑不住了。可以认输吗？',
+      friendly: '这盘你下得更好。我落后太多，可以认输吗？',
+      serious: '我判断过了，差距无法追回。这盘我申请认输。',
+      master: '算清了，我追不回来。这盘我认输，可以吗？'
+    },
+    mature: {
+      relaxed: '这盘是我输了。与其硬撑，不如现在认输。',
+      casual: '差距已经很清楚。我想认输，你觉得呢？',
+      friendly: '你的优势已经不可动摇。我申请认输。',
+      serious: '局面已经落后太多。继续下去没有意义，我请求认输。',
+      master: '差距已定，我申请认输。下一盘再认真来。'
+    }
+  },
+  ai_count_request: {
+    q: {
+      relaxed: '我难得领先这么稳，你就让我收个尾吧？我们数子结束？',
+      casual: '慢慢下也行，不过这盘已经定形了。要不我们数子？',
+      friendly: '这盘我占着上风，再拖下去没意思。可以收官数子了吗？',
+      serious: '局面我已经算清了，继续下意义不大。申请数子收官。',
+      master: '胜负已定。现在数子，省得再耗时间。'
+    },
+    mature: {
+      relaxed: '这盘我稍占上风，但不想拖下去。可以收官数子吗？',
+      casual: '形势已经明朗。若无异议，我们数子结束吧。',
+      friendly: '盘面差距已经拉开。继续下徒增消耗，申请数子。',
+      serious: '局面已进入定形阶段，再下也难改结果。可以数子了吗？',
+      master: '胜负已定，不必再耗。数子结束吧。'
+    }
+  },
+  count_agree: {
+    q: {
+      relaxed: '好呀，那就数子。我正想看看这盘到底差多少。',
+      casual: '行，数子吧。你提的，我准了。',
+      friendly: '可以，数子。这盘下得挺痛快，数完再聊。',
+      serious: '同意。按规则数子，输赢都认。',
+      master: '数子吧。结果我已经心里有数。'
+    },
+    mature: {
+      relaxed: '数子也好，省得再算来算去。',
+      casual: '行，听你的。我们把这盘数清楚。',
+      friendly: '我没有异议。收官数子吧。',
+      serious: '可以。按规则数子，我接受结果。',
+      master: '数子吧。胜负就按盘面说话。'
+    }
+  },
+  count_refuse: {
+    q: {
+      relaxed: '急什么呀，我还没玩够呢。再下几手再说数子的事！',
+      casual: '再下一会儿嘛，我总觉得还有地方能争一争。',
+      friendly: '现在收官太早啦。棋盘上还有变数，我们继续下。',
+      serious: '形势还没到收官的时候。再走走看，我不同意现在数子。',
+      master: '不能现在数子。局面还有得下，继续。'
+    },
+    mature: {
+      relaxed: '别急着数子。盘面还没定，再走几手看看。',
+      casual: '我还想再下下。现在收官，未必是时候。',
+      friendly: '先不数。棋盘上还有变化，继续下吧。',
+      serious: '形势未明，此时数子不妥。我不同意。',
+      master: '胜负未定，现在不能收官。继续。'
+    }
+  }
+};
+
+function eventLocalLines(event, form, difficulty) {
+  const base = (EVENT_LOCAL_BASE[event] && EVENT_LOCAL_BASE[event][form]) || [];
+  const toneMap = EVENT_LOCAL_TONE[event] && EVENT_LOCAL_TONE[event][form];
+  const tone = (toneMap && toneMap[difficulty]) || '';
+  return tone ? base.concat([tone]) : base.slice();
+}
+
 // 对局中玩家要求“别笑我”后的提示
 const NO_TEASE_NOTE = '玩家已经要求本局不要笑他/不要嘲弄：本局请收起偷笑和调侃，认真、温和地回应；不要使用 smirk 情绪，也不要说风凉话。';
 
@@ -1084,7 +1223,11 @@ const EVENT_LABELS = {
   ai_blunder: '大肥鱼自己刚才下出失误',
   player_pass: '玩家停了一手（pass）',
   game_end: '对局结束',
-  idle_nudge: '玩家太久没落子，轻轻提醒或打趣一句'
+  idle_nudge: '玩家太久没落子，轻轻提醒或打趣一句',
+  ai_resign_request: '大肥鱼明显劣势，向玩家申请认输',
+  ai_count_request: '大肥鱼明显优势或局势已定，向玩家申请数子收官',
+  count_agree: '玩家申请数子，大肥鱼同意',
+  count_refuse: '玩家申请数子，大肥鱼认为形势未明，暂不同意并请继续下'
 };
 
 const QUALITY_LABELS = {
@@ -1136,6 +1279,10 @@ function buildReactionSystemPrompt(p, eligible, noTease) {
     '- event=player_pass：玩家停一手 → thinking 或 happy。',
     '- event=idle_nudge：玩家很久没落子，你在等他。用一句自然的话提醒或打趣，可以提轮到他落子、你在等或棋局本身；不要索要夸奖，不要编造玩家说过的话，不得请求悔棋，wantsUndo 必须为 false。',
     '- event=game_end：按 result 的胜负说话！result.winner="player" 表示玩家赢（大肥鱼输），要认输、鼓脸或约下一盘；result.winner="ai" 表示大肥鱼赢，可以高兴或约下一盘；绝不能把胜负说反。可提到给出的 margin，但不要编造别的数字。',
+    '- event=ai_resign_request：大肥鱼明显劣势，向玩家申请认输。用一句克制自然的话说明想认输并征询玩家意见；可以认下局面，但不要找借口、不要索要夸奖、不要编造具体目数或变化，wantsUndo 必须为 false。',
+    '- event=ai_count_request：大肥鱼明显优势或局势已定，向玩家申请数子/收官结束。说明想现在数子结束并征询玩家同意；不要提前宣布具体胜负或编造目数，不要索要夸奖，wantsUndo 必须为 false。',
+    '- event=count_agree：玩家申请数子，大肥鱼同意。直接、克制地答应数子，不要反悔、不要转成悔棋，wantsUndo 必须为 false；不要编造棋局数字或索要夸奖。',
+    '- event=count_refuse：玩家申请数子，大肥鱼认为形势不明朗、暂不同意，请玩家继续下。可以说明想再走走看或胜负未定，但不能编造形势或数字，不要索要夸奖，wantsUndo 必须为 false。',
     '- wantsUndo 只有本次允许悔棋（allowUndoRequest=true）且 event=ai_blunder 时才可为 true；其余一律 false。',
     '- line 必须是 1–60 个字符的中文口语短句，不要加引号，不要换行，不要出现“emotion”“JSON”等词。',
     '- 不要重复“大肥鱼最近说过”里的句子，换一种说法。',
@@ -1732,9 +1879,10 @@ class DialogueService {
     this.timeoutMs = Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, 20000) : DEFAULT_TIMEOUT_MS;
     this._noTease = false; // 玩家要求本局不要嘲弄（由 chat 设置，greeting/game_end 重置）
     const random = typeof opts.random === 'function' ? opts.random : typeof second.random === 'function' ? second.random : null;
-    this.random = random || Math.random; // 可注入随机源（测试/确定性）
-    this._lastGreetingLine = '';
-    this._greetingCursor = 0;
+      this.random = random || Math.random; // 可注入随机源（测试/确定性）
+      this._lastGreetingLine = '';
+      this._greetingCursor = 0;
+      this._eventCursors = Object.create(null); // v0.5 认输/数子事件的本地台词轮转
   }
 
   // ------------------------------------------------------------------ 配置/客户端
@@ -1889,6 +2037,29 @@ class DialogueService {
       return {
         emotion: form === 'mature' ? 'thinking' : 'coquettish',
         line: pickLine(lines, recent, seed + 'idleNudge'),
+        wantsUndo: false
+      };
+    }
+    if (
+      p.event === 'ai_resign_request' ||
+      p.event === 'ai_count_request' ||
+      p.event === 'count_agree' ||
+      p.event === 'count_refuse'
+    ) {
+      const emotionMap = {
+        ai_resign_request: form === 'mature' ? 'thinking' : 'pout',
+        ai_count_request: form === 'mature' ? 'thinking' : 'happy',
+        count_agree: form === 'mature' ? 'thinking' : 'happy',
+        count_refuse: form === 'mature' ? 'thinking' : 'pout'
+      };
+      const lines = eventLocalLines(p.event, form, p.difficulty);
+      const cursorKey = p.event + '|' + form + '|' + p.difficulty;
+      const cursor = this._eventCursors[cursorKey] || 0;
+      const rotated = lines.length ? lines.slice(cursor % lines.length).concat(lines.slice(0, cursor % lines.length)) : lines;
+      this._eventCursors[cursorKey] = (cursor + 1) % 100000;
+      return {
+        emotion: emotionMap[p.event],
+        line: pickLine(rotated, recent, seed + p.event),
         wantsUndo: false
       };
     }
