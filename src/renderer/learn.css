@@ -1,0 +1,182 @@
+/* ==========================================================================
+   大肥鱼GO · 和大肥鱼学棋（教程入口 / 教程列表）
+   复用 study.css 的页面、背景、文字按钮与返回按钮样式，仅补 #learn-root 基础与列表。
+   ========================================================================== */
+
+#learn-root {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  overflow: hidden;
+  background: #0b0908;
+  color: var(--ivory, #f0e6d2);
+  font-family: var(--font-body, "KaiTi", "STKaiti", "Noto Serif SC", serif);
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+
+#learn-root[hidden],
+#learn-root [hidden] {
+  display: none !important;
+}
+
+#learn-root *,
+#learn-root *::before,
+#learn-root *::after {
+  box-sizing: border-box;
+}
+
+#learn-root button {
+  font-family: inherit;
+  -webkit-app-region: no-drag;
+}
+
+#learn-root img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.learn-view .study-view,
+.learn-view {
+  padding-top: 0;
+}
+
+.learn-menu-main {
+  justify-content: center;
+}
+
+.learn-menu-entry--disabled,
+.learn-menu-entry--disabled:hover {
+  padding-left: 6px;
+  padding-right: 6px;
+  border-color: rgba(216, 178, 122, 0.18);
+  background: transparent;
+  color: rgba(248, 236, 216, 0.36);
+  cursor: not-allowed;
+}
+
+.learn-entry-tag {
+  font-family: var(--font-body);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(232, 214, 186, 0.36);
+  white-space: nowrap;
+}
+
+.learn-list-main {
+  position: relative;
+  z-index: 3;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 3px clamp(22px, 5vw, 76px) clamp(18px, 4vh, 34px);
+}
+
+.learn-list-head {
+  flex: 0 0 auto;
+  padding-left: 4px;
+}
+
+.learn-list-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3vw, 42px);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  color: var(--ivory-bright, #fbf4e6);
+  text-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+
+.learn-list-head p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: rgba(236, 222, 198, 0.62);
+}
+
+.learn-course-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: min(680px, 100%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 8px 24px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(217, 180, 124, 0.42) transparent;
+}
+
+.learn-course-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.learn-course-list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(217, 180, 124, 0.36);
+}
+
+.learn-course-item {
+  width: 100%;
+  margin: 0;
+  padding: 14px 14px 15px 8px;
+  gap: 16px;
+  border: 1px solid rgba(216, 178, 122, 0.26);
+  border-radius: 3px;
+  background: rgba(12, 9, 7, 0.4);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.learn-course-item:hover {
+  padding-left: 14px;
+  padding-right: 10px;
+  background: rgba(216, 178, 122, 0.12);
+}
+
+.learn-course-name {
+  flex: 0 0 auto;
+  font-family: var(--font-display);
+  font-size: clamp(24px, 2.3vw, 32px);
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+}
+
+.learn-course-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: rgba(236, 222, 198, 0.58);
+  white-space: normal;
+  text-align: right;
+}
+
+.learn-list-empty {
+  margin: 0;
+  padding: 16px 4px;
+  color: rgba(236, 222, 198, 0.6);
+  font-size: 13px;
+}
+
+@media (max-height: 760px) {
+  .learn-menu-main .study-hero-title {
+    font-size: clamp(44px, 5.2vw, 70px);
+  }
+
+  .learn-list-head h2 {
+    font-size: 30px;
+  }
+
+  .learn-course-item {
+    padding-top: 11px;
+    padding-bottom: 12px;
+  }
+}

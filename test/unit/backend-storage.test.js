@@ -66,7 +66,9 @@ test('Store: 新目录默认设置（v0.2 全部新字段）与 sanitized 形状
       theme: 'classic',
       background: 'golden-bay',
       windowMode: 'window',
-      resolution: '1360x860'
+      resolution: '1360x860',
+      playerNickname: '你',
+      aiNickname: '大肥鱼'
     });
     assert.deepEqual(s, {
       difficulty: 'relaxed',
@@ -86,6 +88,8 @@ test('Store: 新目录默认设置（v0.2 全部新字段）与 sanitized 形状
       background: 'golden-bay',
       windowMode: 'window',
       resolution: '1360x860',
+      playerNickname: '你',
+      aiNickname: '大肥鱼',
       hasApiKey: false,
       apiKeyMasked: '',
       apiKeyEncrypted: false

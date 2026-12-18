@@ -1,6 +1,6 @@
 'use strict';
 
-// 大肥鱼GO v0.5.1 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
+// 大肥鱼GO v0.6.0 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
 // 不访问真实 DeepSeek：台词走主进程本地兜底，KataGo 使用真实引擎；使用临时 userData。
 
 module.exports = async ({ app, win, run, wait, screenshot }) => {
@@ -72,7 +72,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v0\.5\.1/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.5.1 测试版本 and author QQ');
+  assert(/v0\.6\.0/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.6.0 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
@@ -134,11 +134,11 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!landing.oldDecor.eyebrow && !landing.oldDecor.sub && !landing.oldDecor.brush && !landing.oldDecor.tabsFoot && !landing.oldDecor.hint, 'decorative taglines and brush watermark removed');
   assert(['win-min', 'win-max', 'win-close'].every((id) => landing.windowControls.includes(id)), 'custom title bar carries min/max/close controls');
   assert(landing.landingVisible && landing.setupHidden, 'landing page shown first, setup page hidden');
-  assert(landing.buttons.length === 5 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '和大肥鱼学棋' && landing.buttons[2] === '我的棋谱' && landing.buttons[3] === '设置' && landing.buttons[4] === '退出', 'landing button order is 对局/学棋/我的棋谱/设置/退出', landing.buttons);
-  assert(landing.rows.length === 5 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '和大肥鱼学棋' && landing.rows[2].buttons[0].text === '我的棋谱' && landing.rows[3].buttons[0].text === '设置' && landing.rows[4].buttons[0].text === '退出', 'landing is laid out as five rows: 对局 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
+  assert(landing.buttons.length === 6 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '和大肥鱼复盘' && landing.buttons[2] === '和大肥鱼学棋' && landing.buttons[3] === '我的棋谱' && landing.buttons[4] === '设置' && landing.buttons[5] === '退出', 'landing button order is 对局/复盘/学棋/我的棋谱/设置/退出', landing.buttons);
+  assert(landing.rows.length === 6 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '和大肥鱼复盘' && landing.rows[2].buttons[0].text === '和大肥鱼学棋' && landing.rows[3].buttons[0].text === '我的棋谱' && landing.rows[4].buttons[0].text === '设置' && landing.rows[5].buttons[0].text === '退出', 'landing is laid out as six rows: 对局 / 复盘 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
   const rowButtons = landing.rows.slice(1).map(r => r.buttons[0]);
-  assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top, '设置 and 退出 use the same font as 学棋/我的棋谱 and sit below 我的棋谱 on rows four and five', rowButtons);
-  assert(landing.foot.includes('v0.5.1') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && landing.foot.includes('中国规则') && landing.foot.includes('禁自杀') && landing.foot.includes('禁全局同形再现') && landing.foot.includes('允许停一手'), 'footer shows version/author/rules at bottom');
+  assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[1].top > rowButtons[0].top && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top && rowButtons[4].top > rowButtons[3].top, '复盘/学棋/我的棋谱/设置/退出 use the same font and sit in order with 设置 and 退出 below 我的棋谱', rowButtons);
+  assert(landing.foot.includes('v0.6.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
   assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
   assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
   assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
@@ -587,8 +587,26 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#screen-title')}) && (${visible('#title-landing')}); })()`, 5000, 'result home returns to landing');
   assert(true, 'result overlay 回到棋室 returns to landing');
 
-  // 16. 和大肥鱼学棋：入口直接给出 打开棋谱/新建棋谱 → 复盘沿用对局界面/大肥鱼/形势·局势判断，并可自下子/导入 SGF/实时胜率/保存
-  await click('#btn-landing-study');
+  // 16. 和大肥鱼复盘：先设置主题与昵称（验证复盘同步主题/音效/胜率条/昵称），入口直接给出 打开棋谱/新建棋谱
+  await click('#btn-landing-settings');
+  await waitFor(visible('#settings-modal'), 5000, 'settings modal reopens for v0.6 review sync');
+  await click('[data-settings-tab="image"]');
+  await waitFor(visible('#settings-panel-image'), 3000, 'image settings panel for theme');
+  await waitFor(`(() => !!document.querySelector('.theme-card[data-theme="woodstone"]') && (${visible('.theme-card[data-theme="woodstone"]')}))()`, 5000, 'woodstone theme card visible');
+  await click('.theme-card[data-theme="woodstone"]');
+  await click('[data-settings-tab="match"]');
+  await waitFor(visible('#settings-panel-match'), 3000, 'match settings panel for nicknames');
+  await run(`(() => {
+    const p = document.querySelector('#input-player-nickname'); const a = document.querySelector('#input-ai-nickname');
+    if (!p || !a) throw new Error('missing nickname inputs');
+    p.value = '阿飞'; a.value = '鱼鱼';
+    p.dispatchEvent(new Event('input', { bubbles: true })); a.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  await click('#btn-save-settings');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.theme === 'woodstone' && s.playerNickname === '阿飞' && s.aiNickname === '鱼鱼' && !(${visible('#settings-modal')}); })()`, 6000, 'woodstone theme and nicknames applied');
+  await waitFor("(async () => { const st = await window.dafeiyu.getSettings(); return st && st.theme === 'woodstone' && st.playerNickname === '阿飞' && st.aiNickname === '鱼鱼'; })()", 5000, 'theme and nicknames persisted');
+  await click('#btn-landing-review');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && (${visible('#study-root')}) && (${visible('#study-menu-view')}); })()`, 5000, 'study menu opens from landing');
   const studyMenu = await run(`(() => ({
     title: (document.querySelector('.study-hero-title')?.textContent || '').trim(),
@@ -597,20 +615,53 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     brandHidden: getComputedStyle(document.querySelector('#app-titlebar .app-titlebar-brand')).display === 'none',
     text: (document.querySelector('#study-root')?.innerText || '')
   }))()`);
-  log('study menu:', JSON.stringify({ title: studyMenu.title, entries: studyMenu.entries, brandHidden: studyMenu.brandHidden }));
-  assert(studyMenu.title === '与大肥鱼学棋' && studyMenu.entries.length === 2 && studyMenu.entries[0] === '打开棋谱' && studyMenu.entries[1] === '新建棋谱', '学棋 entry offers 打开棋谱 and 新建棋谱 directly', studyMenu.entries);
-  assert(studyMenu.backVisible && studyMenu.brandHidden, '学棋 page has a back button and the top bar brand is hidden on home/study screens');
-  await screenshot('study-menu');
+  log('review menu:', JSON.stringify({ title: studyMenu.title, entries: studyMenu.entries, brandHidden: studyMenu.brandHidden }));
+  assert(studyMenu.title === '和大肥鱼复盘' && studyMenu.entries.length === 2 && studyMenu.entries[0] === '打开棋谱' && studyMenu.entries[1] === '新建棋谱', '复盘 entry is titled 和大肥鱼复盘 and offers 打开棋谱/新建棋谱 directly', studyMenu.entries);
+  assert(studyMenu.backVisible && studyMenu.brandHidden, '复盘 page has a back button and the top bar brand is hidden on home/study screens');
+  await screenshot('review-menu');
 
-  await importSgf('#study-open-input', '打开棋谱测试.sgf', '(;GM[1]FF[4]SZ[9]GN[打开棋谱测试]KM[7.5];B[ee];W[fd])');
-  await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && b && b.dataset.size === '9' && document.querySelectorAll('#review-board .review-point').length === 81 && (document.querySelector('#review-move-info')?.textContent || '') === '第 2 / 2 手' && (document.querySelector('#review-record-name')?.textContent || '').includes('打开棋谱测试'); })()`, 10000, '打开棋谱 loads SGF straight into review');
+  await importSgf('#study-open-input', '打开棋谱测试.sgf', '(;GM[1]FF[4]SZ[9]GN[打开棋谱测试]KM[7.5]PB[执剑人kl]PW[涯ya];B[ee];W[fd])');
+  await waitFor(`(() => { const b = document.querySelector('#review-board'); const bl = document.querySelector('#review-winrate-black')?.textContent || ''; const wh = document.querySelector('#review-winrate-white')?.textContent || ''; return (${visible('#study-review-view')}) && b && b.dataset.size === '9' && b.dataset.theme === 'woodstone' && document.querySelectorAll('#review-board .review-point').length === 81 && (document.querySelector('#review-move-info')?.textContent || '') === '第 2 / 2 手' && (document.querySelector('#review-record-name')?.textContent || '').includes('打开棋谱测试') && bl.includes('（执剑人kl）') && wh.includes('（涯ya）'); })()`, 12000, '打开棋谱 loads SGF into themed review with nicknames');
   const openedDirect = await run("({ name: document.querySelector('#review-record-name')?.textContent || '', move: document.querySelector('#review-move-info')?.textContent || '', size: document.querySelector('#review-board')?.dataset.size || '', menuVisible: !!document.querySelector('#study-menu-view') && document.querySelector('#study-menu-view').getClientRects().length > 0 })");
   assert(openedDirect.size === '9' && openedDirect.move === '第 2 / 2 手' && openedDirect.name.includes('打开棋谱测试') && !openedDirect.menuVisible, '打开棋谱 directly enters review without an extra submenu', openedDirect);
+  const openedTheme = await run(`(() => {
+    const b = document.querySelector('#review-board'); const cs = getComputedStyle(b);
+    const sb = document.querySelector('#review-board .review-stone--b'); const sw = document.querySelector('#review-board .review-stone--w');
+    const evalEl = document.querySelector('.study-review .review-eval'); const foot = document.querySelector('.study-review .board-foot');
+    return {
+      theme: b?.dataset.theme || '', kind: b?.dataset.themeKind || '',
+      bg: cs.backgroundImage, lines: document.querySelectorAll('#review-board .study-brd-grid line').length,
+      stoneB: sb ? getComputedStyle(sb).backgroundImage : '', stoneW: sw ? getComputedStyle(sw).backgroundImage : '',
+      black: document.querySelector('#review-winrate-black')?.textContent || '', white: document.querySelector('#review-winrate-white')?.textContent || '',
+      boardW: b ? b.getBoundingClientRect().width : 0, evalW: evalEl ? evalEl.getBoundingClientRect().width : 0,
+      footAlign: foot ? getComputedStyle(foot).justifyContent : '',
+      evalCentered: !!(b && evalEl) && Math.abs((evalEl.getBoundingClientRect().left + evalEl.getBoundingClientRect().right) / 2 - (b.getBoundingClientRect().left + b.getBoundingClientRect().right) / 2) < 4,
+      topbar: !!document.querySelector('#study-root .study-topbar--review') || !!document.querySelector('#study-root .review-layout'),
+      oldControls: !!document.querySelector('#btn-review-new-9, #btn-review-new-13, #btn-review-new-19, #btn-review-import, #review-sgf-input')
+    };
+  })()`);
+  log('opened themed review:', JSON.stringify({ theme: openedTheme.theme, kind: openedTheme.kind, black: openedTheme.black, white: openedTheme.white, boardW: openedTheme.boardW, evalW: openedTheme.evalW }));
+  assert(openedTheme.theme === 'woodstone' && openedTheme.kind === 'texture' && openedTheme.bg.includes('themes/woodstone/board.png'), 'review board syncs the selected woodstone theme', openedTheme);
+  assert(openedTheme.stoneB.includes('themes/woodstone/black.png') && openedTheme.stoneW.includes('themes/woodstone/white.png'), 'review stones use the selected theme stones', { b: openedTheme.stoneB, w: openedTheme.stoneW });
+  assert(openedTheme.lines >= 18, 'texture-theme review board draws its own grid lines', openedTheme.lines);
+  assert(openedTheme.black.includes('（执剑人kl）') && openedTheme.white.includes('（涯ya）'), 'review winrate bar shows SGF PB/PW nicknames in brackets', { black: openedTheme.black, white: openedTheme.white });
+  assert(openedTheme.evalW < openedTheme.boardW * 0.85 && openedTheme.evalW > 120 && openedTheme.evalCentered && openedTheme.footAlign === 'center', 'review winrate bar is shorter than the board and centered at the bottom', { boardW: openedTheme.boardW, evalW: openedTheme.evalW, centered: openedTheme.evalCentered, footAlign: openedTheme.footAlign });
+  assert(!openedTheme.oldControls, 'review no longer renders 新棋盘与导入 controls');
+  await screenshot('review-themed-open');
+  // 自下子：复盘落子同步主题落子音效
+  await run(`(() => { const p = document.querySelector('#review-board .review-point[data-x="4"][data-y="6"]'); if (!p) throw new Error('missing review point'); p.click(); return true; })()`);
+  await waitFor(`(() => document.querySelector('#review-move-info')?.textContent === '第 3 / 3 手' && document.querySelectorAll('#review-board .review-point.has-stone').length === 3 && document.querySelector('#review-board')?.dataset.lastSound === 'stone-black.wav')()`, 6000, 'review self-play move plays stone sound and adds a stone');
+  const reviewSound = await run("({ lastSound: document.querySelector('#review-board')?.dataset.lastSound || '', stones: document.querySelectorAll('#review-board .review-point.has-stone').length })");
+  assert(/^stone-(black|white)\.wav$/.test(reviewSound.lastSound), 'review stones use the stone sound effect', reviewSound);
+  await click('#btn-review-undo');
+  await waitFor(`(() => document.querySelector('#review-move-info')?.textContent === '第 2 / 2 手' && document.querySelectorAll('#review-board .review-point.has-stone').length === 2)()`, 5000, 'review undo returns to imported moves');
   await screenshot('study-open-direct');
   await click('#btn-review-back');
   await waitFor(visible('#study-menu-view'), 5000, 'study menu returns after opened SGF');
   await click('#btn-study-new');
   await waitFor(`(() => { const b = document.querySelector('#review-board'); const st = document.querySelector('#review-eval-status'); const wr = document.querySelector('#review-winrate-black'); return (${visible('#study-review-view')}) && b && b.dataset.size === '19' && document.querySelectorAll('#review-board .review-point').length === 361 && st && st.textContent === '分析完成' && wr && /%/.test(wr.textContent) && !/--/.test(wr.textContent) && document.querySelectorAll('#review-board .review-candidate').length >= 2; })()`, 45000, '19x19 review board ready with real analysis');
+  const newReviewInfo = await run("({ black: document.querySelector('#review-winrate-black')?.textContent || '', white: document.querySelector('#review-winrate-white')?.textContent || '', theme: document.querySelector('#review-board')?.dataset.theme || '', grid: document.querySelectorAll('#review-board .study-brd-grid line').length })");
+  assert(newReviewInfo.theme === 'woodstone' && newReviewInfo.grid >= 38 && /（阿飞）|（鱼鱼）/.test(newReviewInfo.black) && /（阿飞）|（鱼鱼）/.test(newReviewInfo.white), 'new review inherits theme and brackets nickname settings', newReviewInfo);
 
   // 16a. 学棋复盘沿用对局同款界面：背景 / 大肥鱼 / 无对话 / 形势判断与局势判断
   const studyUi = await run(`(() => {
@@ -748,39 +799,20 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert((await run("document.querySelectorAll('#review-board .review-point.has-stone').length")) === 1, '下一手 returns to the first move');
   await screenshot('review-selfplay');
 
-  await click('#btn-review-new-9');
-  await waitFor(`(() => { const b = document.querySelector('#review-board'); return b && b.dataset.size === '9' && document.querySelectorAll('#review-board .review-point').length === 81 && (document.querySelector('#review-move-info')?.textContent || '') === '第 0 / 0 手'; })()`, 5000, 'new 9x9 review board');
-  await reviewReady('第 0 / 0 手');
-  await reviewPoint(4, 4);
-  await reviewReady('第 1 / 1 手');
-  const rev9 = await run("({ black: document.querySelector('#review-winrate-black')?.textContent || '', markers: document.querySelectorAll('#review-board .review-candidate').length, rows: document.querySelectorAll('#review-candidates .review-candidate-row').length, stones: document.querySelectorAll('#review-board .review-point.has-stone').length })");
-  assert(rev9.stones === 1 && rev9.markers >= 2 && rev9.rows === rev9.markers && /%/.test(rev9.black), '9路 new board supports self-play review and analysis', rev9);
-  await screenshot('review-9-selfplay');
-
-  const sgfReview = '(;GM[1]FF[4]CA[UTF-8]SZ[13]KM[0.5]GN[复盘测试导入]AB[dd][jj];W[gd];B[dj])';
-  await importSgf('#review-sgf-input', 'review-import.sgf', sgfReview);
-  await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && b && b.dataset.size === '13' && document.querySelectorAll('#review-board .review-point').length === 169 && (document.querySelector('#review-move-info')?.textContent || '') === '第 2 / 2 手' && (document.querySelector('#review-record-name')?.textContent || '').includes('复盘测试导入') && document.querySelector('#review-eval-status')?.textContent === '分析完成' && document.querySelectorAll('#review-board .review-candidate').length >= 2; })()`, 35000, 'imported 13x13 SGF shown with initial stones and moves');
-  const reviewImported = await run("({ name: document.querySelector('#review-record-name')?.textContent || '', size: document.querySelector('#review-board')?.dataset.size || '', stones: document.querySelectorAll('#review-board .review-point.has-stone').length, b: document.querySelectorAll('#review-board .review-stone--b').length, w: document.querySelectorAll('#review-board .review-stone--w').length, status: document.querySelector('#review-status')?.textContent || '', moveInfo: document.querySelector('#review-move-info')?.textContent || '', lead: document.querySelector('#review-eval-lead')?.textContent || '', black: document.querySelector('#review-winrate-black')?.textContent || '', markers: [...document.querySelectorAll('#review-board .review-candidate')].map(el => ({ wr: el.dataset.winrate, bg: getComputedStyle(el).backgroundColor })), rows: [...document.querySelectorAll('#review-candidates .review-candidate-row')].map(el => (el.innerText || '').replace(/\\s+/g, ' ').trim()) })");
-  log('review imported:', JSON.stringify(reviewImported));
-  assert(reviewImported.size === '13' && reviewImported.stones === 4 && reviewImported.b === 3 && reviewImported.w === 1, 'imported external SGF loads board size, initial stones and moves', reviewImported);
-  assert(reviewImported.name.includes('复盘测试导入') && reviewImported.moveInfo === '第 2 / 2 手' && /%/.test(reviewImported.black) && reviewImported.black !== '黑 --%', 'imported SGF analysis shows winrate', reviewImported);
-  const markerWrs = new Set(reviewImported.markers.map(m => Number(m.wr).toFixed(4)));
-  const markerStyles = new Set(reviewImported.markers.map(m => m.bg));
-  assert(reviewImported.markers.length >= 2 && markerWrs.size >= 2 && markerStyles.size >= 2, 'candidate markers use different colour depths according to winrate', { wrs: [...markerWrs], styles: [...markerStyles] });
-  assert(reviewImported.rows.length === reviewImported.markers.length && reviewImported.rows.every(r => /%/.test(r)), 'candidate list under the board matches markers and includes winrate percentages');
+  // 保存当前 19 路复盘（1 手自下子）到我的棋谱，验证主题、昵称同步写入
   await click('#btn-review-save');
   await waitFor(visible('#review-save-modal'), 3000, 'review save modal visible');
   await run("(() => { const el = document.querySelector('#review-save-name'); if (!el) throw new Error('missing review-save-name'); el.value = '复盘测试棋谱'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   await click('#btn-review-save-confirm');
   await waitFor(`(() => { const m = document.querySelector('#review-save-modal'); const st = document.querySelector('#review-save-state'); return m && m.hidden && st && (st.textContent || '').includes('已保存'); })()`, 5000, 'review record saved');
   let recs = await run("window.dafeiyu.listRecords()");
-  assert(Array.isArray(recs) && recs.length === 4 && recs[0].name === '复盘测试棋谱' && recs[0].source === 'import' && recs[0].boardSize === 13 && Array.isArray(recs[0].initialStones) && recs[0].initialStones.length === 2 && Array.isArray(recs[0].moves) && recs[0].moves.length === 2, '复盘 saved record stores name, source, size, initial stones and moves', { count: recs && recs.length, first: recs && recs[0] && { name: recs[0].name, source: recs[0].source, size: recs[0].boardSize, moves: recs[0].moves && recs[0].moves.length } });
-  await screenshot('review-import-saved');
+  assert(Array.isArray(recs) && recs.length === 4 && recs[0].name === '复盘测试棋谱' && recs[0].source === 'review' && recs[0].boardSize === 19 && Array.isArray(recs[0].initialStones) && recs[0].initialStones.length === 0 && Array.isArray(recs[0].moves) && recs[0].moves.length === 1 && recs[0].blackName === '阿飞' && recs[0].whiteName === '鱼鱼', '复盘 saved record stores name, source, size, moves and nicknames', { count: recs && recs.length, first: recs && recs[0] && { name: recs[0].name, source: recs[0].source, size: recs[0].boardSize, moves: recs[0].moves && recs[0].moves.length, blackName: recs[0].blackName, whiteName: recs[0].whiteName } });
+  await screenshot('review-saved');
   await click('#btn-review-back');
   await waitFor(visible('#study-menu-view'), 3000, 'review back returns to study menu');
   await click('#btn-study-back');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#screen-title')}) && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'study back returns to landing');
-  assert(true, '学棋 review back → menu → home works');
+  assert(true, '复盘 back → menu → home works');
 
   // 17. 我的棋谱：列表、点开进复盘、导入外部 SGF、删除
   await click('#btn-landing-records');
@@ -793,11 +825,11 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   }))()`);
   log('records view:', JSON.stringify({ title: recordsView.title, items: recordsView.items.map(i => ({ name: i.name, tag: i.tag })) }));
   assert(recordsView.title === '我的棋谱' && recordsView.back && recordsView.importVisible, '我的棋谱 page shows title, back and 导入外部棋谱');
-  assert(recordsView.items.length === 4 && recordsView.items[0].name === '复盘测试棋谱' && recordsView.items[0].tag === '导入' && recordsView.items.some(i => i.tag === '对局'), '我的棋谱 lists game records and saved review/import records with source tags', recordsView.items);
+  assert(recordsView.items.length === 4 && recordsView.items[0].name === '复盘测试棋谱' && recordsView.items[0].tag === '复盘' && recordsView.items.some(i => i.tag === '对局'), '我的棋谱 lists game records and saved review records with source tags', recordsView.items);
   await screenshot('records-list');
 
   await click('#records-list .record-item');
-  await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && (document.querySelector('#review-record-name')?.textContent || '').includes('复盘测试棋谱') && b && b.dataset.size === '13' && document.querySelectorAll('#review-board .review-point').length === 169 && (document.querySelector('#review-move-info')?.textContent || '') === '第 2 / 2 手' && document.querySelector('#review-eval-status')?.textContent === '分析完成' && document.querySelectorAll('#review-board .review-point.has-stone').length === 4; })()`, 35000, 'clicking a record opens it in review');
+  await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && (document.querySelector('#review-record-name')?.textContent || '').includes('复盘测试棋谱') && b && b.dataset.size === '19' && b.dataset.theme === 'woodstone' && document.querySelectorAll('#review-board .review-point').length === 361 && document.querySelectorAll('#review-board .study-brd-grid line').length >= 38 && (document.querySelector('#review-move-info')?.textContent || '') === '第 1 / 1 手' && (document.querySelector('#review-eval-status')?.textContent || '') === '分析完成' && document.querySelectorAll('#review-board .review-point.has-stone').length === 1; })()`, 35000, 'clicking a record opens it in themed review');
   assert(true, 'clicking a saved record opens the review page with its moves');
   await screenshot('review-from-records');
   await click('#btn-review-back');
@@ -820,6 +852,149 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await click('#btn-records-back');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'records back returns to landing');
   assert(true, '我的棋谱 back returns home');
+
+  // 18. 首页「和大肥鱼学棋」：入口（教程/灰掉死活题）→ 可滚动教程列表 → 围棋规则互动课（7 步、答错批评并重教、无 Key 固定话术）
+  await click('#btn-landing-learn');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'learn' && (${visible('#learn-root')}) && (${visible('#learn-hub-view')}); })()`, 5000, 'learn hub opens from landing');
+  const learnHub = await run(`(() => {
+    const root = document.querySelector('#learn-root'); const courses = document.querySelector('#btn-learn-courses'); const puzzles = document.querySelector('#btn-learn-puzzles');
+    const ccs = courses ? getComputedStyle(courses) : null; const pcs = puzzles ? getComputedStyle(puzzles) : null;
+    return {
+      title: (root?.querySelector('.study-hero-title')?.textContent || '').trim(),
+      courseText: (courses?.textContent || '').replace(/\\s+/g, ' ').trim(), puzzleText: (puzzles?.textContent || '').replace(/\\s+/g, ' ').trim(),
+      courseColor: ccs ? ccs.color : '', puzzleColor: pcs ? pcs.color : '', puzzleCursor: pcs ? pcs.cursor : '',
+      puzzlesDisabled: !!puzzles && puzzles.disabled === true, puzzlesAria: puzzles?.getAttribute('aria-disabled') || '',
+      back: !!document.querySelector('#btn-learn-back') && document.querySelector('#btn-learn-back').getClientRects().length > 0,
+      brandHidden: getComputedStyle(document.querySelector('#app-titlebar .app-titlebar-brand')).display === 'none',
+      entries: [...root.querySelectorAll('#learn-hub-view .study-menu-entry')].map(el => (el.textContent || '').replace(/\\s+/g, ' ').trim())
+    };
+  })()`);
+  log('learn hub:', JSON.stringify(learnHub));
+  assert(learnHub.title === '和大肥鱼学棋' && learnHub.entries.length === 2 && learnHub.entries[0] === '教程' && /死活题/.test(learnHub.entries[1]) && /教程/.test(learnHub.courseText), 'learn hub shows 教程 and 死活题 as two text entries', learnHub.entries);
+  assert(learnHub.puzzlesDisabled && learnHub.puzzlesAria === 'true' && learnHub.puzzleCursor === 'not-allowed' && learnHub.puzzleColor !== learnHub.courseColor, '死活题 is disabled, greyed out and not clickable', learnHub);
+  assert(learnHub.back && learnHub.brandHidden, 'learn hub has a back button and hides the title-bar brand');
+  await run("(() => { const b = document.querySelector('#btn-learn-puzzles'); if (b) b.click(); return true; })()");
+  await wait(200);
+  assert((await run(`(${visible('#learn-hub-view')}) && !(${visible('#learn-lessons-view')})`)), 'clicking the disabled 死活题 entry does not navigate');
+  await screenshot('learn-hub');
+
+  await click('#btn-learn-courses');
+  await waitFor(`(() => (${visible('#learn-lessons-view')}) && !!document.querySelector('#learn-course-list'))()`, 4000, 'lesson list opens');
+  const lessonList = await run(`(() => {
+    const list = document.querySelector('#learn-course-list'); const cs = list ? getComputedStyle(list) : null;
+    const items = [...document.querySelectorAll('#learn-course-list .learn-course-item')];
+    return { overflowY: cs ? cs.overflowY : '', items: items.map(el => ({ id: el.dataset.courseId, text: (el.textContent || '').replace(/\\s+/g, ' ').trim(), cls: el.className })), back: !!document.querySelector('#btn-lessons-back') };
+  })()`);
+  log('lesson list:', JSON.stringify(lessonList));
+  assert(lessonList.overflowY === 'auto' && lessonList.items.length === 1 && lessonList.items[0].id === 'go-basics' && /围棋规则/.test(lessonList.items[0].text) && /study-menu-entry/.test(lessonList.items[0].cls) && lessonList.back, '教程 is a scrollable text-button list containing only 围棋规则', lessonList);
+  await screenshot('learn-lessons');
+
+  await click('#learn-course-list .learn-course-item[data-course-id="go-basics"]');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'game' && s.lesson && s.lesson.courseId === 'go-basics' && s.lesson.stepIndex === 0 && s.lesson.phase === 'await' && s.lesson.busy === false && document.body.classList.contains('is-lesson') && !!document.querySelector('#lesson-bar') && !document.querySelector('#lesson-bar').hidden && (${visible('#screen-game')}) && document.querySelector('#board .point[data-x="4"][data-y="4"]')?.dataset.stone === 'W'; })()`, 9000, 'lesson starts with white teaching stone');
+  const lessonStart = await run(`(() => {
+    const q = (s) => document.querySelector(s);
+    const bar = q('#lesson-bar'); const b = q('#board');
+    const chip = [...document.querySelectorAll('#quick-replies .chip')].map(x => (x.textContent || '').trim());
+    return {
+      barText: (bar?.innerText || '').replace(/\\s+/g, ' ').trim(),
+      progress: (q('#lesson-progress')?.textContent || '').trim(), title: (q('#lesson-step-title')?.textContent || '').trim(),
+      status: (q('#lesson-status')?.textContent || '').trim(), instruction: (q('#lesson-instruction')?.textContent || '').trim(),
+      turn: (q('#turn-status')?.textContent || '').trim(), menuHidden: getComputedStyle(q('#btn-menu')).display === 'none',
+      toolsHidden: [...document.querySelectorAll('.board-tools')].every(el => getComputedStyle(el).display === 'none'),
+      actionsHidden: [...document.querySelectorAll('.board-actions')].every(el => getComputedStyle(el).display === 'none'),
+      stones: [...document.querySelectorAll('#board .point.has-stone')].map(p => p.dataset.x + ',' + p.dataset.y + ':' + p.dataset.stone),
+      placeholder: q('#chat-input')?.placeholder || '', inputDisabled: !!q('#chat-input')?.disabled,
+      chips: chip, chatCount: document.querySelectorAll('#chat-log .chat-msg--ai').length,
+      chatText: (q('#chat-log')?.innerText || '').slice(0, 400), boardSize: b?.dataset.size || ''
+    };
+  })()`);
+  log('lesson start:', JSON.stringify({ progress: lessonStart.progress, title: lessonStart.title, turn: lessonStart.turn, stones: lessonStart.stones, chips: lessonStart.chips, placeholder: lessonStart.placeholder }));
+  assert(lessonStart.progress === '第 1 / 7 步' && lessonStart.title === '气' && lessonStart.status === '轮到你了' && /教学 · 气 · 第 1 \/ 7 步/.test(lessonStart.turn) && lessonStart.boardSize === '9', 'lesson bar and turn status show step 1 气 on a 9x9 board', lessonStart);
+  assert(lessonStart.menuHidden && lessonStart.toolsHidden && lessonStart.actionsHidden && lessonStart.stones.length === 1 && lessonStart.stones[0] === '4,4:W', 'lesson uses the normal game board with menu/board tools hidden and white stone placed at center', lessonStart);
+  assert(/问大肥鱼/.test(lessonStart.placeholder) && !lessonStart.inputDisabled && lessonStart.chips.includes('再讲一遍') && lessonStart.chips.includes('为什么？') && lessonStart.chatCount >= 2 && /气/.test(lessonStart.chatText), 'lesson invites questions with quick replies and teaching lines', lessonStart);
+  await screenshot('lesson-step1');
+
+  // 答错：批评、标记错点、不能下一步；1.5 秒后回到同一步重新教学
+  await run(`(() => { const p = document.querySelector('#board .point[data-x="0"][data-y="0"]'); if (!p) throw new Error('missing wrong point'); p.click(); return true; })()`);
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.lesson && s.lesson.stepIndex === 0 && s.lesson.phase === 'wrong'; })()`, 3000, 'wrong answer enters retry');
+  const wrongInfo = await run(`(() => ({ chat: (document.querySelector('#chat-log')?.innerText || ''), bad: document.querySelectorAll('#board .point.is-lesson-bad').length, status: (document.querySelector('#lesson-status')?.textContent || '').trim(), nextHidden: !document.querySelector('#btn-lesson-next') || document.querySelector('#btn-lesson-next').hidden }))()`);
+  assert(/不对/.test(wrongInfo.chat) && wrongInfo.bad === 1 && wrongInfo.status === '再试一次' && wrongInfo.nextHidden, 'wrong answer criticises the player, marks the bad point and blocks next', wrongInfo);
+  await screenshot('lesson-wrong');
+  await waitFor(`(() => { const s = ${stateExpr}; if (!s || !s.lesson) return false; return s.lesson.stepIndex === 0 && s.lesson.phase === 'await' && s.lesson.busy === false && document.querySelector('#board .point[data-x="4"][data-y="4"]')?.dataset.stone === 'W' && document.querySelectorAll('#board .point.has-stone').length === 1; })()`, 7000, 'lesson rewinds and retries the same step');
+  const afterRetry = await run(`(() => ({ marks: document.querySelectorAll('#board .point.is-lesson-bad').length, teachCount: document.querySelectorAll('#chat-log .chat-msg--ai').length, badChat: /不对/.test(document.querySelector('#chat-log')?.innerText || '') }))()`);
+  assert(afterRetry.marks === 0 && afterRetry.teachCount > lessonStart.chatCount && afterRetry.badChat, 'after a wrong answer the same step is retaught from the start', afterRetry);
+
+  const clickBoard = (x, y) => run(`(() => { const p = document.querySelector('#board .point[data-x="${x}"][data-y="${y}"]'); if (!p) throw new Error('missing board point ${x},${y}'); p.click(); return true; })()`);
+  const waitLessonStep = (idx, title, timeout = 9000) => waitFor(`(() => { const s = ${stateExpr}; if (!s || !s.lesson) return false; return s.lesson.stepIndex === ${idx} && s.lesson.phase === 'await' && s.lesson.busy === false && (document.querySelector('#lesson-step-title')?.textContent || '').trim() === ${jsString(title)}; })()`, timeout, 'lesson step ' + idx + ' ' + title);
+  const waitLessonDone = () => waitFor(`(() => { const s = ${stateExpr}; return s && s.lesson && s.lesson.phase === 'done' && s.lesson.busy === false && !!document.querySelector('#btn-lesson-next') && !document.querySelector('#btn-lesson-next').hidden && !document.querySelector('#btn-lesson-next').disabled; })()`, 5000, 'lesson step done');
+  const boardStones = () => run("[...document.querySelectorAll('#board .point.has-stone')].map(p => p.dataset.x + ',' + p.dataset.y + ':' + p.dataset.stone).sort()");
+
+  // 第 1 步「气」答对
+  await clickBoard(4, 3);
+  await waitLessonDone();
+  const step1Done = await run(`(() => ({ good: document.querySelectorAll('#board .point.is-lesson-good').length, nextLabel: (document.querySelector('#btn-lesson-next')?.textContent || '').trim(), chat: document.querySelector('#chat-log')?.innerText || '' }))()`);
+  assert(step1Done.good === 1 && step1Done.nextLabel === '下一步' && /对/.test(step1Done.chat), 'correct liberty point is marked good and enables 下一步', step1Done);
+  await screenshot('lesson-step1-done');
+  await click('#btn-lesson-next');
+  await waitLessonStep(1, '数气');
+  assert(JSON.stringify(await boardStones()) === JSON.stringify(['3,4:B', '4,4:W', '5,4:B']), 'step 2 数气 sets up white center with black on both sides');
+
+  // 第 2 步「数气」：点上方/下方剩余的气
+  await clickBoard(4, 5);
+  await waitLessonDone();
+  await click('#btn-lesson-next');
+  await waitLessonStep(2, '被包围时逃跑');
+  assert(JSON.stringify(await boardStones()) === JSON.stringify(['3,4:W', '4,3:W', '4,4:B', '5,4:W']), 'step 3 逃跑 sets up a black stone surrounded on three sides');
+
+  // 第 3 步「被包围时逃跑」：在唯一的气 (4,5) 长出去
+  await clickBoard(4, 5);
+  await waitLessonDone();
+  const escapeInfo = await run("({ stones: [...document.querySelectorAll('#board .point.has-stone')].map(p => p.dataset.x + ',' + p.dataset.y + ':' + p.dataset.stone).sort(), chat: document.querySelector('#chat-log')?.innerText || '', target: document.querySelector('#board .point[data-x=\"4\"][data-y=\"5\"]')?.dataset.stone || '' })");
+  assert(escapeInfo.stones.includes('4,4:B') && escapeInfo.target === 'B' && /逃跑/.test(escapeInfo.chat), 'step 3 escape grows the surrounded black stone out through its last liberty', escapeInfo);
+  await click('#btn-lesson-next');
+  await waitLessonStep(3, '吃子');
+  assert(JSON.stringify(await boardStones()) === JSON.stringify(['3,4:B', '4,3:B', '4,4:W', '5,4:B']), 'step 4 吃子 sets up a white stone in atari');
+
+  // 第 4 步「吃子」：下在最后一口气，白子被提掉
+  await clickBoard(4, 5);
+  await waitLessonDone();
+  const captureInfo = await run("({ stones: [...document.querySelectorAll('#board .point.has-stone')].map(p => p.dataset.x + ',' + p.dataset.y + ':' + p.dataset.stone).sort(), capGone: !document.querySelector('#board .point[data-x=\"4\"][data-y=\"4\"]')?.hasAttribute('data-stone'), chat: document.querySelector('#chat-log')?.innerText || '', sound: document.querySelector('#board')?.dataset.lastSound || '' })");
+  assert(captureInfo.capGone && captureInfo.stones.includes('4,5:B') && !captureInfo.stones.some(s => s.startsWith('4,4:')) && /提掉|吃子/.test(captureInfo.chat), 'step 4 play on the last liberty captures the white stone', captureInfo);
+  await click('#btn-lesson-next');
+  await waitLessonStep(4, '禁入点');
+
+  // 第 5 步「禁入点」：点出中间不能下的位置
+  await clickBoard(4, 4);
+  await waitLessonDone();
+  await click('#btn-lesson-next');
+  await waitLessonStep(5, '围地盘');
+
+  // 第 6 步「围地盘」：点出黑棋围住的空点
+  await clickBoard(4, 4);
+  await waitLessonDone();
+  await click('#btn-lesson-next');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.lesson && s.lesson.stepIndex === 6 && s.lesson.phase === 'done' && s.lesson.busy === false && (document.querySelector('#lesson-step-title')?.textContent || '').trim() === '本课小结' && (document.querySelector('#btn-lesson-next')?.textContent || '').trim() === '完成课程'; })()`, 6000, 'lesson summary step');
+  await screenshot('lesson-summary');
+
+  // 小结页提问：无 DeepSeek 时只走本地固定话术
+  const lessonChatCount = (await getState()).chatLog.length;
+  await sendChat('为什么？');
+  await waitChatCount(lessonChatCount + 2, 10000, 'lesson local tutor reply');
+  const lessonChatState = await getState();
+  const lessonLastAi = lessonChatState.chatLog.filter(m => m.role === 'ai').slice(-1)[0]?.text || '';
+  assert(lessonChatState.lesson && lessonChatState.lesson.stepIndex === 6 && lessonLastAi.length > 4 && /本课学了|气|吃子|禁入点|围地盘/.test(lessonLastAi) && !/请客|布丁|奶茶|吃饭|走不动路/.test(lessonLastAi), 'asking in the lesson without DeepSeek returns a fixed local tutor line', lessonLastAi);
+  assert(lessonLastAi.indexOf('本课学了') >= 0 || /气、数气|禁入点/.test(lessonLastAi), 'lesson local reply explains the current lesson step');
+
+  await click('#btn-lesson-next');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'learn' && s.lesson === null && !document.body.classList.contains('is-lesson') && (${visible('#learn-root')}) && (${visible('#learn-lessons-view')}) && (document.querySelector('#learn-toast')?.textContent || '').includes('围棋规则'); })()`, 5000, 'lesson completion returns to tutorial list');
+  const lessonComplete = await run("({ toast: (document.querySelector('#learn-toast')?.textContent || '').trim(), back: !!document.querySelector('#btn-lessons-back'), isLesson: document.body.classList.contains('is-lesson'), barHidden: !document.querySelector('#lesson-bar') || getComputedStyle(document.querySelector('#lesson-bar')).display === 'none' || document.querySelector('#lesson-bar').hidden })");
+  assert(lessonComplete.back && !lessonComplete.isLesson && lessonComplete.barHidden && lessonComplete.toast.includes('围棋规则'), 'completing the course closes the lesson and returns to the tutorial list with a notice', lessonComplete);
+  await screenshot('lesson-complete');
+  await click('#btn-lessons-back');
+  await waitFor(visible('#learn-hub-view'), 3000, 'tutorial list back returns to learn hub');
+  await click('#btn-learn-back');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#learn-root').hidden; })()`, 5000, 'learn back returns to landing');
+  assert(true, '学棋 hub → 教程 → 课程 → 完成 → 返回首页 works');
 
   // 16. 音频清单（用户新语音/清脆选项音）
   const manifests = await run('window.dafeiyu.getManifests()');

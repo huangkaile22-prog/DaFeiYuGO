@@ -5280,3 +5280,278 @@ body.is-fullscreen .game-menu { inset: 0; padding-top: 0; }
   .menu-btn { height: 38px; font-size: 14px; }
   .menu-btn--ghost { height: 30px; }
 }
+
+/* ==========================================================================
+   v0.6 · 教学条、昵称、开局帖优化
+   ========================================================================== */
+
+/* 设置里的昵称输入 */
+.nickname-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.nickname-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 9px;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 2px;
+  background: rgba(255, 252, 245, 0.55);
+}
+.nickname-field small {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-500);
+}
+.nickname-field .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.nickname-field:focus-within {
+  border-color: var(--cinnabar);
+  box-shadow: 0 0 0 2px rgba(168, 55, 42, 0.1);
+}
+
+/* 教学模式：棋盘上方的步骤条（纸张与朱砂色，沿用界面风格） */
+.lesson-bar {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 8px 12px 9px 14px;
+  border: 1px solid rgba(72, 50, 30, 0.34);
+  border-left: 4px solid var(--cinnabar);
+  border-radius: 2px;
+  background-color: var(--paper-100, #f4e8d2);
+  background-image: radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.5), transparent 55%), linear-gradient(180deg, rgba(255, 253, 247, 0.5), rgba(214, 190, 150, 0.22));
+  color: var(--ink-800);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+.lesson-bar[hidden] { display: none !important; }
+.lesson-bar-main { flex: 1 1 auto; min-width: 0; }
+.lesson-bar-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+.lesson-progress {
+  flex: 0 0 auto;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--ink-500);
+  white-space: nowrap;
+}
+.lesson-step-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  color: var(--ink-900);
+}
+.lesson-status {
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid rgba(168, 55, 42, 0.28);
+  border-radius: 2px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--cinnabar-deep, #7c2b21);
+  white-space: nowrap;
+}
+.lesson-instruction {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-700, #4b3b2d);
+  overflow-wrap: anywhere;
+}
+.lesson-bar-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lesson-bar-actions .btn-action {
+  height: 32px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+body.is-lesson #btn-menu,
+body.is-lesson .board-tools,
+body.is-lesson .board-actions,
+body.is-lesson #proposal-bar {
+  display: none !important;
+}
+body.is-lesson .board-head {
+  justify-content: flex-start;
+}
+body.is-lesson .board-column {
+  gap: 6px;
+}
+
+/* 教学点选反馈 */
+.point.is-lesson-good {
+  outline: 2px solid #4f8f5b;
+  outline-offset: -2px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(80, 150, 95, 0.22), transparent 62%);
+  z-index: 6;
+}
+.point.is-lesson-bad {
+  outline: 2px solid var(--cinnabar, #a8372a);
+  outline-offset: -2px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(190, 65, 48, 0.24), transparent 62%);
+  z-index: 6;
+}
+.point.is-lesson-bad::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38%;
+  height: 38%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background:
+    linear-gradient(90deg, transparent 42%, rgba(168, 55, 42, 0.9) 42%, rgba(168, 55, 42, 0.9) 58%, transparent 58%),
+    linear-gradient(0deg, transparent 42%, rgba(168, 55, 42, 0.9) 42%, rgba(168, 55, 42, 0.9) 58%, transparent 58%);
+  pointer-events: none;
+}
+
+/* 开局帖（v0.6）：放大卡片与留白，字号与点击热区更舒展 */
+.title-view--setup {
+  width: min(100%, 720px);
+}
+.title-view--setup .setup-nav {
+  gap: 14px;
+  min-height: 38px;
+  margin-bottom: 12px;
+}
+.title-view--setup .btn-setup-back {
+  padding: 8px 14px 8px 11px;
+  font-size: 14px;
+}
+.title-view--setup .setup-nav-title {
+  font-size: 24px;
+}
+.title-view--setup .setup-card {
+  max-width: none;
+  padding: 22px 30px 20px;
+}
+.title-view--setup .setup-card::before {
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  left: 10px;
+}
+.title-view--setup .setup-card::after {
+  left: 34px;
+  width: 72px;
+  height: 4px;
+}
+.title-view--setup .setup-head {
+  align-items: center;
+  margin-bottom: 14px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid rgba(72, 50, 30, 0.16);
+}
+.title-view--setup .setup-title {
+  font-size: 30px;
+  letter-spacing: 0.1em;
+}
+.title-view--setup .setup-rule {
+  padding: 3px 9px;
+  border: 1px solid rgba(72, 50, 30, 0.16);
+  border-radius: 2px;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: var(--ink-500);
+  background: rgba(255, 252, 245, 0.35);
+}
+.title-view--setup .option-row {
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 13px;
+}
+.title-view--setup .option-label {
+  font-size: 14px;
+  letter-spacing: 0.16em;
+}
+.title-view--setup .seg {
+  border-radius: 3px;
+}
+.title-view--setup .seg-btn {
+  min-height: 48px;
+  gap: 3px;
+  padding: 6px 6px 7px;
+  font-size: 15px;
+}
+.title-view--setup .seg-btn small {
+  font-size: 11.5px;
+}
+.title-view--setup .seg--five .seg-btn {
+  font-size: 15px;
+}
+.title-view--setup .seg--five .seg-btn small {
+  font-size: 10.5px;
+}
+.title-view--setup .handicap-panel {
+  margin: 12px 0 0 66px;
+  padding: 11px 15px;
+}
+.title-view--setup .handicap-hint,
+.title-view--setup .option-hint {
+  margin-left: 66px;
+  font-size: 12.5px;
+}
+.title-view--setup .setup-actions {
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid rgba(72, 50, 30, 0.14);
+}
+.title-view--setup .setup-actions .btn {
+  min-height: 44px;
+  padding-left: 22px;
+  padding-right: 22px;
+  font-size: 16px;
+}
+
+@media (max-height: 820px) {
+  .title-view--setup .setup-card { padding: 15px 24px 14px; }
+  .title-view--setup .setup-head { margin-bottom: 8px; padding-bottom: 7px; }
+  .title-view--setup .setup-title { font-size: 26px; }
+  .title-view--setup .option-row { margin-top: 9px; }
+  .title-view--setup .seg-btn { min-height: 42px; font-size: 14px; }
+  .title-view--setup .setup-actions { margin-top: 12px; padding-top: 11px; }
+  .title-view--setup .setup-actions .btn { min-height: 38px; }
+  .lesson-bar { padding: 6px 10px 7px 12px; margin-bottom: 6px; }
+  .lesson-step-title { font-size: 18px; }
+  .lesson-instruction { margin-top: 2px; font-size: 12.5px; }
+}
+
+@media (max-width: 760px) {
+  .title-view--setup .setup-card { padding: 16px 16px 14px; }
+  .title-view--setup .option-row { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; }
+  .title-view--setup .option-label { font-size: 13px; letter-spacing: 0.06em; }
+  .title-view--setup .seg-btn { min-height: 42px; padding-left: 2px; padding-right: 2px; font-size: 13px; }
+  .title-view--setup .seg-btn small { font-size: 10px; }
+  .lesson-bar { flex-wrap: wrap; }
+  .lesson-bar-actions { width: 100%; justify-content: flex-end; }
+}

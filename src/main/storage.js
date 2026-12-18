@@ -31,7 +31,9 @@ const DEFAULT_SETTINGS = Object.freeze({
   theme: 'classic',
   background: 'golden-bay',
   windowMode: 'window',
-  resolution: '1360x860'
+  resolution: '1360x860',
+  playerNickname: '你',
+  aiNickname: '大肥鱼'
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS);
@@ -54,6 +56,14 @@ const RECORD_MAX_COUNT = 300;
 const RECORD_MAX_MOVES = 1000;
 const RECORD_MAX_STONES = 25;
 const RECORD_MAX_NAME = 60;
+const RECORD_MAX_PLAYER_NAME = 24;
+
+function normalizePlayerName(value) {
+  if (typeof value !== 'string') return '';
+  const s = value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return Array.from(s).slice(0, RECORD_MAX_PLAYER_NAME).join('');
+}
 const GTP_COLUMNS = 'ABCDEFGHJKLMNOPQRST';
 
 function safeErrorMessage(err, fallback) {
@@ -159,6 +169,8 @@ function sanitizeRecordData(record, existing, stored) {
   if (!name) name = '未命名棋谱';
 
   const source = RECORD_SOURCES.has(record.source) ? record.source : 'review';
+  const blackName = normalizePlayerName(record.blackName);
+  const whiteName = normalizePlayerName(record.whiteName);
 
   const stones = [];
   if (Array.isArray(record.initialStones)) {
@@ -221,18 +233,21 @@ function sanitizeRecordData(record, existing, stored) {
   else if (existing && Number.isFinite(existing.createdAt) && existing.createdAt > 0) createdAt = existing.createdAt;
   else createdAt = stored ? 0 : Date.now();
 
+  const data = {
+    name,
+    createdAt,
+    source,
+    boardSize,
+    komi,
+    initialStones: stones,
+    moves,
+    result
+  };
+  if (blackName) data.blackName = blackName;
+  if (whiteName) data.whiteName = whiteName;
   return {
     ok: true,
-    data: {
-      name,
-      createdAt,
-      source,
-      boardSize,
-      komi,
-      initialStones: stones,
-      moves,
-      result
-    }
+    data
   };
 }
 
@@ -331,6 +346,11 @@ class Store {
         return typeof value === 'string' && WINDOW_MODES.has(value) ? value : undefined;
       case 'resolution':
         return typeof value === 'string' && RESOLUTIONS.has(value) ? value : undefined;
+      case 'playerNickname':
+      case 'aiNickname': {
+        const label = Array.from(normalizePlayerName(value)).slice(0, 12).join('');
+        return label || undefined;
+      }
       default:
         return undefined;
     }
@@ -461,6 +481,8 @@ class Store {
       background: this._settings.background,
       windowMode: this._settings.windowMode,
       resolution: this._settings.resolution,
+      playerNickname: this._settings.playerNickname || '你',
+      aiNickname: this._settings.aiNickname || '大肥鱼',
       hasApiKey: !!apiKey,
       apiKeyMasked: apiKey ? maskApiKey(apiKey) : '',
       apiKeyEncrypted: encrypted

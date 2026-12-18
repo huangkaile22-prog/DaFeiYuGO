@@ -8,6 +8,7 @@
   <link rel="icon" href="../../assets/icons/icon.png">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="study.css">
+  <link rel="stylesheet" href="learn.css">
 </head>
 <body>
 
@@ -42,7 +43,7 @@
       <button id="btn-splash-retry" class="btn splash-retry" type="button" hidden>重新连接</button>
       <p class="splash-skip" aria-hidden="true">轻点任意处跳过</p>
     </div>
-    <p id="splash-version" class="splash-version">v0.5.1 · 测试版本 · 作者QQ：2985039856</p>
+        <p id="splash-version" class="splash-version">v0.6.0 · 测试版本 · 作者QQ：2985039856</p>
   </section>
 
   <!-- ============================== 标题页 ============================== -->
@@ -66,7 +67,10 @@
               <button id="btn-landing-play" class="landing-btn landing-btn--primary" type="button">与大肥鱼对局</button>
             </div>
             <div class="landing-row">
-              <button id="btn-landing-study" class="landing-btn landing-btn--row" type="button">和大肥鱼学棋</button>
+              <button id="btn-landing-review" class="landing-btn landing-btn--row" type="button">和大肥鱼复盘</button>
+            </div>
+            <div class="landing-row">
+              <button id="btn-landing-learn" class="landing-btn landing-btn--row" type="button">和大肥鱼学棋</button>
             </div>
             <div class="landing-row">
               <button id="btn-landing-records" class="landing-btn landing-btn--row" type="button">我的棋谱</button>
@@ -92,7 +96,7 @@
           <div class="setup-card paper-sheet" role="group" aria-label="开局选项">
           <div class="setup-head">
             <span class="setup-title">开局帖</span>
-            <span class="setup-rule">中国规则 · 黑贴 7.5 目 · 无计时</span>
+            <span class="setup-rule">黑贴 7.5 目 · 无计时</span>
           </div>
 
           <div class="option-row">
@@ -177,11 +181,9 @@
     </main>
 
     <footer class="title-footer-v03">
-      <span id="title-version">v0.5.1 · 测试版本</span>
+            <span id="title-version">v0.6.0 · 测试版本</span>
       <span class="foot-sep" aria-hidden="true">/</span>
       <span>作者QQ：2985039856</span>
-      <span class="foot-sep" aria-hidden="true">/</span>
-      <span>中国规则 · 禁自杀 · 禁全局同形再现 · 允许停一手</span>
     </footer>
   </section>
 
@@ -213,9 +215,24 @@
             <span class="meta-dot" aria-hidden="true">·</span>
             <span id="meta-komi" class="meta-text">黑贴 7.5 目</span>
           </div>
-        </div>
+          </div>
 
-        <div id="analysis-panel" class="analysis-panel" role="region" aria-live="polite" hidden>
+          <div id="lesson-bar" class="lesson-bar" role="region" aria-label="教学步骤" hidden>
+            <div class="lesson-bar-main">
+              <div class="lesson-bar-head">
+                <span id="lesson-progress" class="lesson-progress"></span>
+                <strong id="lesson-step-title" class="lesson-step-title"></strong>
+                <span id="lesson-status" class="lesson-status" role="status" aria-live="polite"></span>
+              </div>
+              <p id="lesson-instruction" class="lesson-instruction"></p>
+            </div>
+            <div class="lesson-bar-actions">
+              <button id="btn-lesson-exit" class="btn btn-ink-outline btn-action" type="button">退出教学</button>
+              <button id="btn-lesson-next" class="btn btn-cinnabar btn-action" type="button" hidden>下一步</button>
+            </div>
+          </div>
+
+          <div id="analysis-panel" class="analysis-panel" role="region" aria-live="polite" hidden>
           <div class="analysis-head">
             <h3 id="analysis-title">形势判断</h3>
             <button id="btn-analysis-close" type="button" aria-label="关闭判断结果" title="关闭">×</button>
@@ -479,6 +496,15 @@
               </div>
               <p class="field-hint">保存后立即生效，对局中也可以改成另一种形态。</p>
             </div>
+
+            <div class="field">
+              <span class="field-label" id="label-nicknames">黑白方昵称</span>
+              <div class="nickname-grid">
+                <label class="nickname-field" for="input-player-nickname"><small>你</small><input id="input-player-nickname" class="input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="你"></label>
+                <label class="nickname-field" for="input-ai-nickname"><small>大肥鱼</small><input id="input-ai-nickname" class="input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="大肥鱼"></label>
+              </div>
+              <p class="field-hint">显示在复盘页胜率条的黑白方括号里，也会写进新保存的棋谱。</p>
+            </div>
           </section>
 
           <!-- 图像 -->
@@ -558,7 +584,7 @@
             </div>
 
             <dl class="about-list">
-        <div><dt>版本</dt><dd id="about-version">v0.5.1 · 测试版本</dd></div>
+              <div><dt>版本</dt><dd id="about-version">v0.6.0 · 测试版本</dd></div>
               <div><dt>作者</dt><dd>测试版本 · 作者QQ：2985039856</dd></div>
               <div><dt>棋力引擎</dt><dd>KataGo（中国规则，黑贴 7.5 目 / 让子贴 0.5 目）</dd></div>
               <div><dt>主题与素材</dt><dd>木与石、卡通（geovens）；素木（Fohristiwhirl）；转播棋盘、欢乐玻璃子（upsided）——来自 Sabaki 社区，遵循各主题许可并署名作者。角色与场景素材为项目原创。</dd></div>
@@ -632,12 +658,16 @@
 
   <!-- 学棋 / 棋谱复盘 / 我的棋谱（v0.5 新模块，由 study.js 渲染） -->
   <div id="study-root" hidden></div>
+  <!-- 和大肥鱼学棋：教程 / 死活题入口（learn.js 渲染） -->
+  <div id="learn-root" hidden></div>
 
   <div id="toast" class="toast" role="status" aria-live="assertive"></div>
 
   <script src="../main/go-engine.js"></script>
   <script src="../main/sgf.js"></script>
+  <script src="../main/lessons.js"></script>
   <script src="study.js"></script>
+  <script src="learn.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

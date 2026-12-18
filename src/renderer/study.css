@@ -1786,3 +1786,48 @@ body.is-fullscreen .study-review .game-main {
     padding: 4px 11px 3px;
   }
 }
+
+/* ==========================================================================
+   v0.6 · 复盘棋盘主题同步、底部胜率条缩短
+   ========================================================================== */
+
+.study-brd-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.study-brd-grid line {
+  stroke: currentColor;
+  stroke-width: var(--grid-w, 2);
+  stroke-opacity: 0.86;
+}
+.study-brd-grid circle {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.92;
+}
+.study-brd-labels { z-index: 1; }
+.study-brd-points { z-index: 2; }
+
+.review-board .review-stone--b {
+  background-image: var(--review-stone-b, url("../../assets/art/08_棋具/01_黑子.png")),
+    radial-gradient(circle at 34% 28%, #767c88 0%, #292c33 36%, #0b0c10 70%, #050608 100%);
+}
+.review-board .review-stone--w {
+  background-image: var(--review-stone-w, url("../../assets/art/08_棋具/02_白子.png")),
+    radial-gradient(circle at 34% 28%, #ffffff 0%, #f4f1ea 45%, #d2cdc0 80%, #aba598 100%);
+}
+
+.study-review .board-foot {
+  justify-content: center;
+}
+.study-review .review-eval {
+  flex: 0 1 auto;
+  width: min(74%, 520px);
+}
+@media (max-width: 1100px) {
+  .study-review .review-eval { width: 94%; }
+}

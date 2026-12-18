@@ -1,7 +1,7 @@
 {
   "name": "dafeiyu-go",
   "productName": "大肥鱼GO",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "大肥鱼GO — 会聊天会撒娇的围棋娘",
   "main": "src/main/main.js",
   "author": "DaFeiYu",

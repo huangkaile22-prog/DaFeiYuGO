@@ -13,6 +13,7 @@
  */
 
 const { DeepSeekClient } = require('./deepseek');
+const Lessons = require('./lessons');
 
 const EMOTIONS = ['welcome', 'happy', 'smirk', 'coquettish', 'thinking', 'surprised', 'pout', 'holding'];
 const EMOTION_SET = new Set(EMOTIONS);
@@ -251,7 +252,11 @@ const TOKENS = {
     '吃掉你', '吃光你', '吃光大肥鱼', '吃掉你的子', '吃你的黑', '吃你的白', '杀你', '杀光', '屠龙',
     '屠你', '屠你的龙', '屠你大龙', '杀你的', '要提你', '要杀你', '吃你棋子', '提你棋子',
     '围死', '围杀', '征死', '断死', '要你好看', '小心你的子', '你的子保不住', '拿你开刀', '拿你祭刀',
-    '你死定了', '大龙要死'
+    '你死定了', '大龙要死',
+    '你要被吃', '你要被提', '你要被叫吃', '要被吃子', '要被提子', '要被叫吃', '被叫吃',
+    '只剩一口气', '只剩1口气', '只有一口气', '只有1口气', '只剩口气', '快被吃', '快被提',
+    '要被吃光', '要被提光', '要被屠', '要被杀', '要保不住', '你的子要被', '你的棋要被',
+    '你的子要没', '你要没子', '你的棋要死'
   ],
   rude: [
     '真菜', '太菜', '好菜', '菜鸡', '菜鸟', '菜死了', '你好菜', '水平菜', '棋力菜', '下得菜',
@@ -304,7 +309,8 @@ function analyzePlayerMessage(rawMessage) {
     askPlay: false,
     askPraise: false,
     accuse: false,
-    threat: false
+    threat: false,
+    atariWarning: false
   };
   if (!text) return intent;
 
@@ -344,6 +350,8 @@ function analyzePlayerMessage(rawMessage) {
   intent.askPraise = hasAny(text, TOKENS.askPraise);
   intent.accuse = hasAny(text, TOKENS.accuse);
   intent.threat = hasAny(text, TOKENS.threat);
+  intent.atariWarning = intent.threat && /被吃|被提|被叫吃|要被|只剩.{0,3}口气|只有.{0,3}口气|气紧|保不住|要没/.test(text);
+  if (intent.threat) intent.food = false;
   intent.acceptPlayer = intent.acceptShort || intent.compliment || intent.bribe || (intent.polite && !intent.demand && !intent.rude);
   return intent;
 }
@@ -1016,6 +1024,8 @@ function normalizePosition(raw, defaults = {}) {
       if (initialStones.length >= 19) break;
     }
   }
+  const blackAtariGroups = collectAtariGroupsFromRows(boardRows, size, 'B');
+  const whiteAtariGroups = collectAtariGroupsFromRows(boardRows, size, 'W');
   return {
     rules: typeof raw.rules === 'string' && raw.rules.trim() ? raw.rules.trim().slice(0, 20) : 'chinese',
     komi: finiteNumber(raw.komi) !== undefined ? finiteNumber(raw.komi) : 7.5,
@@ -1025,8 +1035,58 @@ function normalizePosition(raw, defaults = {}) {
     captures,
     lastMove,
     lastCapture,
-    initialStones
+    initialStones,
+    blackAtariGroups,
+    whiteAtariGroups
   };
+}
+
+/** 从棋盘行（X=黑、O=白、.=空）找出指定颜色只剩一口气的所有棋块（含棋子与唯一气坐标）。 */
+function collectAtariGroupsFromRows(boardRows, size, color) {
+  const out = [];
+  if (!Array.isArray(boardRows) || !Number.isInteger(size) || size < 2) return out;
+  const want = color === 'B' ? 'X' : 'O';
+  const seen = new Set();
+  const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let sy = 0; sy < size; sy++) {
+    for (let sx = 0; sx < size; sx++) {
+      const row = String(boardRows[sy] || '');
+      if (row.charAt(sx) !== want) continue;
+      const startKey = sy * size + sx;
+      if (seen.has(startKey)) continue;
+      const stack = [[sx, sy]];
+      const stones = [];
+      const liberties = new Map();
+      seen.add(startKey);
+      while (stack.length) {
+        const cur = stack.pop();
+        stones.push(cur);
+        for (const d of dirs) {
+          const nx = cur[0] + d[0];
+          const ny = cur[1] + d[1];
+          if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+          const ch = String(boardRows[ny] || '').charAt(nx);
+          if (ch === '.') liberties.set(ny * size + nx, [nx, ny]);
+          else if (ch === want) {
+            const key = ny * size + nx;
+            if (!seen.has(key)) { seen.add(key); stack.push([nx, ny]); }
+          }
+        }
+      }
+      if (liberties.size === 1) {
+        const toGtp = (p) => GTP_COLUMNS.charAt(p[0]) + String(size - p[1]);
+        const libs = Array.from(liberties.values()).map(toGtp);
+        out.push({
+          color,
+          stones: stones.map(toGtp),
+          liberties: libs,
+          liberty: libs[0],
+          count: stones.length
+        });
+      }
+    }
+  }
+  return out;
 }
 
 function normalizeEvaluation(raw) {
@@ -1176,6 +1236,13 @@ function describeOpeningParams(p) {
   return parts.join('；');
 }
 
+function describeAtariGroupsForPrompt(groups) {
+  if (!Array.isArray(groups) || !groups.length) return '无（当前没有只剩一口气的棋块）';
+  return groups
+    .map((g, i) => '第' + (i + 1) + '块（' + (g.color === 'B' ? '黑' : '白') + '）：' + g.stones.join('、') + '，唯一的气是 ' + g.liberty)
+    .join('；');
+}
+
 function buildPositionPromptLines(p) {
   const pos = p.position;
   if (!pos) return [];
@@ -1206,6 +1273,20 @@ function buildPositionPromptLines(p) {
       (pos.initialStones.length
         ? pos.initialStones.map((s) => `${s[0] === 'B' ? '黑' : '白'} ${s[1]}`).join('、') + '（不计入手数）'
         : '无')
+  );
+  const aiAtari = p.aiColor === 'B'
+    ? (pos.blackAtariGroups || collectAtariGroupsFromRows(pos.boardRows, pos.size, 'B'))
+    : (pos.whiteAtariGroups || collectAtariGroupsFromRows(pos.boardRows, pos.size, 'W'));
+  const playerAtari = p.aiColor === 'B'
+    ? (pos.whiteAtariGroups || collectAtariGroupsFromRows(pos.boardRows, pos.size, 'W'))
+    : (pos.blackAtariGroups || collectAtariGroupsFromRows(pos.boardRows, pos.size, 'B'));
+  lines.push(
+    '【大肥鱼只剩一口气的棋块（' + (p.aiColor === 'B' ? '黑' : '白') + '）】共 ' +
+      (Array.isArray(aiAtari) ? aiAtari.length : 0) + ' 块：' + describeAtariGroupsForPrompt(aiAtari)
+  );
+  lines.push(
+    '【玩家只剩一口气的棋块（' + (p.playerColor === 'B' ? '黑' : '白') + '）】共 ' +
+      (Array.isArray(playerAtari) ? playerAtari.length : 0) + ' 块：' + describeAtariGroupsForPrompt(playerAtari)
   );
   return lines;
 }
@@ -1376,7 +1457,7 @@ function buildChatSystemPrompt(p, noTease) {
       '。不得把玩家说成 AI，也不得把大肥鱼说成玩家。',
     '【最新一句话优先】玩家最新一句（【玩家说】）优先级最高：先直接回应这句话，再考虑旧聊天记录与棋局上下文，不得答非所问，也不要反问无关的“你打算下哪里”。',
     '【事实边界】不要凭空声称玩家夸过你、说过某句话或做过某个动作；不要每句都索要夸奖。只有【最近聊天记录】和【玩家说】里明确出现的玩家发言才算玩家说过的话，其他一律不得编造。',
-    '【玩家威胁】若玩家最新一句是在警告要提你的子、吃你的子或屠龙，必须直接接住（可以嘴硬、心虚或撒娇），并结合【最后一手】【最近提子】【完整棋盘】说明你听懂了他在威胁什么；不得无视，也不得反问“你打算下哪里”。只能引用数据里给出的坐标、提子与数字。',
+    '【玩家威胁】若玩家最新一句是在警告要提你的子、吃你的子、屠龙，或说“你要被吃子了/要被提了/只剩一口气/被叫吃”，必须按围棋提子来理解并直接接住（可以嘴硬、心虚、惊讶或说要逃/补棋），绝不能理解成吃饭、请客、布丁、奶茶或夜宵。结合【最后一手】【最近提子】【完整棋盘】以及【大肥鱼只剩一口气的棋块】说明你听懂了：如果那些棋块非空，要提到其中至少一块的棋子坐标或唯一的气，并表现出紧张、不服或准备补救；如果没有气紧棋块，就说明自己暂时没有只剩一口气的块，别承认不存在的危险。不得无视，也不得反问“你打算下哪里”，不得编造未给出的坐标、提子或数字。',
     '【悔棋协商规则（必须遵守）】',
     '1. pending="ai_request" 是“大肥鱼请求玩家允许大肥鱼悔棋”：玩家才是有权答应/拒绝的人。accept_ai_undo=玩家答应让大肥鱼悔棋；decline_ai_undo=玩家拒绝；none=玩家还没表态（挂起保持）。玩家明确答应（如“好呀，重下吧”“行，饶你这次”）→ decision="accept_ai_undo"；明确拒绝（如“不行，自己救”“算了，不悔了”“不重下”）→ decision="decline_ai_undo"；其他闲聊、没表态、含糊其辞 → decision="none"。此时绝不能输出 accept_player_undo / decline_player_undo / hold_player_request。',
     '2. pending="player_request" 是“玩家请求大肥鱼允许玩家悔棋”：大肥鱼是决定者。accept_player_undo=大肥鱼答应玩家悔棋；decline_player_undo=大肥鱼拒绝；hold_player_request=大肥鱼暂时不松口。玩家继续哄你、夸你、答应你的条件、撒娇、给好处 → 可以答应：decision="accept_player_undo"（仅当 canPlayerUndo=true 时允许；canPlayerUndo=false 时不得答应）；玩家说“算了/不悔了/继续下/不用了”或你决定拒绝/玩家态度不好 → decision="decline_player_undo"；普通闲聊、还没哄到位、或你想再逗逗他 → decision="hold_player_request"（挂起保持）。此时只能输出 accept_player_undo / decline_player_undo / hold_player_request。',
@@ -1440,6 +1521,46 @@ function buildChatUserPrompt(p, noTease) {
   lines.push('【当前状态下允许的 decision】' + allowedDecisionHint(p));
   if (noTease) lines.push('【玩家要求】本局不要笑他、不要嘲弄。');
   lines.push('请只输出 JSON：{"emotion":"...","reply":"...","decision":"..."}');
+  return lines.join('\n');
+}
+
+function buildLessonChatSystemPrompt(p, noTease) {
+  const L = p.lesson;
+  const lines = [
+    PERSONA_CORE,
+    personaFor(p.form),
+    '【教学模式】你现在是大肥鱼的围棋入门老师，正在给玩家上「' + L.courseTitle + '」这一课。玩家是学生，可以随时向你提问；用大肥鱼的口吻简短、自然地回答。',
+    '【课程内容】' + L.courseSummary,
+    '【当前步骤】第 ' + (L.stepIndex + 1) + ' / ' + L.stepCount + ' 步「' + L.stepTitle + '」；阶段=' + L.phase + (L.question ? '；这一步的任务：' + L.question : '；这是讲解/小结步骤。'),
+    '【教学规则】',
+    '1. 只讲解并巩固本课概念：气、数气、被三面围住只剩一口气时的逃跑、吃子、禁入点、围地盘；学生问到其它话题时，用一句话带回当前课程。',
+    '2. 学生问“为什么/什么意思/再讲一遍/点哪里”时，用 1–2 句短话解释当前步骤，并可提示棋盘上该看的位置；不要替学生直接报出全部答案，点到为止。',
+    '3. 不要谈悔棋、认输、数子、请客、布丁、奶茶、零食或对局输赢；不要索要夸奖；不要编造棋盘外的坐标、数字或规则。',
+    '4. 这里的“吃子/被吃/气紧”都是围棋提子，不能理解成吃东西。',
+    '5. 只输出 JSON：{"emotion":"welcome|happy|smirk|coquettish|thinking|surprised|pout|holding","reply":"中文口语短句，1-100字","decision":"none"}；decision 必须为 "none"。'
+  ];
+  if (noTease) lines.push('6. 本局不要笑他、不要嘲弄。');
+  return lines.join('\n');
+}
+
+function buildLessonChatUserPrompt(p) {
+  const L = p.lesson;
+  const lines = [];
+  lines.push('【学生提问】“' + (p.message || '') + '”');
+  lines.push('【课程】' + L.courseTitle + ' · 第 ' + (L.stepIndex + 1) + '/' + L.stepCount + ' 步「' + L.stepTitle + '」；当前任务：' + (L.question || '听讲解') + '；阶段：' + L.phase);
+  lines.push('【身份】玩家是学生/人类，大肥鱼是老师/AI围棋娘。');
+  const posLines = buildPositionPromptLines(p);
+  if (posLines.length) lines.push(...posLines);
+  if (p.chatHistory.length) {
+    lines.push('【最近聊天记录（旧→新）】');
+    for (const entry of p.chatHistory.slice(-10)) {
+      const who = entry.role === 'player' ? '学生' : entry.role === 'ai' ? '大肥鱼' : '系统';
+      lines.push(who + '：' + entry.text);
+    }
+  } else {
+    lines.push('【最近聊天记录】无');
+  }
+  lines.push('请直接回答学生最新这句话，并结合当前教学步骤；不要谈悔棋/认输/请客/零食。只输出 JSON：{"emotion":"...","reply":"...","decision":"none"}。');
   return lines.join('\n');
 }
 
@@ -1567,6 +1688,29 @@ function normalizeReactionPayload(payload) {
   };
 }
 
+function normalizeLessonContext(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.mode !== true) return undefined;
+  const course = Lessons.getCourse(typeof raw.courseId === 'string' ? raw.courseId : '');
+  if (!course || !Array.isArray(course.steps) || !course.steps.length) return undefined;
+  const stepCount = course.steps.length;
+  const stepIndex = clampInt(raw.stepIndex, 0, stepCount - 1, 0);
+  const step = course.steps[stepIndex];
+  const phase = raw.phase === 'done' || raw.phase === 'await' || raw.phase === 'intro' ? raw.phase : 'await';
+  return {
+    mode: true,
+    courseId: course.id,
+    courseTitle: course.title,
+    courseSummary: course.summary,
+    stepId: step.id,
+    stepTitle: step.title,
+    stepIndex,
+    stepCount,
+    phase,
+    question: step.question || '',
+    explain: step.explain || ''
+  };
+}
+
 function normalizeChatPayload(payload) {
   const p = payload && typeof payload === 'object' ? payload : {};
   const form = normalizeForm(p.form);
@@ -1606,6 +1750,7 @@ function normalizeChatPayload(payload) {
 
   const position = normalizePosition(p.position, { size: boardSize, playerColor, aiColor });
   const evaluation = normalizeEvaluation(p.evaluation);
+  const lesson = normalizeLessonContext(p.lesson);
   return {
     message,
     form,
@@ -1621,7 +1766,8 @@ function normalizeChatPayload(payload) {
     chatHistory,
     result,
     position,
-    evaluation
+    evaluation,
+    lesson
   };
 }
 
@@ -1742,8 +1888,8 @@ function aiCaptureLines(p) {
     : [`这 ${n} 颗子我收下啦！看到没有？`, `嘿嘿，一口提掉你 ${n} 颗。`, `提子 ${n} 颗，这手我可算准了！`];
 }
 
-/** 玩家在聊天里威胁要吃/提大肥鱼的子时，结合最近提子、最后一手与棋盘气紧的棋块回应。 */
-function threatCandidates(p) {
+/** 玩家在聊天里威胁要吃/提大肥鱼的子（或提醒大肥鱼要被吃）时，结合最近提子、最后一手与棋盘气紧的棋块回应。 */
+function threatCandidates(p, intent) {
   const q = p.form !== 'mature';
   const out = [];
   const contextual = [];
@@ -1772,6 +1918,10 @@ function threatCandidates(p) {
 
   let aiGroups = 0;
   let aiAtariGroups = 0;
+  const aiAtariDetailed = pos
+    ? (p.aiColor === 'B' ? pos.blackAtariGroups : pos.whiteAtariGroups) || []
+    : [];
+  const passiveWarning = !!(intent && intent.atariWarning);
   if (pos && Array.isArray(pos.boardRows)) {
     const size = pos.size;
     const aiCh = p.aiColor === 'B' ? 'X' : 'O';
@@ -1810,15 +1960,32 @@ function threatCandidates(p) {
     }
   }
   if (aiAtariGroups > 0) {
-    const line = q
-      ? `想提我的子？我盘上确实有 ${aiAtariGroups} 块棋气紧，可你未必真吃得掉。`
-      : `想提我的子？我盘上有 ${aiAtariGroups} 块棋气紧，你可以试试，但别算漏了。`;
+    const detail = aiAtariDetailed.length
+      ? aiAtariDetailed.slice(0, 3).map((g) => g.stones.slice(0, 4).join('、') + '只剩一口气' + (g.liberty ? '（' + g.liberty + '）' : '')).join('；') +
+        (aiAtariDetailed.length > 3 ? ' 等 ' + aiAtariDetailed.length + ' 块' : '')
+      : '';
+    let line;
+    if (passiveWarning) {
+      line = q
+        ? `你是说我这 ${aiAtariGroups} 块棋只剩一口气？${detail ? detail + '……' : ''}我看见了，别以为我会乖乖让你提。`
+        : `你是说我有 ${aiAtariGroups} 块棋只剩一口气${detail ? '：' + detail : ''}。我听见了，会处理。`;
+    } else {
+      line = q
+        ? `想提我的子？我盘上确实有 ${aiAtariGroups} 块只剩一口气${detail ? '：' + detail : ''}，可你未必真吃得掉。`
+        : `想提我的子？我盘上有 ${aiAtariGroups} 块棋只剩一口气${detail ? '：' + detail : ''}。你可以试试，但别算漏了。`;
+    }
     addContext(line);
     if (!priority.length) priority.push(line);
   } else if (aiGroups > 0) {
+    const line = passiveWarning
+      ? (q ? '你是说我的子要被吃？我的棋现在没有只剩一口气的块，别想吓我。' : '我的棋现在没有只剩一口气的棋块。你若要落子，请便。')
+      : (q ? '想提我的子？我盘上的棋气都还长着呢，先看看你自己的断点吧。' : '想提我的子？我盘上的棋暂时都还稳。先把你自己的弱棋补好。');
+    addContext(line);
+    if (!priority.length) priority.push(line);
+  } else if (passiveWarning) {
     const line = q
-      ? '想提我的子？我盘上的棋气都还长着呢，先看看你自己的断点吧。'
-      : '想提我的子？我盘上的棋暂时都还稳。先把你自己的弱棋补好。';
+      ? '你是说我的子要被吃？棋盘上我还没有棋子，哪来的只剩一口气的棋块。'
+      : '你是说我的子要被吃？棋盘上我还没有棋子，没有只剩一口气的棋块。';
     addContext(line);
     if (!priority.length) priority.push(line);
   }
@@ -2205,7 +2372,7 @@ class DialogueService {
 
   _pickThreatReply(p, intent, recent) {
     const seed = ['threat', p.message, p.moveNumber, p.pending || '', p.chatHistory.length, intent ? intent.text : ''].join('|');
-    const all = threatCandidates(p);
+    const all = threatCandidates(p, intent);
     // 有 position 上下文（最近提子/最后一手/气紧的棋块）时，优先用结合盘面的那句，而不是泛泛回嘴。
     const pool =
       all.priority && all.priority.length
@@ -2214,6 +2381,19 @@ class DialogueService {
           ? all.contextual
           : all;
     return pickLine(pool, recent, seed);
+  }
+
+  _localLessonChat(p) {
+    const L = p.lesson;
+    const fixed = Lessons.localTutorReply({
+      message: p.message,
+      courseId: L.courseId,
+      stepIndex: L.stepIndex,
+      phase: L.phase
+    });
+    const emotion = fixed && EMOTION_SET.has(fixed.emotion) ? fixed.emotion : 'thinking';
+    const reply = fixed && typeof fixed.reply === 'string' && fixed.reply.trim() ? fixed.reply.trim() : '我们先看棋盘上的提示，一步一步来。';
+    return { emotion, reply, decision: 'none' };
   }
 
   _localChat(p, intent) {
@@ -2324,15 +2504,15 @@ class DialogueService {
       if (p.result) this._noTease = false;
       if (intent.stopTeasing) this._noTease = true;
       const noTease = this._noTease;
-      const local = this._localChat(p, intent);
+      const local = p.lesson ? this._localLessonChat(p) : this._localChat(p, intent);
 
       // 空消息不请求模型
       if (!p.message) {
         return { ok: true, source: 'fallback', emotion: local.emotion, reply: local.reply, decision: local.decision };
       }
 
-      const system = buildChatSystemPrompt(p, noTease);
-      const user = buildChatUserPrompt(p, noTease);
+      const system = p.lesson ? buildLessonChatSystemPrompt(p, noTease) : buildChatSystemPrompt(p, noTease);
+      const user = p.lesson ? buildLessonChatUserPrompt(p) : buildChatUserPrompt(p, noTease);
       const call = await this._callModel(system, user, {
         maxTokens: 260,
         temperature: p.form === 'q' ? 0.95 : 0.85
@@ -2364,6 +2544,26 @@ class DialogueService {
         };
       }
 
+      if (p.lesson) {
+        if (/(请客|布丁|奶茶|甜点|零食|吃饭|夜宵|宵夜|走不动路)/.test(reply)) {
+          return {
+            ok: true,
+            source: 'fallback',
+            emotion: local.emotion,
+            reply: local.reply,
+            decision: 'none',
+            error: '教学模式回复跑题，已使用本地固定话术'
+          };
+        }
+        return {
+          ok: true,
+          source: 'deepseek',
+          emotion: rawEmotion,
+          reply,
+          decision: 'none'
+        };
+      }
+
       // 玩家最新一句在放话要吃/提大肥鱼的子：模型不得无视威胁去反问“你打算下哪里”。
       if (intent.threat && /你打算下(?:哪里|哪儿)|下一手要下(?:哪里|哪儿)/.test(reply)) {
         return {
@@ -2373,6 +2573,17 @@ class DialogueService {
           reply: local.reply,
           decision: local.decision,
           error: '模型没有回应玩家的威胁，已使用本地台词'
+        };
+      }
+      // 玩家在说吃子/打吃，模型不得把“被吃”误解成吃饭、请客或零食。
+      if (intent.threat && /(请客|布丁|奶茶|甜点|零食|好吃|吃货|吃饭|夜宵|宵夜|走不动路|下完(?:这盘|这局).{0,4}吃|请我吃|吃一顿)/.test(reply)) {
+        return {
+          ok: true,
+          source: 'fallback',
+          emotion: local.emotion,
+          reply: local.reply,
+          decision: local.decision,
+          error: '模型把吃子威胁误解成吃东西，已使用本地台词'
         };
       }
       // 玩家没有夸她时，模型不得凭空说“你夸我/被你夸”。
@@ -2409,7 +2620,7 @@ class DialogueService {
     } catch (err) {
       const p2 = normalizeChatPayload(payload);
       const intent = analyzePlayerMessage(p2.message);
-      const local = this._localChat(p2, intent);
+      const local = p2.lesson ? this._localLessonChat(p2) : this._localChat(p2, intent);
       return {
         ok: true,
         source: 'fallback',

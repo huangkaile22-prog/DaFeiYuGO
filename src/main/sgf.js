@@ -199,9 +199,13 @@
     var boardSize = 19;
     var komi = 7.5;
     var name = '';
+    var blackName = '';
+    var whiteName = '';
     var sizeSeen = false;
     var komiSeen = false;
     var nameSeen = false;
+    var blackNameSeen = false;
+    var whiteNameSeen = false;
     for (var i = 0; i < mainNodes.length; i++) {
       var node = mainNodes[i];
       if (!sizeSeen && Object.prototype.hasOwnProperty.call(node, 'SZ')) {
@@ -219,6 +223,14 @@
       if (!nameSeen && Object.prototype.hasOwnProperty.call(node, 'GN')) {
         name = node.GN.length ? String(node.GN[0]) : '';
         nameSeen = true;
+      }
+      if (!blackNameSeen && Object.prototype.hasOwnProperty.call(node, 'PB')) {
+        blackName = node.PB.length ? String(node.PB[0]).replace(/\s+/g, ' ').trim() : '';
+        blackNameSeen = true;
+      }
+      if (!whiteNameSeen && Object.prototype.hasOwnProperty.call(node, 'PW')) {
+        whiteName = node.PW.length ? String(node.PW[0]).replace(/\s+/g, ' ').trim() : '';
+        whiteNameSeen = true;
       }
     }
 
@@ -275,7 +287,9 @@
       komi: komi,
       initialStones: initialStones,
       moves: moves,
-      name: name
+      name: name,
+      blackName: blackName,
+      whiteName: whiteName
     };
   }
 
@@ -292,6 +306,8 @@
     }
     if (Object.is && Object.is(komiNum, -0)) komiNum = 0;
     var name = record.name === undefined || record.name === null ? '' : String(record.name);
+    var blackName = typeof record.blackName === 'string' ? record.blackName.replace(/\s+/g, ' ').trim() : '';
+    var whiteName = typeof record.whiteName === 'string' ? record.whiteName.replace(/\s+/g, ' ').trim() : '';
 
     var initial = record.initialStones;
     if (initial === undefined || initial === null) initial = [];
@@ -331,6 +347,8 @@
     var rootProps =
       'GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.5]' +
       'SZ[' + size + ']KM[' + String(komiNum) + ']GN[' + escapeSgfValue(name) + ']' +
+      (blackName ? 'PB[' + escapeSgfValue(blackName) + ']' : '') +
+      (whiteName ? 'PW[' + escapeSgfValue(whiteName) + ']' : '') +
       (ab.length ? 'AB' + ab.join('') : '') +
       (aw.length ? 'AW' + aw.join('') : '');
     return '(;' + rootProps + moveText + ')';
