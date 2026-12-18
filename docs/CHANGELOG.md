@@ -5,6 +5,18 @@
 
 ---
 
+## 启动拦截排查与签名支持 — 2026-12-18（SmartScreen，未改版本号、未重新打包）
+
+用户反馈启动时出现蓝色“Windows 已保护你的电脑 / Microsoft Defender SmartScreen 阻止了无法识别的应用启动”，且此前没有。排查结论：这是 Windows 的启动信誉检查，不是 Electron/前端代码的回归。
+
+- 读取 `deliverables` 下 0.6.1 免安装版启动器、核心、安装包、zip 及已安装目录的 `Zone.Identifier`：均不存在；对启动器、核心、安装包和安装后副本执行 `Get-AuthenticodeSignature`：全部 `NotSigned`。Defender `Get-MpThreatDetection` 无检测记录，未发现应用崩溃事件。
+- 排查时已安装的 v0.6.1（`%LOCALAPPDATA%\Programs\大肥鱼GO`，核心 SHA-256 `C937BA0A…E4E85`，13:25 构建）通过真实启动进入首页；随后从桌面快捷方式 `C:\Users\29850\Desktop\大肥鱼GO.lnk` 以 ShellExecute 再次启动成功（打开完整界面，KataGo 子进程正常）。测试实例均由测试者关闭，无残留。因此受阻的应是带来源标记（MOTW）的下载/传输副本、压缩包预览里的 exe 或安装包，而不是已安装程序本身；未在未签名安装包上尝试绕过系统提示。
+- 新增可选 `scripts/sign-release.ps1`（纯 ASCII，PowerShell 5.1 可解析）：接收 `-ReleaseDir` 与可选 `-Installer`，自动选中免安装/安装目录中的启动器、`*-core.exe` 和安装包；使用 PFX（密码只从 `DAFEIYU_SIGN_PFX_PASSWORD` 环境变量读取）或 `Cert:\CurrentUser\My` 中带私钥的证书指纹，以 SHA-256 + RFC 3161 时间戳调用 Windows SDK `signtool.exe`；签名后和 `-VerifyOnly` 都要求 `Get-AuthenticodeSignature` 为 `Valid`、有签名证书和可信时间戳，否则非零退出。
+- 冒烟边界：`-VerifyOnly` 对现有 0.6.1 交付物按预期报 `NotSigned` 并退出 1。仅用临时目录的 131 KB exe 副本与一次性自签名证书测试签名分支：signtool 成功写入签名并获得时间戳，脚本因证书链不受信任（`UnknownError`）正确拒绝；临时证书、临时文件和副本均已删除，未写入信任根、未给仓库或交付物签名。脚本的受信任证书成功路径尚无可用证书实测，待用户提供正式证书后需在构建副本上签完并分别安装验证。
+- README 新增“启动被 Windows SmartScreen 拦截时”章节，区分已安装快捷方式、收到 ZIP/安装包与永久代码签名；不建议关闭安全防护。当前未改版本号、未重新打包、未提交新交付二进制；此前维护修复仍只在开发版工作树中。
+
+---
+
 ## 维护审查修复 — 2026-12-18（并发时序、重复棋谱、复盘原记录更新；未改版本号）
 
 在 v0.6.1 工作树（`c11890c`）上完成深度审查并修复；本轮不升版本号、不改历史标签、不重新打包交付物。单测仍 117 项、资产自检仍 134 项；Electron e2e 断言 193 → **198 项**。
