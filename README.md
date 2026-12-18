@@ -7,6 +7,10 @@
 > 当前版本：**v0.6.1** · 测试版本 · 作者QQ：**2985039856**  
 > 版本说明：上一版 **v0.6.0** 已打标签（提交 `309004d`）；当前 **v0.6.1** 发布在 `main` 与标签 `v0.6.1`（不改动历史标签）。
 
+## 界面演示
+
+![大肥鱼GO 首页：主菜单与大肥鱼角色](docs/screenshots/home.png)
+
 ## 运行
 
 Windows 10/11 x64。
@@ -114,7 +118,7 @@ assets/backgrounds/ 8 张棋室背景 + index.json
 assets/fonts/     霞鹜文楷（Regular + Medium 存为 Bold）、马善政楷体 + OFL 文本
 assets/sounds/    10 个音效 + 反应语音 + manifest / ATTRIBUTION-v0.3.md
 vendor/katago/runtime/ KataGo exe / DLL / b10c128 模型 / cfg
-docs/             CONTRACT.md / ARCHITECTURE.md / CHANGELOG.md
+docs/             CONTRACT.md / ARCHITECTURE.md / CHANGELOG.md / screenshots/home.png（首页演示）
 scripts/          启动器、build-installer.nsi、资产/音频处理、after-pack 图标版本写入、自检脚本
 test/             单测、引擎冒烟、DeepSeek mock、Electron e2e
 ```
