@@ -182,21 +182,21 @@ def chime(rng, freq, dur, decay, bright=1.0, kind="bell", lp=9000.0):
 # --------------------------------------------------------------------------- #
 
 def synth_ui_click(rng):
-    """按钮轻点：短促木质点击，约 45ms 主体 + 静音尾。"""
-    dur = 0.08
-    x = clean_tick(rng, dur, 1400.0, 5200.0, 0.0013,
-                   modes=[(740.0, 0.55, 0.011), (1720.0, 0.30, 0.006), (3150.0, 0.14, 0.0035)],
-                   tick_gain=1.0, low=(260.0, 0.16, 0.010))
-    return finish(x, dur, -10.0, fout_ms=8.0, lp=8500.0)
+    """v0.6.1 按钮轻点：单颗干净的高频短促“嗒”，约 55ms，无长尾与低频敲击。"""
+    dur = 0.055
+    x = clean_tick(rng, dur, 2200.0, 5200.0, 0.00055,
+                   modes=[(1320.0, 0.56, 0.0048), (2640.0, 0.24, 0.0028), (3960.0, 0.08, 0.0015)],
+                   tick_gain=0.32, lp=9000.0)
+    return finish(x, dur, -8.5, fin_ms=0.4, fout_ms=7.0, lp=9000.0)
 
 
 def synth_ui_option(rng):
-    """选项/设置项点击：比 uiClick 更高、更清亮的一颗短促玻璃木琴点（约 70ms 主体）。"""
-    dur = 0.12
-    x = clean_tick(rng, dur, 2600.0, 6800.0, 0.0010,
-                   modes=[(1568.0, 0.50, 0.030), (3136.0, 0.20, 0.015), (4700.0, 0.07, 0.007)],
-                   tick_gain=1.0, low=(420.0, 0.07, 0.008))
-    return finish(x, dur, -10.0, fout_ms=14.0, lp=9500.0)
+    """v0.6.1 选项点击：比 uiClick 略高、更清亮的一颗极短木琴点，简单清脆（约 75ms）。"""
+    dur = 0.075
+    x = clean_tick(rng, dur, 2400.0, 5600.0, 0.00070,
+                   modes=[(1568.0, 0.55, 0.0075), (3136.0, 0.20, 0.0035)],
+                   tick_gain=0.30, lp=9000.0)
+    return finish(x, dur, -8.5, fin_ms=0.4, fout_ms=9.0, lp=9000.0)
 
 
 def synth_capture(rng):
@@ -299,8 +299,8 @@ def synth_lose(rng):
 
 SYNTHS = [
     ("capture.wav", synth_capture, 0.25),
-    ("ui-click.wav", synth_ui_click, 0.08),
-    ("ui-option.wav", synth_ui_option, 0.12),
+    ("ui-click.wav", synth_ui_click, 0.055),
+    ("ui-option.wav", synth_ui_option, 0.075),
     ("ui-open.wav", synth_ui_open, 0.20),
     ("undo.wav", synth_undo, 0.22),
     ("notify.wav", synth_notify, 0.36),

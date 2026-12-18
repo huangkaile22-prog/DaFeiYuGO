@@ -39,8 +39,8 @@
 | stoneBlack | `stone-black.wav` | 用户落子声（Pocket Sound `goisi2.mp3`） | 0.283s | -1.5 dBFS | 原始落子声裁剪尾静音（尾留 70ms）+ 峰值归一 + 短淡化；不变调 |
 | stoneWhite | `stone-white.wav` | 同上 | 0.248s | -3.5 dBFS | 同源，尾更短（尾留 35ms）、略轻；与黑子形成轻微音色/力度差异，不变调 |
 | capture | `capture.wav` | numpy 合成 | 0.250s | -7.0 dBFS | 3 下迅速连续的清脆轻碰（0/48/90ms，逐次变轻变高），短衰减 |
-| uiClick | `ui-click.wav` | numpy 合成 | 0.080s | -10.0 dBFS | 按钮轻点：偏木质的短促点击（噪声瞬态 + 740/1720/3150Hz 短模态 + 轻微低频击体） |
-| uiOption | `ui-option.wav` | numpy 合成 | 0.120s | -10.0 dBFS | **新增**：选项/设置项点击，比 uiClick 更高更清亮的一颗短促玻璃木琴点（1568/3136/4700Hz 短模态） |
+| uiClick | `ui-click.wav` | numpy 合成 | 0.055s | -8.5 dBFS | v0.6.1 按钮轻点：一颗干净的高频短促“嗒”（1320/2640/3960Hz 极短模态 + 窄瞬态，无长尾与低频击体） |
+| uiOption | `ui-option.wav` | numpy 合成 | 0.075s | -8.5 dBFS | v0.6.1 选项/设置项点击：比 uiClick 略高、更清亮的一颗极短木琴点（1568/3136Hz 短模态，简单清脆） |
 | uiOpen | `ui-open.wav` | numpy 合成 | 0.200s | -11.0 dBFS | 弹窗/开合：短促干净的轻「噗」+ 很短空气感（约 60ms 衰减） |
 | undo | `undo.wav` | numpy 合成 | 0.220s | -11.0 dBFS | 悔棋/回退：轻气声 + 两下音高下行（1320→990Hz）的清脆小木片 |
 | notify | `notify.wav` | numpy 合成 | 0.360s | -9.0 dBFS | 提示：两颗清脆铃/木琴音 C6→E6（1046.5/1318.5Hz），短衰减 |

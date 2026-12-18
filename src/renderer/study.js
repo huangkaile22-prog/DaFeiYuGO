@@ -1756,6 +1756,7 @@
     else if (kind === 'last') next = total;
     if (next === state.viewIndex) return;
     state.viewIndex = next;
+    var navMove = next > 0 ? state.moves[next - 1] : null;
     state.savedStamp = false;
     closeReviewAnalysis(false);
     setReviewStatus('');
@@ -1766,6 +1767,9 @@
     scheduleAnalyze();
     updateReviewAnalysisButtons();
     if (state.replayFailedAt >= 0) setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
+    if (navMove && navMove.move !== 'pass' && (navMove.color === 'B' || navMove.color === 'W')) {
+      playReviewStoneSound(navMove.color, 0);
+    }
   }
 
   function undoReviewMove() {

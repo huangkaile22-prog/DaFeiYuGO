@@ -72,131 +72,195 @@ const AI_ATARI_POSITION = {
 // ---------------------------------------------------------------------------
 // 1. 教学脚本与固定话术
 // ---------------------------------------------------------------------------
-test('lessons：课程结构、7 步顺序与动作字段可供扩展', () => {
+test('lessons：15 节课覆盖课程大纲 21 个知识点，步骤/动作/测验字段完整', () => {
   const list = Lessons.listCourses();
-  assert.equal(list.length, 1);
-  assert.equal(list[0].id, 'go-basics');
-  assert.equal(list[0].title, '围棋规则');
-  assert.equal(list[0].stepCount, 7);
-  const course = Lessons.getCourse('go-basics');
-  assert.deepEqual(course.steps.map((s) => s.id), ['liberties', 'count-liberties', 'escape', 'capture', 'forbidden', 'territory', 'summary']);
-  assert.deepEqual(course.steps.map((s) => s.title), ['气', '数气', '被包围时逃跑', '吃子', '禁入点', '围地盘', '本课小结']);
-  const step1 = course.steps[0];
-  assert.deepEqual(step1.autoMoves, [{ color: 'W', x: 4, y: 4 }]);
-  assert.equal(step1.action.type, 'identify');
-  assert.equal(step1.action.targets.length, 4);
-  assert.equal(course.steps[2].action.type, 'play');
-  assert.deepEqual(course.steps[2].action.expectLibertiesAt, [[4, 4]]);
-  assert.equal(course.steps[2].action.minLiberties, 2);
-  assert.equal(course.steps[3].action.type, 'play');
-  assert.deepEqual(course.steps[3].action.expectCaptureAt, [[4, 4]]);
-  assert.equal(course.steps[5].action.type, 'identify');
-  assert.deepEqual(course.steps[5].action.targets, [[4, 4]]);
-  assert.equal(course.steps[6].action, null);
-  for (const step of course.steps) {
-    assert.ok(Array.isArray(step.teach) && step.teach.length > 0, step.id + ' 应有固定讲解');
-    assert.ok(typeof step.explain === 'string' && step.explain.length > 0, step.id + ' 应有固定解释');
+  assert.equal(list.length, 15);
+  assert.deepEqual(list.map((c) => c.id), [
+    'board-basics', 'liberties', 'capture', 'forbidden', 'atari', 'ko', 'eyes-life', 'counting',
+    'opening', 'corner-defense', 'approach', 'extension', 'star-joseki', 'komoku', 'joseki-principles'
+  ]);
+  assert.equal(list[0].title, '棋盘·坐标·星位');
+  const allText = [];
+  for (const meta of list) {
+    const course = Lessons.getCourse(meta.id);
+    assert.ok(Array.isArray(course.steps) && course.steps.length >= 4, meta.id + ' 至少有 4 步');
+    assert.equal(course.steps[course.steps.length - 1].id, 'summary');
+    assert.equal(course.steps[course.steps.length - 1].action, null, meta.id + ' 最后一步应是小结');
+    const ids = new Set();
+    for (const step of course.steps) {
+      assert.ok(!ids.has(step.id), meta.id + ' 步骤 id 不应重复: ' + step.id);
+      ids.add(step.id);
+      assert.ok(Array.isArray(step.teach) && step.teach.length > 0, step.id + ' 应有固定讲解');
+      assert.ok(typeof step.explain === 'string' && step.explain.length > 0, step.id + ' 应有固定解释');
+      assert.ok(typeof step.tutorFallback === 'string' && step.tutorFallback.length > 0, step.id + ' 应有固定提示');
+      allText.push(step.title, step.teach.join(''), step.explain, step.tutorFallback);
+      const action = step.action;
+      if (!action) { assert.equal(step.id, 'summary'); continue; }
+      assert.ok(['identify', 'play', 'quiz'].includes(action.type), meta.id + '/' + step.id + ' 动作类型合法');
+      if (action.type === 'quiz') {
+        assert.ok(typeof action.question === 'string' && action.question.length > 0);
+        assert.ok(Array.isArray(action.options) && action.options.length >= 2);
+        assert.equal(action.options.filter((o) => o.correct).length, 1, step.id + ' 仅一个正确选项');
+        action.options.forEach((o) => assert.ok(typeof o.text === 'string' && o.text.length > 0));
+        allText.push(action.question, ...action.options.map((o) => o.text));
+      } else {
+        assert.ok(Array.isArray(action.targets) && action.targets.length > 0, step.id + ' 应有 targets');
+        const size = step.boardSize || 9;
+        for (const t of action.targets) {
+          assert.ok(Array.isArray(t) && t.length === 2 && t[0] >= 0 && t[1] >= 0 && t[0] < size && t[1] < size, step.id + ' 坐标在棋盘内');
+        }
+        if (action.type === 'play') {
+          const targets = action.targets;
+          assert.ok(targets.length > 0);
+          for (const [x, y] of targets) {
+            assert.ok(!(step.setup || []).some((s) => s.x === x && s.y === y), step.id + ' 落子目标不能已有棋子');
+          }
+        }
+      }
+    }
   }
+  const corpus = allText.join('\n');
+  for (const phrase of ['交叉点', '星位', '天元', '气', '斜线', '提子', '禁着点', '打吃', '逃跑', '打劫', '劫材', '真眼', '假眼', '活棋', '死棋', '双活', '贴目', '占角', '守角', '挂角', '拆二', '根据地', '点三三', '小目', '无忧角', '定式']) {
+    assert.ok(corpus.includes(phrase), '15 节课应覆盖知识点：' + phrase);
+  }
+  // 关键动作数据
+  const lib = Lessons.getCourse('liberties');
+  assert.deepEqual(lib.steps[0].autoMoves, [{ color: 'W', x: 4, y: 4 }]);
+  assert.equal(lib.steps[0].action.type, 'identify');
+  assert.equal(lib.steps[0].action.targets.length, 4);
+  const atari = Lessons.getCourse('atari');
+  assert.equal(atari.steps.find((s) => s.id === 'escape').action.expectLibertiesAt.length, 1);
+  assert.equal(atari.steps.find((s) => s.id === 'escape').action.minLiberties, 2);
+  assert.deepEqual(atari.steps.find((s) => s.id === 'make-atari').action.expectAtariAt, [[4, 4]]);
+  const cap = Lessons.getCourse('capture');
+  assert.deepEqual(cap.steps.find((s) => s.id === 'capture-one').action.expectCaptureAt, [[4, 4]]);
+  assert.deepEqual(cap.steps.find((s) => s.id === 'capture-two').action.expectCaptureAt, [[4, 4], [4, 5]]);
+  assert.equal(Lessons.getCourse('ko').steps[0].action.type, 'quiz');
+  const ext = Lessons.getCourse('extension');
+  assert.deepEqual(ext.steps.find((s) => s.id === 'extension-two-play').action.targets, [[5, 3]]);
+  assert.equal(ext.steps.find((s) => s.id === 'extension-two-play').boardSize, 13);
+  const sjj = Lessons.getCourse('star-joseki');
+  assert.deepEqual(sjj.steps.find((s) => s.id === 'point-three-three-play').action.targets, [[2, 2]]);
   // 上下文可序列化，夹取范围并只暴露必要数据
-  const ctx = Lessons.getLessonContext('go-basics', 99, 'done');
+  const ctx = Lessons.getLessonContext('liberties', 99, 'done');
   assert.equal(ctx.mode, true);
-  assert.equal(ctx.stepIndex, 6);
+  assert.equal(ctx.courseId, 'liberties');
+  assert.equal(ctx.stepCount, lib.steps.length);
+  assert.equal(ctx.stepIndex, lib.steps.length - 1);
   assert.equal(ctx.stepTitle, '本课小结');
-  assert.equal(ctx.stepCount, 7);
   assert.equal(ctx.phase, 'done');
-  assert.equal(Lessons.getLessonContext('missing-course', 0, 'x').courseId, 'go-basics');
+  assert.equal(Lessons.getLessonContext('missing-course', 0, 'x').courseId, 'board-basics');
 });
 
-test('lessons：localTutorReply 只用固定话术，不接饭桌话题', () => {
+test('lessons：localTutorReply 只用固定话术，覆盖各课概念且不接饭桌话题', () => {
+  const find = (courseId, stepId) => Lessons.getCourse(courseId).steps.findIndex((s) => s.id === stepId);
   const cases = [
-    ['为什么这是气？', 'liberties', 'await', /气|空点/],
-    ['再讲一遍', 'escape', 'await', /逃跑|打吃|长出去|气/],
-    ['吃子是什么意思', 'capture', 'await', /吃子|提子|最后一口气|没气/],
-    ['禁入点是什么', 'forbidden', 'await', /禁入点|没气/],
-    ['围地盘呢', 'territory', 'await', /地盘|围住|空点/],
-    ['点哪里呀', 'count-liberties', 'await', /白子|空点|气/],
-    ['谢谢', 'liberties', 'done', /继续|懂了/],
-    ['今天晚饭吃什么', 'liberties', 'await', /先|眼前|课|练习|点/],
+    ['为什么这是气？', 'liberties', 'liberties-find', 'await', /气|空点/],
+    ['再讲一遍', 'atari', 'escape', 'await', /逃跑|打吃|长出去|气/],
+    ['吃子是什么意思', 'capture', 'capture-one', 'await', /吃子|提子|最后一口气|没气/],
+    ['禁入点是什么', 'forbidden', 'forbidden-find', 'await', /禁着点|禁入点|没气/],
+    ['围地盘呢', 'counting', 'territory-find', 'await', /地盘|围住|空点/],
+    ['点哪里呀', 'liberties', 'liberties-find', 'await', /白子|空点|气/],
+    ['打劫为什么不能马上提回？', 'ko', 'ko-rule', 'await', /打劫|提劫|回|劫材/],
+    ['真眼和假眼怎么分？', 'eyes-life', 'true-eye-find', 'await', /真眼|假眼|眼角/],
+    ['贴目是什么？', 'counting', 'counting-komi', 'await', /贴目|白棋|黑棋/],
+    ['为什么选这个？', 'joseki-principles', 'joseki-def', 'await', /定式|应对/],
+    ['谢谢', 'liberties', 'liberties-find', 'done', /继续|懂了|嗯/],
+    ['今天晚饭吃什么', 'liberties', 'liberties-find', 'await', /先|眼前|课|练习|点/],
   ];
-  for (const [message, stepId, phase, re] of cases) {
-    const stepIndex = Lessons.getCourse('go-basics').steps.findIndex((s) => s.id === stepId);
-    const res = Lessons.localTutorReply({ message, courseId: 'go-basics', stepIndex, phase });
+  for (const [message, courseId, stepId, phase, re] of cases) {
+    const stepIndex = find(courseId, stepId);
+    assert.ok(stepIndex >= 0);
+    const res = Lessons.localTutorReply({ message, courseId, stepIndex, phase });
     assert.equal(typeof res.reply, 'string');
     assert.ok(res.reply.length > 0);
     assert.match(res.reply, re, message + ' → ' + res.reply);
     assert.doesNotMatch(res.reply, FOOD_WORDS, message + ' 不应提吃饭：' + res.reply);
     assert.ok(['welcome', 'happy', 'smirk', 'coquettish', 'thinking', 'surprised', 'pout', 'holding'].includes(res.emotion));
   }
+  // quiz 步骤的提示语与解释
+  const qIdx = find('ko', 'ko-rule');
+  assert.match(Lessons.localTutorReply({ message: '答案是什么', courseId: 'ko', stepIndex: qIdx, phase: 'await' }).reply, /打劫|提劫|回|劫材|先/);
+  assert.match(Lessons.localTutorReply({ message: '为什么？', courseId: 'opening', stepIndex: find('opening', 'opening-order'), phase: 'await' }).reply, /布局|占角|拆边/);
   // 不存在的课程/脏输入不抛异常
   assert.ok(Lessons.localTutorReply(null).reply.length > 0);
   assert.ok(Lessons.localTutorReply({ message: '？', courseId: 'nope', stepIndex: -4 }).reply.length > 0);
 });
 
-test('lessons：GoGame 摆子与互动动作合法（气、逃跑、提子、禁入点/围地盘）', () => {
-  const course = Lessons.getCourse('go-basics');
-  // 第 1 步：白子自动落在中间，四个点都是气（空点且相邻）
-  {
-    const step = course.steps[0];
-    const g = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: step.setup });
-    g.turn = 'W';
-    const res = g.play(4, 4);
-    assert.equal(res.ok, true);
-    for (const [x, y] of step.action.targets) {
-      assert.equal(g.board[y][x], 0, '气应是空点');
-      g.turn = 'B';
-      const probe = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: step.setup.concat([{ color: 'W', x: 4, y: 4 }]) });
-      probe.turn = 'B';
-      // 给白子加一个黑子不会取消气；这里只验证目标点在盘内并相邻
-      assert.ok(Math.abs(x - 4) + Math.abs(y - 4) === 1);
-    }
-  }
-  // 第 3 步：逃跑后在 (4,4) 的黑子至少有两口气
-  {
-    const step = course.steps[2];
-    const g = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: step.setup });
-    g.turn = step.userColor;
-    const res = g.play(4, 5);
-    assert.equal(res.ok, true);
-    assert.equal(res.captured.length, 0);
-    // 黑棋组 (4,4),(4,5)：气为 (3,5),(5,5),(4,6)，共 3 口
+
+// ---------------------------------------------------------------------------
+// 2. 打吃信息：\"你要被吃子了哦\" 不等于吃饭
+// ---------------------------------------------------------------------------
+test('lessons：全部 15 课的自动落子与 play 动作都合法，满足提子/气数/打吃校验', () => {
+  const libsOf = (g, x, y) => {
+    if (!g.board[y] || g.board[y][x] === 0) return -1;
+    const val = g.board[y][x];
+    const seen = new Set([y * g.size + x]);
+    const stack = [[x, y]];
     const libs = new Set();
-    for (const [sx, sy] of [[4, 4], [4, 5]]) {
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = sx + dx, ny = sy + dy;
-        if (nx >= 0 && ny >= 0 && nx < 9 && ny < 9 && g.board[ny][nx] === 0) libs.add(nx + ',' + ny);
+    const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    while (stack.length) {
+      const cur = stack.pop();
+      for (const d of dirs) {
+        const nx = cur[0] + d[0], ny = cur[1] + d[1];
+        if (nx < 0 || ny < 0 || nx >= g.size || ny >= g.size) continue;
+        const v = g.board[ny][nx];
+        if (v === 0) libs.add(ny * g.size + nx);
+        else if (v === val) {
+          const key = ny * g.size + nx;
+          if (!seen.has(key)) { seen.add(key); stack.push([nx, ny]); }
+        }
       }
     }
-    assert.ok(libs.size >= step.action.minLiberties);
-    assert.equal(g.board[4][4], 1);
-    assert.equal(g.board[5][4], 1);
+    return libs.size;
+  };
+  let checked = 0;
+  for (const meta of Lessons.listCourses()) {
+    const course = Lessons.getCourse(meta.id);
+    for (const step of course.steps) {
+      if (!step.action || step.action.type !== 'play') continue;
+      for (const [x, y] of step.action.targets) {
+        const size = step.boardSize || 9;
+        const g = new GoGame({ size, komi: 7.5, rules: 'chinese', initialStones: (step.setup || []).slice() });
+        for (const mv of (step.autoMoves || [])) {
+          g.turn = mv.color === 'W' ? 'W' : 'B';
+          const ar = g.play(mv.x, mv.y);
+          assert.ok(ar && ar.ok, meta.id + '/' + step.id + ' 自动落子应合法');
+        }
+        g.turn = step.userColor === 'W' ? 'W' : 'B';
+        const res = g.play(x, y);
+        assert.ok(res && res.ok, meta.id + '/' + step.id + ' 目标落子应合法: ' + x + ',' + y);
+        checked++;
+        if (Array.isArray(step.action.expectCaptureAt)) {
+          assert.ok(step.action.expectCaptureAt.every((cp) => (res.captured || []).some((c) => c[0] === cp[0] && c[1] === cp[1])), meta.id + '/' + step.id + ' 应提掉指定棋子');
+        }
+        if (Array.isArray(step.action.expectLibertiesAt)) {
+          for (const cp of step.action.expectLibertiesAt) {
+            assert.ok(libsOf(g, cp[0], cp[1]) >= (step.action.minLiberties || 2), meta.id + '/' + step.id + ' 气数应达标');
+          }
+        }
+        if (Array.isArray(step.action.expectAtariAt)) {
+          for (const cp of step.action.expectAtariAt) {
+            assert.equal(libsOf(g, cp[0], cp[1]), 1, meta.id + '/' + step.id + ' 应形成打吃');
+          }
+        }
+      }
+    }
   }
-  // 第 4 步：下在 (4,5) 提掉白子 (4,4)
-  {
-    const step = course.steps[3];
-    const g = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: step.setup });
-    g.turn = step.userColor;
-    const res = g.play(4, 5);
-    assert.equal(res.ok, true);
-    assert.equal(g.board[4][4], 0, '白子应被提掉');
-    assert.ok(res.captured.some((c) => c[0] === 4 && c[1] === 4));
-  }
-  // 第 5 步：中间 (4,4) 确实是黑方禁入点
-  {
-    const step = course.steps[4];
-    const g = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: step.setup });
-    g.turn = 'B';
-    const res = g.play(4, 4);
-    assert.equal(res.ok, false, '四周被白子占据且不能提子的点应禁入');
-  }
-  // 第 6 步：黑棋围住的空点 (4,4) 对白方是禁入点/黑方地盘
-  {
-    const step = course.steps[5];
-    const g = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: step.setup });
-    g.turn = 'W';
-    assert.equal(g.play(4, 4).ok, false);
-    const ls = g.localScore();
-    assert.ok(ls.blackScore > ls.whiteScore, '黑棋围住的空点应计入黑方');
-  }
+  assert.ok(checked >= 10, '至少覆盖 10 个棋盘落子动作，实际 ' + checked);
+  // 一些小结：连接两子共享气、提子、逃跑、禁入点判定的关键断言
+  const capTwo = Lessons.getCourse('capture').steps.find((s) => s.id === 'capture-two');
+  const gc = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: capTwo.setup.slice() });
+  gc.turn = 'B';
+  const capRes = gc.play(4, 6);
+  assert.equal(capRes.ok, true);
+  assert.equal(gc.board[4][4], 0);
+  assert.equal(gc.board[5][4], 0);
+  assert.equal(capRes.captured.length, 2);
+  const forb = Lessons.getCourse('forbidden');
+  const gf = new GoGame({ size: 9, komi: 7.5, rules: 'chinese', initialStones: forb.steps[0].setup.slice() });
+  gf.turn = 'B';
+  assert.equal(gf.play(4, 4).ok, false, '四周围白且不能提子应为禁着点');
 });
 
 // ---------------------------------------------------------------------------
@@ -273,13 +337,13 @@ test('对话：教学模式无 Key 只回固定话术；模型提示词含课程
   const lessonBase = {
     ...CHAT_BASE,
     message: '为什么这个点是气？',
-    lesson: { mode: true, courseId: 'go-basics', stepIndex: 0, phase: 'await' }
+    lesson: { mode: true, courseId: 'liberties', stepIndex: 0, phase: 'await' }
   };
   const fallback = makeFallback();
   const local = await fallback.chat(lessonBase);
   assert.equal(local.source, 'fallback');
   assert.equal(local.decision, 'none');
-  assert.equal(local.reply, Lessons.localTutorReply({ message: '为什么这个点是气？', courseId: 'go-basics', stepIndex: 0, phase: 'await' }).reply);
+  assert.equal(local.reply, Lessons.localTutorReply({ message: '为什么这个点是气？', courseId: 'liberties', stepIndex: 0, phase: 'await' }).reply);
   assert.match(local.reply, /气|空点/);
   assert.doesNotMatch(local.reply, FOOD_WORDS);
 
@@ -294,12 +358,12 @@ test('对话：教学模式无 Key 只回固定话术；模型提示词含课程
   assert.match(res.reply, /白子|气/);
   const { system, user } = calls.last;
   assert.match(system, /【教学模式】/);
-  assert.match(system, /「围棋规则」/);
-  assert.match(system, /第 1 \/ 7 步「气」/);
+  assert.match(system, /「气与数气」/);
+  assert.match(system, /第 1 \/ 5 步「气在哪里」/);
   assert.match(system, /decision 必须为 "none"/);
   assert.match(system, /不能理解成吃东西/);
   assert.match(user, /【学生提问】“为什么这个点是气？”/);
-  assert.match(user, /【课程】围棋规则 · 第 1\/7 步「气」/);
+  assert.match(user, /【课程】气与数气 · 第 1\/5 步「气在哪里」/);
   assert.match(user, /学生\/人类/);
 
   // 教学模型回复跑题到饭桌 → 回退本地固定话术

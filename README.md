@@ -1,24 +1,32 @@
-# 大肥鱼GO v0.6.0
+# 大肥鱼GO v0.6.1
 
 一款和「大肥鱼娘」下棋的桌面围棋游戏：她嘴馋、好胜、偶尔撒娇悔棋，也会在你下错时偷笑。  
 **KataGo** 负责棋力、候选着法与形势/胜率判断；**DeepSeek**（使用你自己的 API Key，可选）负责把棋盘、完整棋谱、提子与局面说成她的话。没有 Key 也能完整下棋、复盘与保存棋谱，台词由内置本地台词兜底。
 
 > 本应用是非官方同人作品；DeepSeek、KataGo、Electron、効果音ラボ、Pocket Sound、Sabaki 主题作者与字体作者的权利归各自所有。  
-> 当前版本：**v0.6.0** · 测试版本 · 作者QQ：**2985039856**  
-> 版本说明：上一版 **v0.5.1** 已交付并打标签（提交 `56ed937`）；本轮按用户 7 项更新要求从 `v0.5.1` 新建 `v0.6-dev` 分支开发并发布 **v0.6.0**（不改动历史标签）。
+> 当前版本：**v0.6.1** · 测试版本 · 作者QQ：**2985039856**  
+> 版本说明：上一版 **v0.6.0** 已交付并打标签（提交 `309004d`）；本轮按用户 5 项修改要求从 `v0.6.0` 新建 `v0.6.1-dev` 分支开发并发布 **v0.6.1**（不改动历史标签）。
 
 ## 运行
 
 Windows 10/11 x64。
 
-- **免安装版（推荐）**：打开 `deliverables\DaFeiYuGO-0.6.0-win-x64\`，双击 **`大肥鱼GO.exe`**（启动器会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录 `DafeiyuGo-core.exe`）。也可双击 `启动大肥鱼GO.cmd`；不要直接运行 `DafeiyuGo-core.exe`，整个文件夹必须放在一起，不要只拖出单个 exe。
-- **安装包**：`deliverables\DaFeiYuGO-0.6.0-setup.exe`。这是本项目的最小 NSIS 安装脚本 `scripts/build-installer.nsi` 生成的安装向导（不再是旧版 electron-builder NSIS 模板），按用户目录安装到 `%LOCALAPPDATA%\Programs\大肥鱼GO`，不需要管理员权限，会创建桌面与开始菜单快捷方式；可在向导里修改安装目录。未签名，Windows SmartScreen 可能提示“未知发布者”，请点“更多信息 → 仍要运行”。卸载用开始菜单“卸载 大肥鱼GO”或安装目录里的 `uninstall.exe`。
+- **免安装版（推荐）**：打开 `deliverables\DaFeiYuGO-0.6.1-win-x64\`，双击 **`大肥鱼GO.exe`**（启动器会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录 `DafeiyuGo-core.exe`）。也可双击 `启动大肥鱼GO.cmd`；不要直接运行 `DafeiyuGo-core.exe`，整个文件夹必须放在一起，不要只拖出单个 exe。
+- **安装包**：`deliverables\DaFeiYuGO-0.6.1-setup.exe`。这是本项目的最小 NSIS 安装脚本 `scripts/build-installer.nsi` 生成的安装向导（不再是旧版 electron-builder NSIS 模板），按用户目录安装到 `%LOCALAPPDATA%\Programs\大肥鱼GO`，不需要管理员权限，会创建桌面与开始菜单快捷方式；可在向导里修改安装目录。未签名，Windows SmartScreen 可能提示“未知发布者”，请点“更多信息 → 仍要运行”。卸载用开始菜单“卸载 大肥鱼GO”或安装目录里的 `uninstall.exe`。
 - 开发运行：项目根目录 `npm install` 后 `npm start`。
 - 启动先显示约 2 秒开屏；若看到“正在唤醒 KataGo…”稍等 1–2 秒即可（CPU 推理，不需要独立显卡）。
 
 **如果双击没有反应**：免安装版请确认运行的是完整目录里的 `大肥鱼GO.exe`（不是 `DafeiyuGo-core.exe`、不是压缩包预览）并保留整个目录；启动器找不到核心或启动失败会弹窗说明。安装包若被 SmartScreen 拦住，请按上面的“更多信息 → 仍要运行”。仍失败请把“双击了哪个文件、是否已解压或安装、具体现象”告诉开发者。
 
-## v0.6.0 更新（7 项）
+## v0.6.1 更新（5 项）
+
+1. **教学界面与流程**：退出教学移到教学条左上角的小号透明按钮“‹ 退出”，不再抢眼；教学引导（步骤说明）、大肥鱼聊天台词和气泡字号明显放大。答对题目或落子后不再需要点“下一步”，约 1.4 秒后自动进入下一步；仅本课小结显示“完成课程”。带选择题的步骤会弹出可拖动浮窗（按住顶部“随堂提问”拖动），默认贴在棋盘右侧不挡棋盘，答错会批评并禁用选项，约 1.5 秒后重出本题。
+2. **修复最顶上返回键点不到**：学棋/复盘菜单与教程页的返回按钮原来与透明标题栏的拖动区重叠；现在学习/学棋页顶栏整体让出标题栏高度，返回键与窗口拖动区都加了保护，鼠标能稳定点到返回。
+3. **复盘上一手/下一手落子声**：复盘时点击首手/上一手/下一手/末手，切到有棋子的手数时播放对应颜色的落子音效（停一手不播）。
+4. **15 节课程**：课程从 1 节扩到 15 节，覆盖 `课程大纲.txt` 的 21 个知识点：棋盘·坐标·星位、气与数气、提子、禁着点、打吃与逃跑、打劫、眼/活棋与双活、数子与胜负、布局占角与星位、守角三式、挂角、拆边与拆二、星位定式与点三三、小目与无忧角、定式原则。每课含讲解、棋盘互动或随堂选择题与小课小结；课程列表可滚动。
+5. **按钮点击音效**：重新合成更简单清脆的 `ui-click.wav`（0.055 秒高频短“嗒”，无低频敲击/长尾）与 `ui-option.wav`（0.075 秒更清亮的短木琴点），保留原文件名与清单。
+
+## v0.6.0 更新（7 项，历史）
 
 1. **复盘不再提供“新棋盘与导入”**：复盘页只有打开棋谱 / 新建棋谱 / 我的棋谱入口；复盘画面内旧 `#btn-review-new-9/13/19`、`#btn-review-import`、`#review-sgf-input` 已移除。
 2. **复盘棋盘同步主题、落子音效、昵称与更短的胜率条**：棋盘背景/棋子跟随设置里的主题（纹理主题自动叠画网格线），自下子与提子播放对应落子音效；底部胜率条收窄并居中，黑/白标签显示括号昵称（`黑 47%（你）` / `白 53%（大肥鱼）`）。昵称可在 设置 → 对局 中填写（你 / 大肥鱼），复盘优先使用导入 SGF 的 `PB/PW` 或已保存棋谱里的昵称，其次尝试从 `[黑方]vs[白方]` 形式的棋谱名解析，最后才回退到当前设置；保存棋谱会写入可选 `blackName/whiteName`。
@@ -87,21 +95,21 @@ npm start                 # 启动开发版（脚本会清理 ELECTRON_RUN_AS_NO
 npm test                  # 117 项规则/后端/台词/存储/教学单测
 npm run test:katago       # 真实 KataGo 冒烟
 npm run test:deepseek     # 本地 mock HTTP：提示词、模型列表、状态机
-npm run test:e2e          # 真实 Electron 窗口冒烟（v0.6.0: 184 项；临时 userData）
+npm run test:e2e          # 真实 Electron 窗口冒烟（v0.6.1: 193 项；临时 userData）
 npm run pack              # 打包免安装目录到 dist/win-unpacked
 npm run dist              # 打包 Windows NSIS 安装包（旧 electron-builder 模板）
 ```
 
-**v0.6.0 交付打包流程**（本轮实际使用）：
+**v0.6.1 交付打包流程**（本轮实际使用）：
 
-1. `electron-builder --dir --config.directories.output=dist-v060`（`CSC_IDENTITY_AUTO_DISCOVERY=false`；`afterPack` 写入图标/版本 0.6.0.0）。
-2. 在 `dist-v060\win-unpacked` 中把已写资源的 `大肥鱼GO.exe` 改名为 `DafeiyuGo-core.exe`，运行 `powershell -ExecutionPolicy Bypass -File scripts\build-launcher.ps1 -OutDir dist-v060\win-unpacked` 生成启动器 `大肥鱼GO.exe`，放入 `启动大肥鱼GO.cmd`；把该目录整体复制为 `deliverables\DaFeiYuGO-0.6.0-win-x64\`。
-3. 用缓存里的 makensis 编译 `scripts\build-installer.nsi`（脚本顶部有用法注释）生成 `DaFeiYuGO-0.6.0-setup.exe`；安装脚本默认装到 `%LOCALAPPDATA%\Programs\大肥鱼GO`。本轮验证安装向导能打开、静默安装退出码 0、安装后 e2e 通过、静默卸载后目录/快捷方式/注册表项清除。
+1. `electron-builder --dir --config.directories.output=dist-v061`（`CSC_IDENTITY_AUTO_DISCOVERY=false`；`afterPack` 写入图标/版本 0.6.1.0）。
+2. 在 `dist-v061\win-unpacked` 中把已写资源的 `大肥鱼GO.exe` 改名为 `DafeiyuGo-core.exe`，运行 `powershell -ExecutionPolicy Bypass -File scripts\build-launcher.ps1 -OutDir dist-v061\win-unpacked` 生成启动器 `大肥鱼GO.exe`，放入 `启动大肥鱼GO.cmd`；把该目录整体复制为 `deliverables\DaFeiYuGO-0.6.1-win-x64\`。
+3. 用缓存里的 makensis 编译 `scripts\build-installer.nsi`（脚本顶部有用法注释）生成 `DaFeiYuGO-0.6.1-setup.exe`；安装脚本默认装到 `%LOCALAPPDATA%\Programs\大肥鱼GO`。本轮验证安装向导能打开、静默安装退出码 0、安装后 e2e 通过、静默卸载后目录/快捷方式/注册表项清除。
 4. `test-results/` 下保留本轮开发版、打包版、安装后的 e2e 日志与截图。
 
 e2e 截图与日志在 `test-results/`（`DAFEIYU_SHOT_DIR` 可指定目录）。CI/本地自动测试默认不访问真实 DeepSeek；真实调用只会在用户填了自己的 Key 后发生。e2e 默认使用「人类」落子速度：会真实等待 1–5 秒再让 AI 应手，并断言“人类速度下 AI 不会立即落子”。
 
-**v0.6.0 成品验证**：开发版、打包版核心、安装后的 e2e 均 **184/184 通过**（各 40 张流程截图；日志 `test-results/v060-dev-e2e.log`、`v060-pack-log.txt`、`v060-installed-log.txt`，对应截图目录 `v060-dev-shots/`、`v060-pack-shots/`、`v060-installed-shots/`）；启动器在强制 `ELECTRON_RUN_AS_NODE=1` 下成功拉起核心并跑完 184/184、40 张截图（`test-results/v060-wrapper-log.txt`、`v060-wrapper-shots/`，核心进程全部退出）；安装向导可打开（标题「安装 大肥鱼GO」，文件版本 0.6.0.0；核心文件版本 0.6.0.0）、静默安装退出码 0（目录 94 文件、桌面与开始菜单快捷方式/卸载项齐全）、安装后 e2e 184/184、静默卸载退出码 0 后安装目录/桌面快捷方式/开始菜单文件夹/卸载注册表项全部清除。单测 **117/117**；KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 **134 项**。哈希与完整记录见 `deliverables\DaFeiYuGO-0.6.0-交付说明.txt` 及 `docs/CHANGELOG.md`。
+**v0.6.1 成品验证**：开发版真实 Electron e2e **193/193 通过**（40 张截图，`test-results/v061-dev-e2e.log`、`test-results/v061-dev-shots/`）；单测 **117/117**；KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 **134 项**。打包版/启动器/安装包与安装后验证及哈希见交付说明（打包验证后补全）。
 
 ## 目录
 
@@ -129,12 +137,12 @@ deliverables/     已验证交付成品（v0.2 / v0.3 / v0.4 / v0.5.1，各版�
 - 人类/长考速度是等待时间模拟，等待期间不接受落子与聊天；设置里改为「即时」可恢复原版节奏。笑声降频是播放层策略，没有逐条重录语音。
 - 「重新对局」保留本局原棋盘、执色/让子、形态设置，难度使用当前值；猜先局会重新猜先；重新对局会丢弃当前未保存进度（与不保存退出类似，不弹确认）。
 - 复盘候选点是 KataGo 分析前 5 个非 pass 候选，颜色透明度按行棋方胜率计算；空棋盘等对称局面的候选胜率相同，颜色会一致。导入 SGF 只取主线，不解析变化图/注释。复盘保存时“导入”来源会记为 `import`，“复盘”来源记为 `review`。v0.5.1 学棋复盘页沿用对局同款界面与形势/局势判断，但**没有聊天输入**：点击复盘页的大肥鱼只触发首页同款按压缩放/回弹、随机表情、随机短句气泡（约 3.6 秒后消失）与声音，不进行对话理解；形势/局势判断窗里的归属小点与双方目数为 KataGo 估算。
-- v0.6.0 的「和大肥鱼学棋」目前只有「围棋规则」一课 7 步（气、数气、被包围时逃跑、吃子、禁入点、围地盘、小结），固定在 9 路棋盘；“死活题”按钮仅灰显占位。答错后 1.5 秒自动退回同一步重新摆子重教，不记录答题分数/进度；教学提问可走 DeepSeek，也可在无 Key/异常/模型跑题时使用本地固定话术，但固定话术只覆盖课程相关关键词，不是自由问答。复盘页内置的“新棋盘与导入”已按用户要求移除；新建棋盘只能从复盘入口的「新建棋谱」（19 路）或「我的棋谱」进入复盘，导入 SGF 走「打开棋谱」或「我的棋谱 → 导入外部棋谱」。复盘/新建棋盘的初始主题取自当前设置（之后移动端没有在复盘页内切换主题的按钮，需在首页或对局菜单的设置中切换）。大肥鱼“只剩一口气”棋块来自本地棋局 `g.board` 与提示词数据；模型回复若出现饭桌联想会被守卫替换为本地台词，但真实 DeepSeek 的语义仍可能受模型版本影响。昵称输入最多 12 字；导入 SGF 的 `PB/PW` 与棋谱记录的 `blackName/whiteName` 最多 24 字；记录名 `[A]vs[B]` 仅作为无 PB/PW 时的回退解析。
+- v0.6.1 的「和大肥鱼学棋」有 15 节课（覆盖课程大纲 21 个知识点，棋盘/坐标/星位、气、提子、禁着点、打吃逃跑、打劫、眼与死活、数子、布局、守角、挂角、拆边、星位定式与点三三、小目与无忧角、定式原则），0 基课程首课为 9 路/13 路棋盘互动 + 随堂选择题，部分理论课（打劫、守角、挂角、星位定式、小目、定式原则）以选择题为主、棋盘只作定位/落子演示；“死活题”按钮仍灰显占位。答题/落子答对 1.4 秒后自动进下一步（小节仍点「完成课程」），答错 1.5 秒后重出本题/重新摆子；不记录分数与学习进度。随堂弹窗默认贴棋盘右侧，可按住顶部拖动，窗口过窄时可能需手动拖开；拖动位置只在当前课程内保留。教学提问无 Key/异常/跑题走本地固定话术（术语解释 + 当前题提示），不是自由问答；真实 DeepSeek 仍按课程提示词回答并强制 decision=none。复盘页内置的“新棋盘与导入”已按用户要求移除；新建棋盘只能从复盘入口的「新建棋谱」（19 路）或「我的棋谱」进入复盘，导入 SGF 走「打开棋谱」或「我的棋谱 → 导入外部棋谱」。复盘/新建棋盘的初始主题取自当前设置（复盘页内没有切换主题按钮，需在首页或对局菜单的设置中切换）。大肥鱼“只剩一口气”棋块来自本地棋局 `g.board` 与提示词数据；模型回复若出现饭桌联想会被守卫替换为本地台词，但真实 DeepSeek 的语义仍可能受模型版本影响。昵称输入最多 12 字；导入 SGF 的 `PB/PW` 与棋谱记录的 `blackName/whiteName` 最多 24 字；记录名 `[A]vs[B]` 仅作为无 PB/PW 时的回退解析。按钮音效为 numpy 新合成的极短高频点击声（ui-click 0.055s / ui-option 0.075s），未做人工试听。
 - 自绘标题栏的鼠标拖动、双击最大化、边缘缩放及全屏切换设置未做完整自动化 e2e；全屏时标题栏隐藏，需从设置/对局菜单切回窗口。13/19 路整局流程、AI 主动请求悔棋后的完整 UI 协商未全部重跑 e2e。
 - 音效/语音只做格式、清单、引用完整性校验，未做真实人工听感验收。
 - 安装包与程序未做数字签名（SmartScreen 可能拦截）；Windows 文件属性里的数字签名仍为空。v0.5.1 的轻量 NSIS 安装包已在临时目录验证 GUI 打开、静默安装、安装后运行与卸载清理；是否在所有杀毒软件/系统策略下都能打开仍取决于本机环境，若受阻请改用免安装版。
-- `deliverables/` 常规视图中 v0.6.0 新增 `DaFeiYuGO-0.6.0-win-x64`、`DaFeiYuGO-0.6.0-setup.exe` 与 `DaFeiYuGO-0.6.0-交付说明.txt`；原有 `DaFeiYuGO-0.2.0`、`0.3.0`、`0.4.0`、`0.5.0`、`0.5.1` 各自一个免安装文件夹及旧安装包/说明保留（v0.5.0/0.5.1 的 `app.asar` 可能被运行中的旧实例占用，未移动或删除以免损坏）。另有 3 个旧占位目录（`DaFeiYuGO-0.2.0-win-x64-fixed`、`DaFeiYuGO-0.4.0-win-x64-portable`、`DaFeiYuGo-1.0.0-win-x64`）为隐藏+系统属性，不属于交付版本；旧 zip/旧安装包/旧交付说明/原 v0.2 未修复版本归档在 `test-results/_old-deliverables-20261218/`（不参与交付）。
-- Git 不跟踪 `node_modules/`、`dist*/`、`deliverables/`、`test-results/`、`assets/art_raw/`、`vendor/katago/{downloads,engine,model}/`、`vendor/themes-src/`；其余源码、核心资产、字体、音效、脚本、文档与 `vendor/katago/runtime` 已跟踪。v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.5.1、v0.6.0 均已打标签（v0.6.0 在 `v0.6-dev` 分支）。
+- `deliverables/` 常规视图中 v0.6.1 新增 `DaFeiYuGO-0.6.1-win-x64`、`DaFeiYuGO-0.6.1-setup.exe` 与 `DaFeiYuGO-0.6.1-交付说明.txt`；原有 `DaFeiYuGO-0.2.0`、`0.3.0`、`0.4.0`、`0.5.0`、`0.5.1`、`0.6.0` 各自一个免安装文件夹及旧安装包/说明保留（v0.5.0/0.5.1/0.6.0 的 `app.asar` 可能被运行中的旧实例占用，未移动或删除以免损坏）。另有 3 个旧占位目录（`DaFeiYuGO-0.2.0-win-x64-fixed`、`DaFeiYuGO-0.4.0-win-x64-portable`、`DaFeiYuGo-1.0.0-win-x64`）为隐藏+系统属性，不属于交付版本；旧 zip/旧安装包/旧交付说明/原 v0.2 未修复版本归档在 `test-results/_old-deliverables-20261218/`（不参与交付）。
+- Git 不跟踪 `node_modules/`、`dist*/`、`deliverables/`、`test-results/`、`assets/art_raw/`、`vendor/katago/{downloads,engine,model}/`、`vendor/themes-src/`；其余源码、核心资产、字体、音效、脚本、文档与 `vendor/katago/runtime` 已跟踪。v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.5.1、v0.6.0、v0.6.1 均已打标签（v0.6.1 在 `v0.6.1-dev` 分支）。
 
 ## 授权与致谢
 

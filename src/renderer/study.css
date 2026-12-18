@@ -1831,3 +1831,19 @@ body.is-fullscreen .study-review .game-main {
 @media (max-width: 1100px) {
   .study-review .review-eval { width: 94%; }
 }
+
+/* ==========================================================================
+   v0.6.1 · 顶部返回键避开自绘标题栏拖动区，保证随时可点
+   ========================================================================== */
+.study-topbar {
+  padding-top: calc(var(--titlebar-h, 38px) + 8px);
+  min-height: calc(var(--titlebar-h, 38px) + 52px);
+}
+.study-back-btn,
+.study-topbar .st-btn,
+.study-game-back,
+.learn-exit-btn {
+  -webkit-app-region: no-drag;
+  position: relative;
+  z-index: 7;
+}

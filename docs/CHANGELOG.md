@@ -5,6 +5,36 @@
 
 ---
 
+## v0.6.1 — 2026-12-18（教学 UI/自动下一步/可拖动答题弹窗、顶部返回键、复盘导航落子声、15 节课程覆盖 21 知识点、清脆按钮音效）
+
+基于已打标签的 `v0.6.0`（提交 `309004d`，标签 `v0.6.0`）新建分支 `v0.6.1-dev`，按用户 5 项修改要求实现，版本号 **0.6.1**。历史标签与旧交付不改。
+
+### 主要改动
+1. **教学部分 UI 与流程**（`app.js` / `index.html` / `styles.css`）
+   - `#lesson-bar` 结构重排：`#btn-lesson-exit.lesson-exit-btn` 移到教学条最左（透明无边框、12px、低对比、SVG 左箭头 + “退出”，位于左上角并可被 `elementFromPoint` 命中）；右侧 `.lesson-bar-actions` 只保留 `#btn-lesson-next`（仅小结页显示「完成课程」）。`.lesson-step-title` 放大到 25px；`.lesson-instruction` 16.5px/1.58/600；教学模式下 `.chat-msg .bubble` 15.5px、AI 气泡加朱砂左边、`#speech-text` 17px，大肥鱼台词更醒目。
+   - **自动下一步**：`lessonSuccess()` 设 `phase='done'`, `busy=true`，写入正确反馈并 `playEffect('notify')`，1.4 秒后自动 `loadLessonStep(nextIndex)`；`updateLessonUI` 对 action 步隐藏 `#btn-lesson-next`（状态「答对啦」/说明「答对啦！马上自动进入下一步……」）；仅小结（`step.action===null`）显示「完成课程」，由 `advanceLesson` → `exitLesson(true,title)` 回到教程列表。`lessonFail` 仍 1.5 秒后重教同一步。
+   - **可拖动随堂弹窗**：`showLessonQuiz(step, token)` 在 body 创建 `#lesson-quiz`（`position:fixed; z-index:580`）：`.lesson-quiz-head`（“随堂提问”+“按住这里可以拖动”）、`.lesson-quiz-question`、`.lesson-quiz-options > .lesson-quiz-option[data-index]`。初始位置贴在棋盘右侧 `boardRect.right+18`（夹在视口内），不遮挡棋盘；拖动标题栏用 pointer 事件移动并夹在 `[10, innerWidth-w-10] × [46, innerHeight-h-10]`，位置记入 `state.lessonQuizPos`（同课重试沿用）。`answerLessonQuiz(index)` 禁用选项、正确加 `.is-correct`→`lessonSuccess(step,token,null,null)`、错误加 `.is-wrong`→`lessonFail(step,token,null,null)`；`removeLessonQuiz()` 在切步/退出/重试时移除弹窗与拖拽监听；`handleLessonPointClick` 对 quiz 步骤忽略棋盘点击，play 校验新增 `expectAtariAt`（落子后该组气数必须为 1）。
+2. **复盘导航音效**（`study.js`）
+   - `navigateReview(kind)` 记录 `navMove = state.moves[next-1]`，渲染后若 `navMove.move!=='pass'` 且颜色 B/W 则 `playReviewStoneSound(navMove.color, 0)`：点上一手/下一手/首手/末手切到有棋子的手数时播放对应落子声并更新 `#review-board.dataset.lastSound`；切到 0 手或停一手不播。
+3. **顶部返回键与拖动冲突**（`study.css`）
+   - `.study-topbar` 新增 `padding-top: calc(var(--titlebar-h,38px) + 8px); min-height: calc(var(--titlebar-h,38px) + 52px);`，把学棋/复盘/教程顶栏的返回按钮移到透明标题栏下方；`.study-back-btn/.study-topbar .st-btn/.study-game-back/.learn-exit-btn` 加 `-webkit-app-region:no-drag; position:relative; z-index:7;`。修复返回键与 `#app-titlebar`（z600，高 38px，drag 区）重叠导致偶尔点不到的问题；复盘页 `.game-main` 已让出标题栏，返回键保持可点。e2e 用中心点 `elementFromPoint` 对 `#btn-study-back/#btn-learn-back/#btn-review-back` 做命中与 top≥38 断言。
+4. **课程扩到 15 节，覆盖课程大纲 21 个知识点**（`src/main/lessons.js`、unit/e2e 更新）
+   - `COURSES` 15 节：`board-basics` 棋盘·坐标·星位（大纲 1-2）、`liberties` 气与数气（3）、`capture` 提子（4）、`forbidden` 禁着点（5）、`atari` 打吃与逃跑（6）、`ko` 打劫（7）、`eyes-life` 眼、活棋与双活（8-9）、`counting` 数子与胜负（10）、`opening` 布局：占角与星位（11-12）、`corner-defense` 守角：小飞·大飞·单关（13）、`approach` 挂角（14）、`extension` 拆边与拆二（15）、`star-joseki` 星位定式与点三三（16-18）、`komoku` 小目与无忧角（19-20）、`joseki-principles` 定式原则（21）。
+   - 新增 `quizStep` 生成 `action:{type:'quiz',question,options:[{text,correct}]}`；`summaryStep` 生成每课末尾 `summary`（action:null）。课程含棋盘识别/落子与概念选择题混合：气/斜线/共享气/堵气，提一子/提两子，禁着点与提子例外，制造打吃（`expectAtariAt`）、逃跑（`expectLibertiesAt+minLiberties`），真假眼（4 白占眼角假眼棋形）、数子与贴目、13 路星位/空角、13 路拆二 `(5,3)`、点三三 `(2,2)`、小目 `(3,2)/(2,3)` 等。`CONCEPT_LINES` 扩到全部主题；`localTutorReply` 术语查询给固定解释、题目给 `explain/tutorFallback`、饭桌跑题仍带回当前题目；`getLessonContext` 形状不变，首课回退 `board-basics`。
+   - `dialogue.js buildLessonChatSystemPrompt` 的课程内容改为取 `L.courseTitle/courseSummary`（不再写死旧 7 步概念），并允许「数子与胜负」课讲数子/贴目/胜负，仍禁悔棋/认输/请客/饭桌词。
+5. **按钮点击音效重合成**（`scripts/generate-sounds.py`、`assets/sounds/`）
+   - `synth_ui_click` 改为 0.055s 单颗高频短“嗒”：窄瞬态 2200–5200Hz（0.55ms 衰减）+ 1320/2640/3960Hz 极短模态，去掉低频击体与长尾，峰值 -8.5 dBFS（`ui-click.wav` 4,896 B）；`synth_ui_option` 改为 0.075s（2400–5600Hz 瞬态 0.70ms + 1568/3136Hz 短模态），峰值 -8.5 dBFS（`ui-option.wav` 6,660 B）；`SYNTHS` 时长同步更新，manifest 键名/文件名不变；`assets/sounds/README.md` 表格更新。其余音效与用户落子声确定性重生成后字节不变。
+
+### 开发版验证
+- `node --test test/unit`：**117/117 通过**（lessons 测试更新为 15 课/大纲覆盖/quiz 字段 + 全部 play 动作 GoGame 合法性；教学对话改用 `liberties`/气与数气）。
+- `node test/katago-smoke.js` PASS；`node test/deepseek-mock.js` PASS；`scripts/check-assets.py` **134 项通过**（新 ui-click/ui-option 时长/格式通过）。
+- 开发版完整 Electron e2e：**193/193 通过**，40 张截图（`test-results/v061-dev-e2e.log`、`test-results/v061-dev-shots/`，0 renderer console error）。新增覆盖：15 项课程可滚动列表；退出按钮透明小号且命中；引导字号 16.5/标题 25/气泡 15.5；答对无下一步自动进入下一题；`#lesson-quiz` 固定定位、不挡棋盘、grab 光标、拖动 (+10,+46) 生效且保持不遮棋盘；quiz 错答 `.is-wrong`+禁用+状态再试一次+1.5s 重出且位置保留；答对 `.is-correct`+自动切落子步并移除弹窗；落子后自动小结且仅显示「完成课程」；完成回列表 toast「气与数气」；复盘上一手/下一手落子声（黑/白）与三处返回键鼠标命中；原对局/复盘/棋谱/设置/昵称/打吃/主题等流程全部保留。
+
+### 待补交付验证（打包/安装后更新）
+- 打包版核心、启动器、安装包与安装后 e2e、哈希将记录在本节与 `deliverables/DaFeiYuGO-0.6.1-交付说明.txt` / README。
+
+---
+
 ## v0.6.0 — 2026-12-18（复盘去新棋盘/导入并同步主题/落子音效/短胜率条/括号昵称，打吃气紧信息，首页学棋入口与围棋规则互动课，开局帖优化）
 
 基于已打标签的 `v0.5.1`（提交 `56ed937`，标签 `v0.5.1`）新建分支 `v0.6-dev`，按用户 7 项更新要求实现，版本号 **0.6.0**。历史标签不变；旧 v0.5.1 的存档、棋谱与设置兼容。

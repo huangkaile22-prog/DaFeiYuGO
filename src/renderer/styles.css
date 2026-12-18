@@ -5555,3 +5555,240 @@ body.is-lesson .board-column {
   .lesson-bar { flex-wrap: wrap; }
   .lesson-bar-actions { width: 100%; justify-content: flex-end; }
 }
+
+/* ==========================================================================
+   v0.6.1 · 教学：弱化退出、放大引导与台词、随堂提问可拖动弹窗
+   ========================================================================== */
+
+.lesson-bar {
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 9px;
+  padding: 11px 14px 12px 8px;
+  border-left-width: 3px;
+  background-image: radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.62), transparent 55%), linear-gradient(180deg, rgba(255, 253, 247, 0.72), rgba(214, 190, 150, 0.28));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+}
+
+/* 退出教学：左上角、小号、低对比，不抢教学内容 */
+.lesson-exit-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin: 2px 0 0;
+  padding: 3px 6px 3px 1px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: rgba(68, 50, 34, 0.58);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  opacity: 0.82;
+  transition: color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lesson-exit-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.lesson-exit-btn:hover {
+  color: #7c2b21;
+  background: rgba(168, 55, 42, 0.08);
+  opacity: 1;
+}
+
+.lesson-exit-btn:focus-visible {
+  outline: 2px solid rgba(168, 55, 42, 0.55);
+  outline-offset: 2px;
+}
+
+.lesson-bar-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lesson-progress {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.lesson-step-title {
+  font-size: 25px;
+  letter-spacing: 0.05em;
+}
+
+.lesson-status {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lesson-instruction {
+  margin-top: 5px;
+  font-size: 16.5px;
+  line-height: 1.58;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #2d2117;
+}
+
+.lesson-bar-actions .btn-action {
+  height: 36px;
+  padding: 0 15px;
+  font-size: 14px;
+}
+
+/* 教学模式下的大肥鱼台词更醒目（聊天记录与气泡） */
+body.is-lesson .chat-log .chat-msg .bubble {
+  padding: 10px 14px;
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+body.is-lesson .chat-log .chat-msg--ai .bubble {
+  border-left: 2px solid rgba(168, 55, 42, 0.55);
+  background: linear-gradient(180deg, #fdf7ea 0%, #f3e6cc 100%);
+  color: #22190f;
+  box-shadow: 0 5px 13px rgba(0, 0, 0, 0.22);
+}
+body.is-lesson .chat-log .chat-name {
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  color: rgba(244, 225, 190, 0.9);
+}
+body.is-lesson .speech-bubble {
+  padding: 13px 16px 13px 36px;
+}
+body.is-lesson #speech-text {
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+/* 随堂提问：可拖动浮窗，初始贴在棋盘右侧，不遮挡棋盘 */
+.lesson-quiz {
+  position: fixed;
+  z-index: 580;
+  width: min(360px, calc(100vw - 32px));
+  padding: 0 0 14px;
+  border: 1px solid rgba(72, 50, 30, 0.42);
+  border-left: 4px solid var(--cinnabar, #a8372a);
+  border-radius: 3px;
+  background-color: #f6ecd8;
+  background-image: radial-gradient(120% 90% at 8% 0%, rgba(255, 253, 247, 0.8), rgba(255, 253, 247, 0) 55%), linear-gradient(180deg, #f8f0e0 0%, #ecdfc6 100%);
+  color: var(--ink-800, #2a2119);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  font-family: var(--font-body);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lesson-quiz.is-dragging {
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.52);
+  cursor: grabbing;
+}
+
+.lesson-quiz-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 13px 8px;
+  border-bottom: 1px solid rgba(72, 50, 30, 0.16);
+  cursor: grab;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+.lesson-quiz.is-dragging .lesson-quiz-head { cursor: grabbing; }
+
+.lesson-quiz-kicker {
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  color: var(--ink-900, #1a140f);
+}
+
+.lesson-quiz-drag-hint {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: rgba(90, 72, 54, 0.56);
+  white-space: nowrap;
+}
+
+.lesson-quiz-question {
+  margin: 11px 14px 10px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: #2b2016;
+  overflow-wrap: anywhere;
+}
+
+.lesson-quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 14px;
+}
+
+.lesson-quiz-option {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(72, 50, 30, 0.28);
+  border-radius: 3px;
+  background: rgba(255, 252, 245, 0.62);
+  color: #2b2118;
+  font-family: var(--font-body);
+  font-size: 14.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+
+.lesson-quiz-option:hover:not(:disabled) {
+  border-color: rgba(168, 55, 42, 0.55);
+  background: rgba(255, 250, 240, 0.95);
+}
+
+.lesson-quiz-option:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.lesson-quiz-option:focus-visible {
+  outline: 2px solid rgba(168, 55, 42, 0.55);
+  outline-offset: 2px;
+}
+
+.lesson-quiz-option:disabled { cursor: default; opacity: 0.72; }
+.lesson-quiz-option.is-wrong,
+.lesson-quiz-option.is-wrong:disabled {
+  border-color: var(--cinnabar, #a8372a);
+  background: rgba(168, 55, 42, 0.12);
+  color: #7c2b21;
+  opacity: 1;
+}
+.lesson-quiz-option.is-correct,
+.lesson-quiz-option.is-correct:disabled {
+  border-color: #4f8f5b;
+  background: rgba(79, 143, 91, 0.16);
+  color: #245c31;
+  opacity: 1;
+}
+
+@media (max-height: 760px) {
+  .lesson-bar { padding: 8px 11px 9px 6px; }
+  .lesson-step-title { font-size: 21px; }
+  .lesson-instruction { margin-top: 3px; font-size: 15px; }
+}

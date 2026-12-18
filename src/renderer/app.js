@@ -70,7 +70,7 @@
 
   const state = {
     api: null,
-    info: { version: '0.6.0' },
+    info: { version: '0.6.1' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
@@ -94,7 +94,7 @@
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
     aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0, aiDelayPlannedMs: 0,
-    lesson: null, lessonTimer: null, lessonToken: 0, lessonLastCourse: '',
+    lesson: null, lessonTimer: null, lessonToken: 0, lessonLastCourse: '', lessonQuizPos: null,
   };
   const el = {};
   let saveTimer = null;
@@ -347,6 +347,7 @@
   }
 
   // ------------------------------------------------------------------ 教学模式：围棋规则（课程数据在 src/main/lessons.js）
+  let lessonQuizDragCleanup = null;
   function lessonModule() { return window.DafeiyuLessons || null; }
   function lessonCourse() {
     const mod = lessonModule(); const L = state.lesson;
@@ -383,6 +384,8 @@
     state.analysis = null; state.analysisBusy = false; state.analysisPos = null;
     state.settingsOpen = false; state.draft = null;
     state.lessonLastCourse = course.id;
+    state.lessonQuizPos = null;
+    removeLessonQuiz();
     state.lesson = { courseId: course.id, stepIndex: 0, phase: 'intro', busy: true, marks: [], autoQueue: [], autoIndex: 0, attempt: 0 };
     state.lessonToken++;
     state.chatLog = []; state.recentLines = []; state.lastGreeting = '';
@@ -399,7 +402,7 @@
   }
   function exitLesson(completed, courseTitle) {
     const prevL = state.lesson;
-    clearLessonTimer(); state.lessonToken++; state.lesson = null;
+    clearLessonTimer(); removeLessonQuiz(); state.lessonToken++; state.lesson = null; state.lessonQuizPos = null;
     document.body.classList.remove('is-lesson');
     const bar = $('lesson-bar'); if (bar) bar.hidden = true;
     invalidateAsync(); hideAnalysis(); hideResultOverlay(); closeGameMenu(false);
@@ -420,31 +423,41 @@
     bar.hidden = false;
     const course = lessonCourse(); const step = lessonStep();
     const total = course && Array.isArray(course.steps) ? course.steps.length : 0;
+    const action = step && step.action ? step.action : null;
+    const isQuiz = !!(action && action.type === 'quiz');
+    const isSummary = !action;
     setText($('lesson-progress'), '第 ' + (L.stepIndex + 1) + ' / ' + total + ' 步');
     setText($('lesson-step-title'), step ? step.title : '');
     let instruction = '';
     let status = '';
     if (L.phase === 'wrong') {
-      instruction = '退回刚才的位置，再听一遍提示。';
+      instruction = isQuiz ? '选项不对，看看提示，再选一次。' : '退回刚才的位置，再听一遍提示。';
       status = '再试一次';
+    } else if (L.phase === 'done') {
+      if (isSummary) {
+        instruction = '这一课学完啦。看完小结就点「完成课程」回到教程。';
+        status = '完成';
+      } else {
+        instruction = '答对啦！马上自动进入下一步……';
+        status = '答对啦';
+      }
     } else if (L.phase === 'intro' || L.busy) {
       instruction = '看大肥鱼落子，先听她讲……';
       status = '讲解中';
     } else if (L.phase === 'await') {
-      instruction = step && step.question ? step.question : '看棋盘上的提示，点棋盘作答。';
-      status = '轮到你了';
-    } else {
-      instruction = L.stepIndex >= total - 1 ? '这一课学完啦，点「完成课程」回到教程。' : '这一步做对了，点「下一步」继续。';
-      status = '完成';
+      instruction = isQuiz
+        ? ((action.question || step.question) ? (action.question || step.question) : '在弹窗里选择答案。')
+        : (step && step.question ? step.question : '看棋盘上的提示，点棋盘作答。');
+      status = isQuiz ? '请选择答案' : '轮到你了';
     }
     setText($('lesson-instruction'), instruction);
     setText($('lesson-status'), status);
     const next = $('btn-lesson-next');
     if (next) {
-      const showNext = L.phase === 'done' && !L.busy;
+      const showNext = !!(L.phase === 'done' && !L.busy && isSummary);
       next.hidden = !showNext;
       next.disabled = !showNext;
-      next.textContent = L.stepIndex >= total - 1 ? '完成课程' : '下一步';
+      next.textContent = '完成课程';
     }
   }
   function groupLibertiesAt(g, sx, sy) {
@@ -479,6 +492,105 @@
       if (b) b.classList.add(m.cls || 'is-lesson-good');
     });
   }
+  function removeLessonQuiz() {
+    if (lessonQuizDragCleanup) { try { lessonQuizDragCleanup(); } catch (e) { /* ignore */ } lessonQuizDragCleanup = null; }
+    const el = $('lesson-quiz'); if (el) el.remove();
+  }
+  function bindLessonQuizDrag(box, head) {
+    let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    const onMove = (ev) => {
+      if (!dragging) return;
+      const w = box.offsetWidth, h = box.offsetHeight;
+      const left = Math.max(10, Math.min(ox + ev.clientX - sx, window.innerWidth - w - 10));
+      const top = Math.max(46, Math.min(oy + ev.clientY - sy, window.innerHeight - h - 10));
+      box.style.left = left + 'px'; box.style.top = top + 'px';
+      state.lessonQuizPos = { left: left, top: top };
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      box.classList.remove('is-dragging');
+    };
+    const onDown = (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      dragging = true; sx = ev.clientX; sy = ev.clientY; ox = box.offsetLeft; oy = box.offsetTop;
+      box.classList.add('is-dragging');
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      ev.preventDefault();
+    };
+    head.addEventListener('pointerdown', onDown);
+    lessonQuizDragCleanup = () => {
+      onUp();
+      try { head.removeEventListener('pointerdown', onDown); } catch (e) { /* ignore */ }
+    };
+  }
+  function showLessonQuiz(step, token) {
+    removeLessonQuiz();
+    const action = step && step.action;
+    if (!action || action.type !== 'quiz' || !Array.isArray(action.options) || !action.options.length) return;
+    const box = document.createElement('div');
+    box.id = 'lesson-quiz';
+    box.className = 'lesson-quiz';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', '随堂提问');
+    const head = document.createElement('div');
+    head.className = 'lesson-quiz-head';
+    const kicker = document.createElement('span'); kicker.className = 'lesson-quiz-kicker'; kicker.textContent = '随堂提问';
+    const hint = document.createElement('span'); hint.className = 'lesson-quiz-drag-hint'; hint.textContent = '按住这里可以拖动';
+    head.appendChild(kicker); head.appendChild(hint);
+    const question = document.createElement('p');
+    question.className = 'lesson-quiz-question';
+    question.textContent = action.question || step.question || '请选择答案';
+    box.appendChild(head); box.appendChild(question);
+    const opts = document.createElement('div'); opts.className = 'lesson-quiz-options';
+    action.options.forEach((option, index) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lesson-quiz-option';
+      btn.dataset.index = String(index);
+      btn.textContent = option && option.text ? option.text : '';
+      btn.addEventListener('click', () => answerLessonQuiz(index));
+      opts.appendChild(btn);
+    });
+    box.appendChild(opts);
+    document.body.appendChild(box);
+    const boardEl = $('board');
+    const br = boardEl ? boardEl.getBoundingClientRect() : null;
+    const w = box.offsetWidth || 340, h = box.offsetHeight || 220;
+    let left, top;
+    if (state.lessonQuizPos) {
+      left = state.lessonQuizPos.left; top = state.lessonQuizPos.top;
+    } else if (br && br.width > 0) {
+      left = Math.round(br.right + 18);
+      top = Math.round(Math.min(br.top + 24, window.innerHeight - h - 16));
+    } else {
+      left = window.innerWidth - w - 22; top = 92;
+    }
+    left = Math.max(10, Math.min(left, window.innerWidth - w - 10));
+    top = Math.max(46, Math.min(top, window.innerHeight - h - 10));
+    box.style.left = left + 'px'; box.style.top = top + 'px';
+    state.lessonQuizPos = { left: left, top: top };
+    bindLessonQuizDrag(box, head);
+  }
+  function answerLessonQuiz(index) {
+    const L = state.lesson;
+    if (!L || L.phase !== 'await' || L.busy) return;
+    const step = lessonStep();
+    if (!step || !step.action || step.action.type !== 'quiz') return;
+    const option = step.action.options && step.action.options[index];
+    if (!option) return;
+    const token = state.lessonToken;
+    const buttons = qsa('#lesson-quiz .lesson-quiz-option');
+    buttons.forEach((b) => { b.disabled = true; });
+    if (buttons[index]) buttons[index].classList.add(option.correct ? 'is-correct' : 'is-wrong');
+    if (option.correct) lessonSuccess(step, token, null, null);
+    else lessonFail(step, token, null, null);
+  }
   function lessonTeachStep(token) {
     if (!state.lesson || token !== state.lessonToken) return;
     const L = state.lesson; const step = lessonStep();
@@ -495,6 +607,7 @@
     updateLessonUI();
     renderAllGame();
     renderLessonHighlights();
+    if (step.action && step.action.type === 'quiz') showLessonQuiz(step, token);
   }
   function lessonAutoNext(token) {
     if (!state.lesson || token !== state.lessonToken) return;
@@ -524,6 +637,7 @@
     const step = mod.getStep(course, index);
     if (!step) return;
     clearLessonTimer();
+    removeLessonQuiz();
     state.lessonToken++;
     const token = state.lessonToken;
     L.stepIndex = index; L.phase = 'intro'; L.busy = true; L.marks = []; L.attempt = 0;
@@ -559,8 +673,8 @@
   function lessonSuccess(step, token, x, y) {
     if (!state.lesson || token !== state.lessonToken) return;
     const L = state.lesson;
-    L.phase = 'done'; L.busy = false;
-    L.marks = [{ x: x, y: y, cls: 'is-lesson-good' }];
+    L.phase = 'done'; L.busy = true;
+    L.marks = (Number.isInteger(x) && Number.isInteger(y)) ? [{ x: x, y: y, cls: 'is-lesson-good' }] : [];
     const lines = Array.isArray(step.correct) ? step.correct : [];
     for (const line of lines) pushChatEntry('ai', line);
     if (lines.length) state.speech = lines[lines.length - 1];
@@ -569,12 +683,22 @@
     updateLessonUI();
     renderAllGame();
     renderLessonHighlights();
+    clearLessonTimer();
+    const nextIndex = L.stepIndex + 1;
+    state.lessonTimer = setTimeout(() => {
+      state.lessonTimer = null;
+      if (!state.lesson || token !== state.lessonToken) return;
+      const course = lessonCourse();
+      if (!course) return;
+      if (nextIndex >= course.steps.length) { exitLesson(true, course.title); return; }
+      loadLessonStep(nextIndex);
+    }, 1400);
   }
   function lessonFail(step, token, x, y) {
     if (!state.lesson || token !== state.lessonToken) return;
     const L = state.lesson;
     L.phase = 'wrong'; L.busy = true;
-    L.marks = [{ x: x, y: y, cls: 'is-lesson-bad' }];
+    L.marks = (Number.isInteger(x) && Number.isInteger(y)) ? [{ x: x, y: y, cls: 'is-lesson-bad' }] : [];
     const lines = Array.isArray(step.wrong) && step.wrong.length ? step.wrong : ['不对哦。我们退回刚才的位置，再看一遍。'];
     const line = lines[Math.min(L.attempt || 0, lines.length - 1)];
     L.attempt = (L.attempt || 0) + 1;
@@ -599,6 +723,7 @@
     if (!step || !g) return;
     const action = step.action;
     if (!action) return;
+    if (action.type === 'quiz') return;
     const token = state.lessonToken;
     const targets = Array.isArray(action.targets) ? action.targets : [];
     const isTarget = targets.some((t) => t && t[0] === x && t[1] === y);
@@ -619,6 +744,11 @@
         const minLibs = Number(action.minLiberties) || 2;
         for (const cp of action.expectLibertiesAt) {
           if (groupLibertiesAt(g, cp[0], cp[1]) < minLibs) { ok = false; break; }
+        }
+      }
+      if (ok && Array.isArray(action.expectAtariAt)) {
+        for (const cp of action.expectAtariAt) {
+          if (groupLibertiesAt(g, cp[0], cp[1]) !== 1) { ok = false; break; }
         }
       }
       if (ok) {
@@ -2509,7 +2639,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-      if (info) { state.info = { version: info.version || '0.6.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+      if (info) { state.info = { version: info.version || '0.6.1' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         state.savedGame = saved || null;
         if (manifests) {
