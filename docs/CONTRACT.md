@@ -587,4 +587,4 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 
 ### 22.7 测试/验收（v0.6.1）
 - 单测仍 `node --test test/unit` 117 项全部通过（lessons 测试更新为 15 课/大纲覆盖/quiz 字段 + 全部 play 动作 GoGame 合法性；教学对话测试改用 liberties/气与数气）。KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 134 项。
-- e2e `test/electron-smoke.js` v0.6.1 共 **193 项**、40 张截图；开发版、打包核心、启动器、安装后均需 193/193；新增覆盖见 §22.2-22.6，其余 v0.6.0 对局/复盘/记录流程保留。版本与交付目录为 `0.6.1` / `DaFeiYuGO-0.6.1-win-x64` / `DaFeiYuGO-0.6.1-setup.exe` / `deliverables/DaFeiYuGO-0.6.1-交付说明.txt`；旧交付与历史标签保留。
+- e2e `test/electron-smoke.js` v0.6.1 共 **193 项**、40 张截图；开发版、打包核心、启动器、安装后均 **193/193 通过**（`test-results/v061-dev-e2e.log`、`v061-pack-log.txt`、`v061-wrapper-log.txt`、`v061-installed-log.txt`），新增覆盖见 §22.2-22.6，其余 v0.6.0 对局/复盘/记录流程保留。版本与交付目录为 `0.6.1` / `DaFeiYuGO-0.6.1-win-x64`（93 文件）/ `DaFeiYuGO-0.6.1-setup.exe`（183,642,129 B）/ `deliverables/DaFeiYuGO-0.6.1-交付说明.txt`；旧交付与历史标签保留。安装向导、静默安装/卸载已验证（94 文件→卸载清空）；SHA-256：setup `CD20482F2AAC5C8E85C6FC8463C0BC6EEA313B31825E698E94CC79EAFE618BBD`，核心 `C937BA0A09F2F59E63B7D66EBC2A68E47F8E02CF3C7CDC5AA32B91BDDB4E4E85`，启动器 `1BA877A72A74158ACF7EEC529E0F0BC0C82B79C288C9606FEA97A116B681CAAF`。

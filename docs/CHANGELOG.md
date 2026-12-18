@@ -30,8 +30,11 @@
 - `node test/katago-smoke.js` PASS；`node test/deepseek-mock.js` PASS；`scripts/check-assets.py` **134 项通过**（新 ui-click/ui-option 时长/格式通过）。
 - 开发版完整 Electron e2e：**193/193 通过**，40 张截图（`test-results/v061-dev-e2e.log`、`test-results/v061-dev-shots/`，0 renderer console error）。新增覆盖：15 项课程可滚动列表；退出按钮透明小号且命中；引导字号 16.5/标题 25/气泡 15.5；答对无下一步自动进入下一题；`#lesson-quiz` 固定定位、不挡棋盘、grab 光标、拖动 (+10,+46) 生效且保持不遮棋盘；quiz 错答 `.is-wrong`+禁用+状态再试一次+1.5s 重出且位置保留；答对 `.is-correct`+自动切落子步并移除弹窗；落子后自动小结且仅显示「完成课程」；完成回列表 toast「气与数气」；复盘上一手/下一手落子声（黑/白）与三处返回键鼠标命中；原对局/复盘/棋谱/设置/昵称/打吃/主题等流程全部保留。
 
-### 待补交付验证（打包/安装后更新）
-- 打包版核心、启动器、安装包与安装后 e2e、哈希将记录在本节与 `deliverables/DaFeiYuGO-0.6.1-交付说明.txt` / README。
+### 打包/启动器/安装与最终验证
+- 打包版核心（`deliverables\DaFeiYuGO-0.6.1-win-x64\DafeiyuGo-core.exe`，186,416,128 B，文件版本 0.6.1.0，交付目录 93 个文件）：**193/193 通过**，40 张截图（`test-results/v061-pack-log.txt` 20,653 B、`v061-pack-shots/`）。
+- 启动器（`大肥鱼GO.exe`，131,072 B，强制 `ELECTRON_RUN_AS_NODE=1` 验证）：成功拉起核心并 **193/193 通过**，40 张截图，核心进程全部退出（`test-results/v061-wrapper-log.txt` 20,651 B、`v061-wrapper-shots/`）。
+- 安装包 `deliverables\DaFeiYuGO-0.6.1-setup.exe`（183,642,129 B，文件版本 0.6.1.0）：安装向导可打开（标题「安装 大肥鱼GO」）；静默安装退出码 0（安装目录 94 个文件、核心 0.6.1.0、桌面快捷方式、开始菜单文件夹「大肥鱼GO」与卸载快捷方式、HKCU 卸载项 DisplayVersion 0.6.1 均齐全）；安装后核心 e2e **193/193 通过**，40 张截图（`test-results/v061-installed-log.txt` 20,652 B、`v061-installed-shots/`）；静默卸载退出码 0 后安装目录、桌面快捷方式、开始菜单文件夹和对应卸载注册表项全部清除。
+- SHA-256：安装包 `CD20482F2AAC5C8E85C6FC8463C0BC6EEA313B31825E698E94CC79EAFE618BBD`；核心 `C937BA0A09F2F59E63B7D66EBC2A68E47F8E02CF3C7CDC5AA32B91BDDB4E4E85`；启动器 `1BA877A72A74158ACF7EEC529E0F0BC0C82B79C288C9606FEA97A116B681CAAF`。开发版、打包版核心、启动器、安装后 e2e 全部 **193/193、40 张截图**。
 
 ---
 
