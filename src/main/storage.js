@@ -48,6 +48,13 @@ const THEMES = new Set(['classic', 'woodstone', 'cartoon', 'subdued', 'baduktv',
 const BACKGROUNDS = new Set(['golden-bay', 'morning-sails', 'rainy-bay', 'moon-lighthouse', 'quiet-dojo', 'lotus-garden', 'snow-fireplace', 'cloud-cafe']);
 const WINDOW_MODES = new Set(['window', 'fullscreen', 'frameless']);
 const RESOLUTIONS = new Set(['1360x860', '1280x720', '1600x900', '1920x1080']);
+const RECORD_SOURCES = new Set(['game', 'review', 'import']);
+const RECORD_SIZES = new Set([9, 13, 19]);
+const RECORD_MAX_COUNT = 300;
+const RECORD_MAX_MOVES = 1000;
+const RECORD_MAX_STONES = 25;
+const RECORD_MAX_NAME = 60;
+const GTP_COLUMNS = 'ABCDEFGHJKLMNOPQRST';
 
 function safeErrorMessage(err, fallback) {
   const msg = String((err && err.message) || err || fallback || '未知错误')
@@ -101,6 +108,134 @@ function maskApiKey(key) {
   return '••••' + key.slice(-4);
 }
 
+// ---------------------------------------------------------------------------
+// 棋谱库（records.json）校验/清洗辅助
+// ---------------------------------------------------------------------------
+
+function isPlainObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function normalizeGtpMove(raw, boardSize) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s) return null;
+  if (s.toLowerCase() === 'pass') return 'pass';
+  const m = /^([A-Za-z])(\d{1,2})$/.exec(s);
+  if (!m) return null;
+  const col = GTP_COLUMNS.indexOf(m[1].toUpperCase());
+  const row = Number(m[2]);
+  if (col < 0 || col >= boardSize || !Number.isInteger(row) || row < 1 || row > boardSize) return null;
+  return GTP_COLUMNS.charAt(col) + String(row);
+}
+
+function isValidRecordId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 120 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+function sanitizeRecordData(record, existing, stored) {
+  if (!isPlainObject(record)) return { ok: false, error: '棋谱数据无效' };
+  if (!Number.isInteger(record.boardSize) || !RECORD_SIZES.has(record.boardSize)) {
+    return { ok: false, error: '棋盘大小必须是 9、13 或 19' };
+  }
+  const boardSize = record.boardSize;
+
+  let komi;
+  if (record.komi === undefined || record.komi === null || (typeof record.komi === 'string' && !record.komi.trim())) {
+    komi = 7.5;
+  } else {
+    komi = Number(record.komi);
+    if (!Number.isFinite(komi)) komi = 7.5;
+  }
+  komi = Math.max(0, Math.min(50, komi));
+
+  let name = record.name === undefined || record.name === null ? '' : String(record.name);
+  name = name.replace(/\s+/g, ' ').trim();
+  name = Array.from(name).slice(0, RECORD_MAX_NAME).join('');
+  if (!name) name = '未命名棋谱';
+
+  const source = RECORD_SOURCES.has(record.source) ? record.source : 'review';
+
+  const stones = [];
+  if (Array.isArray(record.initialStones)) {
+    const seen = new Set();
+    for (const s of record.initialStones) {
+      if (stones.length >= RECORD_MAX_STONES) break;
+      if (!isPlainObject(s)) continue;
+      if (s.color !== 'B' && s.color !== 'W') continue;
+      if (!Number.isInteger(s.x) || !Number.isInteger(s.y)) continue;
+      if (s.x < 0 || s.y < 0 || s.x >= boardSize || s.y >= boardSize) continue;
+      const key = s.x + ',' + s.y;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      stones.push({ color: s.color, x: s.x, y: s.y });
+    }
+  }
+
+  let movesInput;
+  if (record.moves === undefined || record.moves === null) movesInput = [];
+  else if (Array.isArray(record.moves)) movesInput = record.moves;
+  else return { ok: false, error: 'moves 必须是数组' };
+  const moves = [];
+  const moveLimit = Math.min(movesInput.length, RECORD_MAX_MOVES);
+  for (let i = 0; i < moveLimit; i++) {
+    const m = movesInput[i];
+    if (!isPlainObject(m)) return { ok: false, error: '第 ' + (i + 1) + ' 手数据无效' };
+    if (m.color !== 'B' && m.color !== 'W') {
+      return { ok: false, error: '第 ' + (i + 1) + ' 手颜色必须是 B 或 W' };
+    }
+    const normalized = normalizeGtpMove(m.move, boardSize);
+    if (!normalized) {
+      return { ok: false, error: '第 ' + (i + 1) + ' 手着法非法：' + String(m.move) };
+    }
+    const move = { color: m.color, move: normalized };
+    if (
+      normalized !== 'pass' &&
+      Number.isInteger(m.x) &&
+      Number.isInteger(m.y) &&
+      m.x >= 0 && m.y >= 0 && m.x < boardSize && m.y < boardSize
+    ) {
+      move.x = m.x;
+      move.y = m.y;
+    }
+    moves.push(move);
+  }
+
+  let result = null;
+  if (isPlainObject(record.result)) {
+    try {
+      const cloned = cloneJson(record.result);
+      if (isPlainObject(cloned)) result = cloned;
+    } catch {
+      result = null;
+    }
+  }
+
+  const createdNum = Number(record.createdAt);
+  let createdAt;
+  if (Number.isFinite(createdNum) && createdNum > 0) createdAt = Math.trunc(createdNum);
+  else if (existing && Number.isFinite(existing.createdAt) && existing.createdAt > 0) createdAt = existing.createdAt;
+  else createdAt = stored ? 0 : Date.now();
+
+  return {
+    ok: true,
+    data: {
+      name,
+      createdAt,
+      source,
+      boardSize,
+      komi,
+      initialStones: stones,
+      moves,
+      result
+    }
+  };
+}
+
 class Store {
   /**
    * @param {object} options
@@ -117,6 +252,7 @@ class Store {
     this.settingsPath = path.join(this.dir, 'settings.json');
     this.secretsPath = path.join(this.dir, 'secrets.json');
     this.savegamePath = path.join(this.dir, 'savegame.json');
+    this.recordsPath = path.join(this.dir, 'records.json');
 
     this._initError = null;
     try {
@@ -433,6 +569,117 @@ class Store {
       if (err && err.code === 'ENOENT') return { ok: true };
       return { ok: false, error: '清除存档失败：' + safeErrorMessage(err) };
     }
+  }
+
+  // ------------------------------------------------------------------ 棋谱库
+
+  _readRecords() {
+    let parsed;
+    try {
+      parsed = JSON.parse(fs.readFileSync(this.recordsPath, 'utf8'));
+    } catch {
+      return [];
+    }
+    let rawList;
+    if (Array.isArray(parsed)) rawList = parsed;
+    else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.records)) rawList = parsed.records;
+    else return [];
+
+    const out = [];
+    for (const raw of rawList) {
+      if (!isPlainObject(raw)) continue;
+      const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+      if (!isValidRecordId(id)) continue;
+      const cleaned = sanitizeRecordData(raw, null, true);
+      if (!cleaned.ok) continue;
+      out.push({ id, ...cleaned.data });
+    }
+    if (out.length <= RECORD_MAX_COUNT) return out;
+
+    // 文件被手工写入超过上限时，按新到旧保留最新 300 条，同时维持原插入顺序。
+    const indexed = out.map((record, index) => ({ record, index }));
+    indexed.sort((a, b) => b.record.createdAt - a.record.createdAt || b.index - a.index);
+    const keep = new Set(indexed.slice(0, RECORD_MAX_COUNT).map((item) => item.index));
+    return out.filter((record, index) => keep.has(index));
+  }
+
+  _writeRecords(list) {
+    this._atomicWrite(this.recordsPath, JSON.stringify(list, null, 2));
+  }
+
+  /** 新到旧排序的棋谱数组（深拷贝）。 */
+  listRecords() {
+    const list = this._readRecords();
+    const indexed = list.map((record, index) => ({ record, index }));
+    indexed.sort((a, b) => b.record.createdAt - a.record.createdAt || b.index - a.index);
+    return indexed.map((item) => cloneJson(item.record));
+  }
+
+  /** 保存/更新棋谱。成功 → {ok:true, record}；非法或写入失败 → {ok:false, error}。 */
+  saveRecord(record) {
+    if (!isPlainObject(record)) return { ok: false, error: '棋谱数据无效' };
+    const list = this._readRecords();
+    let rawId = typeof record.id === 'string' ? record.id.trim() : '';
+    if (rawId && !isValidRecordId(rawId)) rawId = '';
+    const existingIndex = rawId ? list.findIndex((item) => item.id === rawId) : -1;
+    const existing = existingIndex >= 0 ? list[existingIndex] : null;
+    const cleaned = sanitizeRecordData(record, existing, false);
+    if (!cleaned.ok) return { ok: false, error: cleaned.error };
+
+    let id = rawId;
+    if (!id) {
+      if (existing) {
+        id = existing.id;
+      } else {
+        do {
+          id = 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8).padEnd(6, '0');
+        } while (list.some((item) => item.id === id));
+      }
+    }
+    const saved = { id, ...cleaned.data };
+
+    if (existing) {
+      list[existingIndex] = saved;
+    } else {
+      // “新存先删最旧”：超限时始终移出现有最旧记录，再追加本次新记录。
+      while (list.length >= RECORD_MAX_COUNT) {
+        let oldestIndex = 0;
+        for (let i = 1; i < list.length; i++) {
+          if (list[i].createdAt < list[oldestIndex].createdAt) oldestIndex = i;
+        }
+        list.splice(oldestIndex, 1);
+      }
+      list.push(saved);
+    }
+
+    try {
+      this._writeRecords(list);
+    } catch (err) {
+      return { ok: false, error: '保存棋谱失败：' + safeErrorMessage(err) };
+    }
+    return { ok: true, record: cloneJson(saved) };
+  }
+
+  /** 按 id 取棋谱（深拷贝）；不存在/损坏返回 null。 */
+  getRecord(id) {
+    if (typeof id !== 'string' || !id) return null;
+    const found = this._readRecords().find((record) => record.id === id);
+    return found ? cloneJson(found) : null;
+  }
+
+  /** 删除棋谱；不存在或写入失败返回 {ok:false,error}。 */
+  deleteRecord(id) {
+    if (typeof id !== 'string' || !id) return { ok: false, error: '棋谱不存在' };
+    const list = this._readRecords();
+    const index = list.findIndex((record) => record.id === id);
+    if (index < 0) return { ok: false, error: '棋谱不存在' };
+    list.splice(index, 1);
+    try {
+      this._writeRecords(list);
+    } catch (err) {
+      return { ok: false, error: '删除棋谱失败：' + safeErrorMessage(err) };
+    }
+    return { ok: true };
   }
 }
 

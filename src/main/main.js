@@ -393,6 +393,36 @@ function registerIpc() {
     }
   });
 
+  // v0.5 棋谱库（只操作本地 records.json，不涉及 API Key / 网络）
+  ipcMain.handle('records:list', () => {
+    try {
+      return store.listRecords();
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('records:save', (_event, record) => {
+    try {
+      return store.saveRecord(record);
+    } catch (err) {
+      return { ok: false, error: safeError(err) };
+    }
+  });
+  ipcMain.handle('records:get', (_event, id) => {
+    try {
+      return store.getRecord(id);
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('records:delete', (_event, id) => {
+    try {
+      return store.deleteRecord(id);
+    } catch (err) {
+      return { ok: false, error: safeError(err) };
+    }
+  });
+
   ipcMain.handle('engine:status', () => scanEngineState());
 
   ipcMain.handle('engine:analyze', async (_event, req) => {
