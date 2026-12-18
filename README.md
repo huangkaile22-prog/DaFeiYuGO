@@ -147,7 +147,7 @@ npm run dist              # （历史）electron-builder 模板；v0.5+ 实际�
 ```
 
 **本地验证（v0.6.1 发布时）**：单测 117/117；KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；真实 Electron e2e 193 项通过（开发版、打包版核心、启动器与安装后均验证过，成品与日志不入库）。
-**本地验证（v0.7.0，2026-12-18）**：单测 161/161；真实 KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；资产自检 134 项；真实 Electron e2e **234/234、49 张截图**（开发版、打包版核心、启动器、安装后分别通过）。e2e 可用 `DAFEIYU_TEST_DIR`、`DAFEIYU_SHOT_DIR`、`DAFEIYU_TEST_EXPORT_DIR`、`DAFEIYU_TEST_LOGS_DIR` 指定临时数据/截图/SGF 导出/日志导出目录（均在 `--smoke-test` 下生效）。测试默认不访问真实 DeepSeek；仅测试 mock 更新状态，不实际下载更新包；真实 GitHub Release 检查在发布后单独验证。**本机环境注意**：DSH 工作区目录带 Low integrity 标签，直接运行工作区里的 NSIS 安装包会继承 Low IL，无法写 HKCU/升级；测试时把安装包复制到普通 `%TEMP%`（Medium）再运行（新交付物也已将完整性标签设为 Medium）。这不是安装包逻辑问题；应用内更新由主进程 `spawn` 执行安装包。e2e 默认使用「人类」落子速度，会真实等待 1–5 秒让 AI 应手。
+**本地验证（v0.7.0，2026-12-18）**：单测 161/161；真实 KataGo 冒烟 PASS；DeepSeek 本地 mock PASS；资产自检 134 项；真实 Electron e2e **234/234、49 张截图**（开发版、打包版核心、启动器、安装后分别通过）。e2e 可用 `DAFEIYU_TEST_DIR`、`DAFEIYU_SHOT_DIR`、`DAFEIYU_TEST_EXPORT_DIR`、`DAFEIYU_TEST_LOGS_DIR` 指定临时数据/截图/SGF 导出/日志导出目录（均在 `--smoke-test` 下生效）；更新面板各状态用仅测试钩子覆盖，不实际下载。**发布后真实检查**：Updater 以 0.6.1 查询成功返回 0.7.0/184,043,900 B/正确 SHA-256，以 0.7.0 查询返回已是最新；但本机网络对 GitHub Release 下载仅约 20–25 KB/s 且 github.com 常重置，184 MB 安装包的真实下载未在本机完成（10 分钟约 13 MB 后清理）。下载/校验/重定向由 28 项 mock 单测覆盖；真实安装/升级已用最终安装包验证。**本机环境注意**：DSH 工作区目录带 Low integrity 标签，直接运行工作区里的 NSIS 安装包会继承 Low IL，无法写 HKCU/升级；测试时把安装包复制到普通 `%TEMP%`（Medium）再运行（新交付物也已将完整性标签设为 Medium）。这不是安装包逻辑问题；应用内更新由主进程 `spawn` 执行安装包。e2e 默认使用「人类」落子速度，会真实等待 1–5 秒让 AI 应手。
 
 ## 目录
 
