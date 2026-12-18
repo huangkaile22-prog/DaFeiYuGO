@@ -139,7 +139,7 @@ test('v0.7 storage：收藏星标持久化、更新不丢收藏、可取消收�
 });
 
 test('v0.7 storage：默认全屏、坐标类型与吃子模式校验，旧窗口设置只迁移一次', () => {
-  assert.equal(pkg.version, '0.7.0');
+  assert.equal(pkg.version, '0.7.1');
   assert.equal(DEFAULT_SETTINGS.windowMode, 'fullscreen');
   assert.equal(DEFAULT_SETTINGS.coordinateStyle, 'letter');
   assert.equal(DEFAULT_SETTINGS.captureMode, 'normal');

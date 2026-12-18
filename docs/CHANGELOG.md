@@ -5,6 +5,31 @@
 
 ---
 
+## v0.7.1 — 2026-12-18（死活题完整变化树 / 多手解题 / 无答案题只标注不判题）
+
+### 用户反馈与定性
+- 用户反馈：“为什么所有死活题都只有一个固定答案，只能下一步”。复核确认这是 v0.7.0 的实现缺陷：导入器只保留首手答案 + 一条主线，`puzzles.js` 只判第一手并于答对后锁盘；4,782 道 `none` 题由 KataGo 180 visits 只取第一候选并判对错。题库本身并非只有唯一解，v0.7.0 的首手问答设计也不再保留。
+
+### 改动
+- **完整变化树**：`scripts/import-tsumego.js` schema v2；新增 `tree` 字段逐题保留全部 SGF 分支，包括错误变化、对手其他应手和 3 个 pass 节点；同级重复着法分支合并但保留所有后续路径。保留 `answers`/`solution` 兼容统计与 v0.7.0 校验。
+- **数据规模**：`catalog.json` 9,438,560 B；2,477 题有非空树（2,476 有答案题 + heart-go 原树）；59,593 节点 / 11,227 叶 / 3 pass / 1,916 Correct / 160 TR / 4 Almost；按前端规则 2,399 题至少需做题方 2 手、2,009 题至少 3 手，只有 77 题可一手解出；54 题有多个可接受首手。
+- **多手判题**：`src/renderer/puzzles.js` 重写判题；`state.path` 记录当前路径并用 `GoGame` 重放真实盘面（落子/提子/最新一手均显示）；用户落子后按策略自动应手并继续轮到自己，走到 Correct 节点（显式题）或叶节点（参考题）才解出。
+- **多分支接受与切换**：`explicit-correct` 的每个可达 Correct/Also correct 的下一手均可走（Almost correct 判近解）；`reference-unmarked` 接受全部未标 TR 的下一手并拒绝深层 TR；`reference-variations` / `reference-mainline` 接受树内分支。对手仍有多个成立应手时自动走第一个并显示「换对手应手（i/n）」；`reference-unmarked` 对手优先非 TR 分支。新增「停一手」按钮（玩家 pass 分支出现时显示）。
+- **无答案题**：`none` 4,782 题显示「无答案 · 仅题面预览」；禁用提醒/看答案/停一手/重做，点棋盘只提示不判题；`puzzles.js` 删除旧 `ensureEngineAnswer` / `engineAnswers` / `engine.request` 等全部 KataGo 判题路径，e2e 验证无 `engine.*` / `move.*` 日志。
+- **提示/答案/重做**：区域提示与「看答案」作用于**当前步**，标出全部可走下一手并说明 Correct/参考分支数量；重做清空整条路径与标记但保留已解进度；选中已解题可直接再演练。来源区显示完整变化树策略；答案徽标区分公开正解、TR 参考、多分支参考、唯一参考主线和无答案预览。
+- **测试/版本**：`package.json`/lock/运行时/静态版本升至 0.7.1；新增 `test/unit/backend-v071-tsumego-tree.test.js`（11 项）；`test/electron-smoke.js` 重写死活题 18a 段，保留其他全部回归；新增 3 张 e2e 截图（共 52）。
+
+### 验证（2026-12-18）
+- 单测 **172/172**（`npm test`，`test-results/v071-unit.log`）；KataGo 冒烟 PASS；DeepSeek mock PASS；资产自检 134。
+- 真实 Electron e2e **251/251、52 张截图**：开发版 `test-results/v071-dev-run6/`；打包核心 `v071-pack-run1/`；启动器强制 `ELECTRON_RUN_AS_NODE=1` `v071-wrapper-run1/`；安装后 `v071-installed-run1/`，均 `ALL 251 CHECKS PASSED`。
+- 多手 e2e 夹具：ggg-easy-01（唯一正解首手→自动应手→两个后续 Correct/Also correct→3 手解出）；ggg-easy-30（两个首手正解、两路对手应手切换）；qjzm-1-3（两个首手、5 手/3 次做题方落子参考变化）；qjzm-a-02（TR 首手拒绝、未标 TR 的 3 手分支解出）；ggg-other-heart-go-problem（无答案预览，无引擎调用）；四组均验证落子/提子后盘面石头数、最新一手、进度、提示、看答案、重做与已解持久化。
+- 真实升级：已安装 v0.7.0（94 文件，核心 0.7.0.0）→ 静默运行最终 v0.7.1 安装包：94 文件 / 444,169,464 B；核心 0.7.1.0；asar `CF6E…3696` 与交付目录一致；预埋 `旧版残留测试.txt` / `resources\old-v070-residue.bin`、合成 GUID 卸载项与旧目录全部清除；卸载登记仅 `大肥鱼GO | 0.7.1`；桌面/开始菜单快捷方式重建；六个用户数据文件哈希与升级前基线逐一相同。
+- 静默卸载：安装目录、桌面/开始菜单快捷方式、卸载项、`HKCU\Software\大肥鱼GO` 全部清除，六哈希不变；再全新静默安装 v0.7.1 成功（94 文件、核心/asar 与交付目录一致、六哈希不变）。测试环境：工作区 Electron/NSIS 受 Low integrity 限制（直接启动 electron.exe 退出码 -2147483645；NSIS 需从普通 `%TEMP%` 运行）；e2e 改用复制到 `%TEMP%` 的 Electron 发行目录通过，非产品问题。
+- 哈希：setup `741E1FECAFED8308FDD19A8BEF38ADA1D89BBC13B6F45F7244D53D15F1787898`（184,148,231 B）；zip `D931B3F81AC496F95BDD0575E9F67E64A6F2529160A08AF9DCC38C4B3D33B58F`（231,186,291 B）；update.json `EB286D9D7035B999ACC622BD86F29BEBA21BBB5087A16C2FA02550BFFE946E22`（533 B）；核心 `1C69E4837AF2AE6C8C4292C81AC2E846D928F6B356EDD80A8D50E4314D2D5DA5`；asar `CF6E57D38459492064BC649840A11ED31ED33587A6427D566B9D8732DAE43696`（136,467,805 B）；启动器 `7841479AB7084DBDCFD21D6B11BE05FA70397FA812E54B554FFCF5B187286D82`（131,072 B）；catalog `4974E66BB986B588E064F538BBAF072063B5603A75E2FC61319D79A6BB185DC5`。
+- GitHub：发布页 <https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.1>；资产 `DaFeiYuGO-0.7.1-setup.exe`、`update.json`、`DaFeiYuGO-0.7.1-win-x64.zip`。v0.7.0 交付与 tag 保持不动。
+
+---
+
 ## v0.7.0 — 2026-12-18（15 项需求；升级/更新/死活题/日志/吃子赛）
 
 ### 交付范围

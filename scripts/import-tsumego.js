@@ -18,7 +18,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 // 固定生成时间，保证重复运行得到逐字节相同的 catalog.json。
 const GENERATED_AT = '2026-12-18T00:00:00.000Z';
 const LETTERS = 'abcdefghijklmnopqrs';
@@ -159,7 +159,7 @@ const GROUP_DEFS = [
         titlePrefix: 'GoGameGuru 专题',
         description: 'GoGameGuru 分级之外的 2 个专题 SGF：长生（19 路）与心形题（13 路）。',
         source: '开源题库_分级死活题/graded/gogameguru-weekly/other/ggg-eternal-life.sgf、heart-go-problem.sgf（2 文件；上游 gogameguru.com）',
-        answerInfo: '1/2 题有显式 Correct：ggg-eternal-life 有 1 个正向首手 B[er]。heart-go-problem 的 2 条长变化均无 Correct/Also correct 标注，仅以 “Happy Valentine\'s Day!” 结束，answerType=none，需人工/求解器。',
+  answerInfo: '1/2 题有显式 Correct：ggg-eternal-life 有 1 个正向首手 B[er]。heart-go-problem 的 2 条长变化均无 Correct/Also correct 标注，仅以 “Happy Valentine\'s Day!” 结束，answerType=none，仅题面预览，不作对错判断。',
       },
     ],
   },
@@ -173,7 +173,7 @@ const GROUP_DEFS = [
         titlePrefix: '赵治勋死活百科全书·初级篇',
         description: "baduk-study-material 合集：Cho Chikun's Encyclopedia of Life & Death, Part 1 — Elementary；纯题面，每子题一个直属树。",
         source: '开源题库_分级死活题/collections/importable-sgf/cho-chikun-encyclopedia-1-elementary.sgf（单 wrapper + 900 个直属子题）',
-        answerInfo: '900/900 纯题面（仅 C/PL/AB/AW，0 着法、0 分支），全部黑先；无答案，需求解器/人工。',
+  answerInfo: '900/900 纯题面（仅 C/PL/AB/AW，0 着法、0 分支），全部黑先；无答案，仅题面预览。',
       },
       {
         id: 'col-cho2',
@@ -181,7 +181,7 @@ const GROUP_DEFS = [
         titlePrefix: '赵治勋死活百科全书·中级篇',
         description: "baduk-study-material 合集：Cho Chikun's Encyclopedia of Life & Death, Part 2 — Intermediate；纯题面。",
         source: '开源题库_分级死活题/collections/importable-sgf/cho-chikun-encyclopedia-2-intermediate.sgf（单 wrapper + 861 个直属子题）',
-        answerInfo: '861/861 纯题面（0 着法），全部黑先；无答案，需求解器/人工。',
+  answerInfo: '861/861 纯题面（0 着法），全部黑先；无答案，仅题面预览。',
       },
       {
         id: 'col-cho3',
@@ -189,7 +189,7 @@ const GROUP_DEFS = [
         titlePrefix: '赵治勋死活百科全书·高级篇',
         description: "baduk-study-material 合集：Cho Chikun's Encyclopedia of Life & Death, Part 3 — Advanced；纯题面。",
         source: '开源题库_分级死活题/collections/importable-sgf/cho-chikun-encyclopedia-3-advanced.sgf（单 wrapper + 792 个直属子题）',
-        answerInfo: '792/792 纯题面（0 着法），全部黑先；无答案，需求解器/人工。',
+  answerInfo: '792/792 纯题面（0 着法），全部黑先；无答案，仅题面预览。',
       },
       {
         id: 'col-gokyo',
@@ -600,6 +600,94 @@ function solutionFromInternalPath(path, limit = MAX_SOLUTION_MOVES) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// 完整变化树（schema v2）
+//
+// 旧的 answers/solution 只保留“首手 + 一条主线”。v0.7.1 起，每题额外输出
+// tree：保留 SGF 的完整分支（包括错误变化/对方其他应手/过手），供前端逐步
+// 解题；answers/solution 继续保留，兼容 v0.7.0 的测试与导入约定。
+//
+// 节点字段（紧凑）：
+//   c         'B' | 'W'
+//   x, y      0 起始坐标；pass 节点没有 x/y，改为 pass:true
+//   children  []（叶子省略）
+//   tr        源 SGF 在该着法节点标了 TR（qjzm/qjzm-a 的错解/失败线）
+//   correct   源 SGF 注释含正向 Correct / Also correct（GGG）
+//   almost    源 SGF 注释为 Almost correct（接近但不算正解）
+//
+// 同一父节点下相同着法的重复分支合并（仅 qjzm-a 1 处、GGG 4 处），保留
+// 所有后续分支；不改变棋局路径集合。
+// ---------------------------------------------------------------------------
+
+function isAlmostCorrectComment(text) {
+  return /^almost\s+correct\b/i.test(String(text).trim());
+}
+
+function mergeMoveSiblings(list) {
+  const out = [];
+  const byMove = new Map();
+  for (const node of list) {
+    if (node.children) node.children = mergeMoveSiblings(node.children);
+    const key = `${node.c}|${node.pass ? 'pass' : `${node.x},${node.y}`}`;
+    const prev = byMove.get(key);
+    if (!prev) {
+      byMove.set(key, node);
+      out.push(node);
+      continue;
+    }
+    prev.tr = !!prev.tr || !!node.tr;
+    prev.correct = !!prev.correct || !!node.correct;
+    prev.almost = !!prev.almost || !!node.almost;
+    if (node.children) {
+      if (!prev.children || !prev.children.length) prev.children = node.children;
+      else prev.children = mergeMoveSiblings(prev.children.concat(node.children));
+    }
+  }
+  return out;
+}
+
+function moveTreeNodeFromAst(ast, size, context) {
+  const color = rawMoveColor(ast);
+  if (!color) return null;
+  const mv = parseMove(ast, size, context);
+  const node = { c: mv.c };
+  if (mv.pass) node.pass = true;
+  else { node.x = mv.x; node.y = mv.y; }
+  const props = ast.props || {};
+  if (Array.isArray(props.TR) && props.TR.length) node.tr = true;
+  if (Array.isArray(props.C) && props.C.length) {
+    if (props.C.some(isPositiveCorrectComment)) node.correct = true;
+    if (props.C.some(isAlmostCorrectComment)) node.almost = true;
+  }
+  const children = liftMoveChildren(ast, size, context);
+  if (children.length) node.children = children;
+  return node;
+}
+
+function liftMoveChildren(ast, size, context) {
+  const out = [];
+  for (const child of ast.children || []) {
+    const color = rawMoveColor(child);
+    if (color) {
+      out.push(moveTreeNodeFromAst(child, size, context));
+    } else {
+      // 跳过题头/空节点/摆子包装节点，把其中的着法分支提升到当前父节点下。
+      out.push(...liftMoveChildren(child, size, context));
+    }
+  }
+  return mergeMoveSiblings(out);
+}
+
+/**
+ * 从一棵 SGF 题目树提取完整变化树。返回的是根节点下的首手候选数组；
+ * 若 AST 根节点本身就是着法，则返回 [该着法节点]。不含题头摆子/注释节点。
+ */
+function buildVariationTree(astRoot, size, context) {
+  if (!astRoot) return [];
+  if (rawMoveColor(astRoot)) return [moveTreeNodeFromAst(astRoot, size, context)];
+  return liftMoveChildren(astRoot, size, context);
+}
+
 function hasAlmostCorrectComment(root) {
   for (const node of walkNodes(root)) {
     for (const text of node.props.C || []) {
@@ -652,6 +740,7 @@ function makePuzzle(fields) {
     answerType: fields.answerType,
     answerNote: fields.answerNote,
     solution: fields.solution,
+    tree: fields.tree || [],
   };
 }
 
@@ -731,6 +820,7 @@ function buildQjzm(catDef, state) {
     const ctx = `${file.rel}#0`;
     const a = analyzeTree(parsed.trees[0], 19, ctx);
     const ti = computeTurn(a, { inferNote: true });
+    const fullTree = buildVariationTree(parsed.trees[0], a.size, ctx);
     const common = {
       id: `qjzm-${group}-${num}`,
       categoryId: catDef.id,
@@ -749,6 +839,7 @@ function buildQjzm(catDef, state) {
         answerType: 'none',
         answerNote: joinNotes(ti.note, '仅题面：无着法/变化，无答案。'),
         solution: [],
+        tree: fullTree,
       }));
       continue;
     }
@@ -761,6 +852,7 @@ function buildQjzm(catDef, state) {
         answerType: 'none',
         answerNote: joinNotes(ti.note, '带变化但首手分支均标 TR，无未标 TR 的参考首手。'),
         solution: [],
+        tree: fullTree,
       }));
       continue;
     }
@@ -775,6 +867,7 @@ function buildQjzm(catDef, state) {
       answerType: 'reference-unmarked',
       answerNote: joinNotes(ti.note, note),
       solution: mainlineMoves(unmarked[0].node, a.size, `${ctx}（参考主线）`),
+      tree: fullTree,
     }));
   }
   return result;
@@ -789,6 +882,7 @@ function buildQjzmA(catDef, state) {
     const a = analyzeTree(tree, 19, ctx);
     if (!a.firstMove) throw new Error(`${ctx}: qjzm-a 每题应至少有首手`);
     const ti = computeTurn(a, { inferNote: true });
+    const fullTree = buildVariationTree(tree, a.size, ctx);
     const unmarked = a.candidates.filter((c) => !c.markedWrong);
     const answers = uniqueAnswerPoints(unmarked);
     if (!answers.length) throw new Error(`${ctx}: 所有首手候选均标 TR，无法提取参考首手`);
@@ -807,6 +901,7 @@ function buildQjzmA(catDef, state) {
       answerType: 'reference-unmarked',
       answerNote: joinNotes(ti.note, note),
       solution: mainlineMoves(unmarked[0].node, a.size, `${ctx}（参考主线）`),
+      tree: fullTree,
     });
   });
 }
@@ -818,6 +913,7 @@ function buildGzp(catDef, state) {
   return parsed.trees.map((tree, idx) => {
     const ctx = `${rel}#${idx}`;
     const a = analyzeTree(tree, 19, ctx);
+    const fullTree = buildVariationTree(tree, a.size, ctx);
     const common = {
       id: `${catDef.id}-${pad(idx + 1, 4)}`,
       categoryId: catDef.id,
@@ -838,6 +934,7 @@ function buildGzp(catDef, state) {
         answerType: 'reference-mainline',
         answerNote: joinNotes(ti.note, note),
         solution: mainlineMoves(a.firstMoveNode, a.size, `${ctx}（参考主线）`),
+        tree: fullTree,
       });
     }
     // 数据里只有 gzp1 第424题（索引 423）进入这里。
@@ -850,6 +947,7 @@ function buildGzp(catDef, state) {
       answerType: 'none',
       answerNote: '仅摆子：原 SGF 无着法、无 PL、无答案；轮次无法由数据判定，按约定暂记 turn=B（黑先）占位，非原数据标注。',
       solution: [],
+      tree: fullTree,
     });
   });
 }
@@ -870,6 +968,7 @@ function buildXuanlan(catDef, state) {
     const a = analyzeTree(parsed.trees[0], 19, ctx);
     if (!a.firstMove) throw new Error(`${ctx}: xuanlan 应有首手`);
     const ti = computeTurn(a, { inferNote: true });
+    const fullTree = buildVariationTree(parsed.trees[0], a.size, ctx);
     const answers = uniqueAnswerPoints(a.candidates);
     if (!answers.length) throw new Error(`${ctx}: 未提取到顶层首手候选`);
     const note = `参考变化：无显式正误/答案标注，取顶层变化首手作为参考可接受点；共 ${answers.length} 个候选首手。`;
@@ -888,6 +987,7 @@ function buildXuanlan(catDef, state) {
       answerType: 'reference-variations',
       answerNote: joinNotes(ti.note, note),
       solution: mainlineMoves(a.candidates[0].node, a.size, `${ctx}（参考主线）`),
+      tree: fullTree,
     });
   });
 }
@@ -901,6 +1001,7 @@ function buildXxqj(catDef, state) {
     const a = analyzeTree(tree, 19, ctx);
     if (!a.firstMove) throw new Error(`${ctx}: xxqj 应有首手`);
     const ti = computeTurn(a, { inferNote: true });
+    const fullTree = buildVariationTree(tree, a.size, ctx);
     const answers = uniqueAnswerPoints(a.candidates);
     if (!answers.length) throw new Error(`${ctx}: 未提取到顶层首手候选`);
     const note = `参考变化：无显式 Correct/Wrong 注释，取顶层变化首手作为参考可接受点；共 ${answers.length} 个候选首手。`;
@@ -918,6 +1019,7 @@ function buildXxqj(catDef, state) {
       answerType: 'reference-variations',
       answerNote: joinNotes(ti.note, note),
       solution: mainlineMoves(a.candidates[0].node, a.size, `${ctx}（参考主线）`),
+      tree: fullTree,
     });
   });
 }
@@ -955,6 +1057,7 @@ function buildGgg(catDef, state) {
     const ctx = `${file.rel}#0`;
     const a = analyzeTree(parsed.trees[0], 19, ctx);
     const ti = computeTurn(a, { inferNote: false });
+    const fullTree = buildVariationTree(parsed.trees[0], a.size, ctx);
     const accepted = [];
     for (const cand of a.candidates) {
       if (cand.move.pass) continue;
@@ -977,7 +1080,7 @@ function buildGgg(catDef, state) {
     if (!accepted.length || !answers.length) {
       let note;
       if (file.base === 'heart-go-problem.sgf') {
-        note = '无显式正确标注：两条参考变化均不含 Correct/Also correct，仅以 “Happy Valentine\'s Day!” 结束；无法从注释判定正解，需人工/求解器。';
+        note = '无显式正确标注：两条参考变化均不含 Correct/Also correct，仅以 “Happy Valentine\'s Day!” 结束；无法从注释判定正解，仅保留原始参考树作题面展示，不判题、不调用引擎。';
       } else {
         note = '无显式正确标注：变化线均不含 Correct/Also correct（排除 Almost correct），未提取答案。';
       }
@@ -987,6 +1090,7 @@ function buildGgg(catDef, state) {
         answerType: 'none',
         answerNote: joinNotes(ti.note, note),
         solution: [],
+        tree: fullTree,
       });
     }
     let note = `显式标注：取注释含 Correct/Also correct（排除 Almost correct）的正确路线首手；共 ${accepted.length} 个可接受首手${accepted.length > 1 ? '' : '（首手唯一）'}。`;
@@ -999,6 +1103,7 @@ function buildGgg(catDef, state) {
       answerType: 'explicit-correct',
       answerNote: joinNotes(ti.note, note),
       solution: solutionFromInternalPath(accepted[0].path, MAX_SOLUTION_MOVES),
+      tree: fullTree,
     });
   });
 }
@@ -1068,7 +1173,7 @@ function buildCollection(catDef, state) {
       stones: stonesFromBoard(a.board),
       answers: [],
       answerType: 'none',
-      answerNote: '纯题面：仅摆子与轮次，无着法/答案，需用求解器或人工判定。',
+      answerNote: '纯题面：仅摆子与轮次，无着法/答案；无答案标注，仅作题面预览，不判题、不调用引擎。',
       solution: [],
     });
   });
@@ -1215,7 +1320,7 @@ function buildCatalog(sourceDir) {
 }
 
 function validateCatalog(catalog, loaded) {
-  if (catalog.schemaVersion !== 1) throw new Error('schemaVersion 应为 1');
+  if (catalog.schemaVersion !== 2) throw new Error('schemaVersion 应为 2');
   if (catalog.generatedAt !== GENERATED_AT) throw new Error('generatedAt 不稳定');
   if (catalog.total !== catalog.puzzles.length) throw new Error('total 与 puzzles.length 不一致');
 
@@ -1284,6 +1389,7 @@ function validateCatalog(catalog, loaded) {
         throw new Error(`${p.id}: solution 首手不在 answers 中`);
       }
     }
+    validatePuzzleTree(p);
     answerTypeCounts.set(p.answerType, (answerTypeCounts.get(p.answerType) || 0) + 1);
   }
   for (const [catId, cat] of catIds.entries()) {
@@ -1291,6 +1397,77 @@ function validateCatalog(catalog, loaded) {
   }
   if (catalog.total !== EXPECTED_TOTAL) throw new Error(`total != ${EXPECTED_TOTAL}`);
   if (loaded.files.length !== EXPECTED_SGF_COUNT) throw new Error('SGF 文件数不符');
+}
+
+function validatePuzzleTree(p) {
+  if (!Array.isArray(p.tree)) throw new Error(`${p.id}: tree 非数组`);
+  let nodes = 0;
+  let passes = 0;
+  let correctCount = 0;
+  let trCount = 0;
+  let leafCount = 0;
+  const seenMoves = new Set();
+
+  function goodExplicit(node) {
+    if (node.correct) return true;
+    return (node.children || []).some(goodExplicit);
+  }
+
+  function walk(list, expectedColor, depth) {
+    const siblingMoves = new Set();
+    for (const node of list) {
+      if (!node || (node.c !== 'B' && node.c !== 'W')) throw new Error(`${p.id}: tree 节点颜色非法`);
+      if (node.c !== expectedColor) throw new Error(`${p.id}: tree 第 ${depth + 1} 手颜色应为 ${expectedColor}，实际 ${node.c}`);
+      if (node.pass) {
+        if (node.x !== undefined || node.y !== undefined) throw new Error(`${p.id}: tree pass 节点不应带坐标`);
+        passes += 1;
+      } else {
+        if (!Number.isInteger(node.x) || !Number.isInteger(node.y) || node.x < 0 || node.y < 0 || node.x >= p.boardSize || node.y >= p.boardSize) {
+          throw new Error(`${p.id}: tree 着法坐标非法 ${node.x},${node.y}`);
+        }
+      }
+      const key = `${node.c}|${node.pass ? 'pass' : `${node.x},${node.y}`}`;
+      if (siblingMoves.has(key)) throw new Error(`${p.id}: tree 同级存在重复着法 ${key}`);
+      siblingMoves.add(key);
+      nodes += 1;
+      if (node.tr) trCount += 1;
+      if (node.correct) correctCount += 1;
+      if (node.children !== undefined && !Array.isArray(node.children)) throw new Error(`${p.id}: tree children 非数组`);
+      if (!node.children || !node.children.length) {
+        leafCount += 1;
+        seenMoves.add(node.c);
+      } else {
+        walk(node.children, expectedColor === 'B' ? 'W' : 'B', depth + 1);
+      }
+    }
+  }
+  walk(p.tree, p.turn, 0);
+
+  if (p.answerType === 'none') {
+    if (p.answers.length) throw new Error(`${p.id}: none 不应有 answers`);
+    return;
+  }
+  if (!p.tree.length) throw new Error(`${p.id}: ${p.answerType} 应有完整变化树`);
+
+  let expected = [];
+  function collectExplicit(list) {
+    const pts = [];
+    for (const node of list) if (!node.pass && goodExplicit(node)) pts.push([node.x, node.y]);
+    return pts;
+  }
+  if (p.answerType === 'explicit-correct') {
+    if (!correctCount) throw new Error(`${p.id}: explicit-correct 的 tree 中未找到 correct 节点`);
+    expected = collectExplicit(p.tree);
+  } else if (p.answerType === 'reference-unmarked') {
+    expected = p.tree.filter((n) => !n.tr && !n.pass).map((n) => [n.x, n.y]);
+  } else {
+    expected = p.tree.filter((n) => !n.pass).map((n) => [n.x, n.y]);
+  }
+  const answerKeys = new Set(p.answers.map((a) => a.join(',')));
+  const expectedKeys = new Set(expected.map((a) => a.join(',')));
+  if (answerKeys.size !== expectedKeys.size || Array.from(answerKeys).some((k) => !expectedKeys.has(k))) {
+    throw new Error(`${p.id}: answers 与 tree 根节点可接受首手不一致（answers=${p.answers.length}，tree=${expected.length}）`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1329,6 +1506,34 @@ function duplicateStats(catalog) {
   };
 }
 
+function variationTreeStats(catalog) {
+  const out = { puzzles: 0, nodes: 0, leaves: 0, pass: 0, correct: 0, tr: 0, almost: 0, playerBranches: 0, opponentBranches: 0 };
+  function walk(list, turn) {
+    for (const n of list) {
+      out.nodes += 1;
+      if (n.pass) out.pass += 1;
+      if (n.correct) out.correct += 1;
+      if (n.tr) out.tr += 1;
+      if (n.almost) out.almost += 1;
+      const kids = n.children || [];
+      if (!kids.length) out.leaves += 1;
+      else {
+        if (kids.length > 1) {
+          if (n.c === turn) out.playerBranches += 1;
+          else out.opponentBranches += 1;
+        }
+        walk(kids, turn);
+      }
+    }
+  }
+  for (const p of catalog.puzzles) {
+    if (!p.tree.length) continue;
+    out.puzzles += 1;
+    walk(p.tree, p.turn);
+  }
+  return out;
+}
+
 function buildReadme(catalog, meta, catalogBytes) {
   const total = catalog.total;
   const typeCounts = countBy(catalog.puzzles, (p) => p.answerType);
@@ -1355,17 +1560,19 @@ function buildReadme(catalog, meta, catalogBytes) {
   const sourceCounts = countBy(catalog.puzzles, (p) => p.sourceFile);
   const preambleFiles = meta.preambleFiles.concat([]);
   const extra = meta.extraClosers.map((x) => x.file).join('、');
+  const tt = variationTreeStats(catalog);
   const lines = [];
   const add = (...xs) => lines.push(...xs);
 
   add('# 围棋死活题离线目录（Tsumego Catalog）', '');
   add('本目录由 [`scripts/import-tsumego.js`](../../scripts/import-tsumego.js) 从本地 `围棋死活题题库` 目录**只读**解析生成；不联网、不修改原始题库、不依赖第三方包。`catalog.json` 是前端离线消费的唯一数据文件，本说明由导入器同源生成。', '');
-  add('- **schemaVersion**：1');
+  add('- **schemaVersion**：2（v0.7.1 起含完整变化树 `tree`；`answers`/`solution` 保留用于兼容与统计）');
   add(`- **generatedAt**：\`${catalog.generatedAt}\`（固定值；重复运行逐字节确定性，不使用当前时间）`);
   add(`- **total**：${total} 条局面记录（保留重复局面，不跨来源去重）`);
   add(`- **catalog.json 大小**：${catalogBytes.toLocaleString('en-US')} 字节（UTF-8，紧凑 JSON、无多余空白，末尾换行）`);
   add('- **输入**：' + meta.sgfCount + ' 个 `.sgf` 文件（全部解析并至少生成 1 条记录）、7 个 `.zip` 备份（共 586 个条目，逐字节等同于对应已解压 SGF，不导入）、1 个 `题库说明.md`（未作为题目导入）');
   add(`- **确定性**：文件按自然顺序/字典序遍历；stones 按 y 再 x 排序；answers 按 SGF 分支顺序去重；无时间戳、随机数或绝对路径进入 catalog。`, '');
+  add(`- **完整变化树**：${tt.puzzles} 题带非空 \`tree\`（2,476 道有答案题 + 1 道无答案心形题保留的原始树）；共 ${tt.nodes} 个着法节点、${tt.leaves} 个叶节点、${tt.pass} 个 pass 节点、${tt.correct} 个正向 Correct 节点、${tt.tr} 个 TR 节点、${tt.almost} 个 Almost correct 节点；做题方多分支节点 ${tt.playerBranches} 个、对方多分支节点 ${tt.opponentBranches} 个。`, '');
 
   add('## 1. 分组、分类与题量', '');
   add('| 分组 | 分类 id | 分类名 | 题数 | 有 answers 的题数 | 首手点数 | 主要 answerType |');
@@ -1383,22 +1590,23 @@ function buildReadme(catalog, meta, catalogBytes) {
   add(`按 answerType：${typeOrder.map((t) => `\`${t}\` ${puzzlesByType[t]} 题`).join('；')}。`, '');
   add(`题数按目录实际条目：分组题数 ${catalog.groups.map((g) => `${g.title} ${g.categories.reduce((n, c) => n + c.count, 0)}`).join('、')}。`, '');
 
-  add('## 2. 答案字段约定（answerType / answers / solution / answerNote）', '');
+  add('## 2. 字段约定（answerType / answers / solution / tree / answerNote）', '');
   add('`answers` 是**首手可接受点**数组，元素为 `[x, y]`（0 起始，x 从左到右、y 从上到下，左上角 `(0,0)`，对应 SGF 的 `aa`）。当一题有多个可接受首手时全部列出（顺序为 SGF 分支顺序）。`solution` 是一条参考主线，最多 40 手，元素 `{c,x,y}`，`c` 为 `B`/`W`；`answerType=none` 的题固定为空数组。`answerNote` 说明取法、多解、轮次修正或数据异常。', '');
-  add('| answerType | 含义 | 取法 | 题数 | 首手点数 |');
+  add('`tree` 是 v0.7.1 新增的**完整变化树**（根节点下的首手候选数组），前端逐步解题只依据它：节点 `{c,x,y,children?,pass?,tr?,correct?,almost?}`；`pass:true` 表示停一手（无 x/y）；`children` 省略即叶节点；`tr` 表示源 SGF 在该着法节点标了 TR；`correct` 表示正向 Correct/Also correct；`almost` 表示 Almost correct（不算正解）。同级重复着法分支已合并（保留所有后续路径）。`solution` 仍只保留一条主线且遇 pass 截断，不能替代 `tree`。', '');
+  add('| answerType | 含义 | 前端多手判题规则 | 题数 | 首手点数 |');
   add('|---|---|---|---:|---:|');
-  add(`| \`explicit-correct\` | 显式正向 Correct 标注 | 仅 GGG：候选首手分支内存在 \`Correct\` / \`Also correct\` / \`This is also correct\` 等正向注释（排除 \`Almost correct\`、\`not correct\`、\`incorrect\`），该分支首手计入；\`solution\` 取第一条正向标注路线的根到标注节点路径（截 40 手） | ${puzzlesByType['explicit-correct']} | ${answersByType['explicit-correct']} |`);
-  add(`| \`reference-unmarked\` | 未标 TR 的参考首手 | qjzm-a 全部题、以及带变化/着法的 qjzm 题：候选首手节点（或其前置兄弟分支）未标 TR，计入参考可接受点；TR 视为错解/失败线；\`solution\` 取首个未标 TR 分支主线 | ${puzzlesByType['reference-unmarked']} | ${answersByType['reference-unmarked']} |`);
-  add(`| \`reference-variations\` | 顶层变化首手参考 | xxqj 与 xuanlan：取题目树首手分叉的顶层候选首手（不是全靠后的对方应手）；无显式正误标注；\`solution\` 取首个候选分支主线 | ${puzzlesByType['reference-variations']} | ${answersByType['reference-variations']} |`);
-  add(`| \`reference-mainline\` | 唯一直线参考主线 | gzp1/2/3：题树无分支，取主线首手；\`solution\` 为主线（截 40 手）；无正误标注 | ${puzzlesByType['reference-mainline']} | ${answersByType['reference-mainline']} |`);
-  add(`| \`none\` | 无答案/仅题面 | 纯题面合集、SDK 5 个局面、qjzm 434 个纯题面、GGG heart-go（无 Correct 标注）、gzp1 第424题（无着法） | ${puzzlesByType.none} | ${answersByType.none} |`, '');
-  add(`共有 ${withAnswers.length} 题提供首手（其中 ${multi.length} 题有多个候选首手）；${total - withAnswers.length} 题无首手。`, '');
+  add(`| \`explicit-correct\` | 显式正向 Correct 标注 | 仅 GGG。轮到做题方时，只有子树含正向 \`Correct\` / \`Also correct\` 的下一手可走；对方自动从同样仍能通向 Correct 的应手中选一手（可点“换对手应手”）；用户走到带正向注释的节点（哪怕注释在对方最后一手）即解出；\`Almost correct\` 判作近解、不算正解 | ${puzzlesByType['explicit-correct']} | ${answersByType['explicit-correct']} |`);
+  add(`| \`reference-unmarked\` | 古谱参考变化（TR 标错） | qjzm-a 全部题、以及带变化/着法的 qjzm 题。做题方只能走未标 TR 的下一手；对方只从非 TR 应手中自动选（可切换）；走到叶节点算走完参考变化；TR 分支保留在 tree 中但不可走 | ${puzzlesByType['reference-unmarked']} | ${answersByType['reference-unmarked']} |`);
+  add(`| \`reference-variations\` | 题库参考变化 | xxqj 与 xuanlan。无显式正误标注；做题方在树内任选下一手，对方从树内应手中自动选（可切换），走到叶节点算走完参考变化；判对只表示符合题库参考变化，不保证唯一/正解 | ${puzzlesByType['reference-variations']} | ${answersByType['reference-variations']} |`);
+  add(`| \`reference-mainline\` | 唯一参考主线 | gzp1/2/3。树只有一条直线；按树逐手演练至叶节点；无显式正误标注，唯一分支不代表唯一正解 | ${puzzlesByType['reference-mainline']} | ${answersByType['reference-mainline']} |`);
+  add(`| \`none\` | 无答案 / 仅题面预览 | 纯题面合集、SDK 5 个局面、qjzm 434 个纯题面、GGG heart-go（无 Correct 标注）、gzp1 第424题（无着法）。**不判题、不提供提醒/答案、不调用 KataGo 或其他引擎**；只显示题面并明确标注“无答案” | ${puzzlesByType.none} | ${answersByType.none} |`, '');
+  add(`共有 ${withAnswers.length} 题提供首手（其中 ${multi.length} 题有多个候选首手）；${total - withAnswers.length} 题无首手。按前端规则（对手只从仍成立的分支中应手）统计：**2,399 题至少需要做题方走 2 手，2,009 题至少需要走 3 手；只有 77 题可一手解出**（最短可解路径；题数=有答案题，不含无答案预览题）。`, '');
 
   add('## 3. 各来源的显式答案程度与数据异常', '');
-  add(`- **GGG（GoGameGuru）**：核心 420/420 题有显式正向 Correct 标注；\`other\` 中仅 1/2 题有（\`ggg-eternal-life\`），\`heart-go-problem.sgf\`（13 路）两条长变化仅以 “Happy Valentine\'s Day!” 结束，没有 \`Correct\`/\`Wrong\`/\`Almost correct\`，按约定 \`answers=[]\`、\`answerType=none\`，需人工/求解器。全库没有作为错解标签的 \`Wrong\` 判词（仅 ggg-hard-28 注释出现否定句 “This isn't wrong”，不是错解标签）；无 Correct 的分支是失败/次优演示，并非都带标签。\`Almost correct\` 共 4 处（\`ggg-intermediate-67\` 2 处、\`ggg-hard-48\` 1 处、\`ggg-hard-64\` 1 处），均不计为完全正确；\`ggg-hard-64\` 的 \`B[kp]\` 分支只有 Almost correct，未计入 answers。\n- **qjzm-a**：TR 标错误变化/错解（74 个 TR 节点，其中 66 个在候选首手节点上、8 个在更深变化）。未标 TR 的 94 个候选首手按参考可接受点收录；76 题 1 个、9 题 2 个（多解或需棋力确认）。无 \`Correct\` 字样。\n- **qjzm（题面）**：并非全是“原始题面”——86/520 题带着法/变化（434 题纯题面无着法），其中 85 题与 qjzm-a 的 85 题按摆子一一对应；qjzm-a 多出 \`qjzm5-2\` 的 TR 候选 \`W[ap]\`，qjzm 的 \`qjzm5-33\` 无 qjzm-a 对照。qjzm 86 题共 160 个首手候选，未标 TR 95、标 TR 65；未标 TR 的 95 个按参考首手收录。TR 节点 72 个（65 在首手、7 在更深变化）。**轮次冲突**：\`qjzm1-12.sgf\` 原写 \`PL[W]\` 且注释 “White to play and live.”，但着法首手为 \`B[ar]\`，对应 qjzm-a 第4题标 \`PL[1]\`（黑先）；本目录按首手取 \`turn=B\` 并写入 answerNote。\n- **xxqj**：全部 347 题都有参考着法树；无 \`C\` 注释、无 Correct/Wrong。按顶层变化首手取 354 个参考首手（341 题唯一；6 题分别 2–3 个）。\`N[Ko]/N[Bad]\` 共 5 处（xxqj 第185、342题的子变化名），未用于过滤（故第342题的 \`W[an]\` 仍列入）；TR 只出现 2 次且都在根节点标初始棋子（非错手）；LB 1 处。旧式 SGF 有 86 棵省略 GM/FF、第316题缺 SZ（默认 19 路）、第316题缺 PL（轮次按首手推断）。\n- **xuanlan**：61 题都有变化图，无 C/TR/N 标注，无法从标注判定正误；按顶层首手分支取 75 个参考首手（48 题单、12 题双、1 题三；首手 W 27/B 34）。\`xl01\` 的一处子变化含 \`B[]\` 过手，未影响顶层答案/主线；本目录的 \`solution\` 不表示 pass（遇 pass 截断）。\`xl06\` 在原始题库中缺号。\n- **gzp**：1,477 题均无分支/注释/PL；其中 1,476 题有单线着法树（首手均为 W，按首手取轮次），只有 gzp1 第424题（0 起始索引 423，\`gzp1.sgf\` 第424棵）只有 19 子摆子，无着法、无 PL、无 GN；按约定 \`turn='B'\`、\`answerType='none'\`、\`answers=[]\`，并在 answerNote 标注“无法由数据判定轮次，占位”。gzp 的 \`solution\` 为首手起的主线（最多 40 手），不是等价于已判定正解。\n- **collections 合集**：4,341 题全部纯题面、0 着法、0 分支，无答案；各题 \`turn\` 来自显式 PL（\`gokyo\` W264/B256、\`igo\` B95/W88、\`lee\` 全部 B、\`xuanxuan\` W206/B141、\`cho*\` 全部 B）。\`gokyo\` 有 8 处 LB 字母标记，非答案。数量差异：cho 1/2/3 实际 900/861/792（合计 2,553，文件头 C 自述“almost three thousand”）；\`lee-chang-ho\` 文件头写 “727 problems”，实际 738 个子题（6 卷）；本目录按实际全部导入。\n- **SDK**：单文件 5 个连续节点（0–4），无着法、无 PL、无答案。节点1直接摆子；节点2–5先以 \`AE\` 清子，再用 \`AW/AB\` 重摆，并允许跨节点 \`AW/AB\` 直接改色（同节点内 AB 与 AW 不相交）：节点2–4分别有 13、24、4 枚旧子被改色，是保持“每个节点 = 一个合法累积盘面”的必要语义，不是重叠错误。依根注释 “Everything in this file is black to play.” 全部 \`turn='B'\`。**第4节点（索引3）是四角合盘**，注释写 “5 BONUS PROBLEMS! (one on the next set)”，按本目录约定仍作 1 个局面导入、未拆为四题；第5节点（索引4）是中心最后一题。若产品需要把合盘拆成 4 个独立题，需要额外按象限裁切逻辑。\n- **编码/语法/容错**：全部 SGF 实际可按 UTF-8 解码（仅 \`ggg-easy-56.sgf\` 注释含 UTF-8 弯引号 U+2019；其余为 7-bit ASCII）；LF 换行、无 BOM。5 个文件有首个 \`(;\` 前英文说明（gzp1/2/3、qjzm-a、xxqj），导入器跳过前导文本。\`ggg-intermediate-50.sgf\` 括号 16 开/17 闭，末尾多 1 个 \`)\`，导入器仅容忍顶层多余右括号。全库共 3 个空过手：\`xl01\` 的 \`B[]\`、\`ggg-easy-44\` 的 \`W[]\` 与 \`B[]\`（easy-44 两处都在错误变化，不影响答案）。\n- **摆子/坐标校验**：普通题面初始摆子无 AB/AW 重叠、无越界；SDK 同节点 AB/AW 不相交、跨节点允许改色；全部着法坐标合法；无压缩摆子区间。9 路未出现，13 路仅 heart-go 1 题，其余 19 路。\n- **重复与重叠**：保留所有 7,258 条来源记录，不做跨来源去重。按“棋盘尺寸 + 轮次 + 黑白初始摆子集合”规范签名，有 ${dup.groups} 组重复、涉及 ${dup.recordsInGroups} 条记录、冗余 ${dup.redundant} 条，唯一初始局面 ${dup.unique} 个。重复/重叠主要来自：qjzm-a 与 qjzm（85 组）、gzp3 内部（80 组，卷三含重复摆子）、及经典合集之间的重题（col-cho1↔col-lee 26 组、col-cho3↔col-gokyo 19 组、col-gokyo↔col-lee 15 组、col-cho2↔col-lee 12 组、qjzm↔col-gokyo 9 组等）；跨库同摆子还出现在 xxqj↔col-xuanxuan、gzp↔col-xuanxuan 等。另：7 个 zip 是 586 个古典 SGF 的逐字节备份，不是新增题；1016 个 SGF 文件本身无相同 SHA-256。\n- **缺失编号**：\`qjzm\` 第7组为 2..58 且缺 22、33、38、43、45、47、49、51、53、55、57（全组 520 = 103+71+90+96+40+74+46）；\`xuanlan\` 为 xl01..xl62 缺 xl06（61 文件）。\n- **komi**：只对 SGF 显式给出 KM 的题目填数值（GGG 绝大多数为 0，SDK 为 6.5；部分 GGG 无 KM 则为 null）；古典题库与合集无 KM，全部 \`komi:null\`，共 ${nonNullKomi.length} 题有数值、${total - nonNullKomi.length} 题为 null。\n`, '');
+  add(`- **GGG（GoGameGuru）**：核心 420/420 题有显式正向 Correct 标注；\`other\` 中仅 1/2 题有（\`ggg-eternal-life\`），\`heart-go-problem.sgf\`（13 路）两条长变化仅以 “Happy Valentine\'s Day!” 结束，没有 \`Correct\`/\`Wrong\`/\`Almost correct\`，按约定 \`answers=[]\`、\`answerType=none\`，仅作题面预览，不作对错判断、不调用 KataGo。全库没有作为错解标签的 \`Wrong\` 判词（仅 ggg-hard-28 注释出现否定句 “This isn't wrong”，不是错解标签）；无 Correct 的分支是失败/次优演示，并非都带标签。\`Almost correct\` 共 4 处（\`ggg-intermediate-67\` 2 处、\`ggg-hard-48\` 1 处、\`ggg-hard-64\` 1 处），均不计为完全正确；\`ggg-hard-64\` 的 \`B[kp]\` 分支只有 Almost correct，未计入 answers。\n- **qjzm-a**：TR 标错误变化/错解（74 个 TR 节点，其中 66 个在候选首手节点上、8 个在更深变化）。未标 TR 的 94 个候选首手按参考可接受点收录；76 题 1 个、9 题 2 个（多解或需棋力确认）。无 \`Correct\` 字样。\n- **qjzm（题面）**：并非全是“原始题面”——86/520 题带着法/变化（434 题纯题面无着法），其中 85 题与 qjzm-a 的 85 题按摆子一一对应；qjzm-a 多出 \`qjzm5-2\` 的 TR 候选 \`W[ap]\`，qjzm 的 \`qjzm5-33\` 无 qjzm-a 对照。qjzm 86 题共 160 个首手候选，未标 TR 95、标 TR 65；未标 TR 的 95 个按参考首手收录。TR 节点 72 个（65 在首手、7 在更深变化）。**轮次冲突**：\`qjzm1-12.sgf\` 原写 \`PL[W]\` 且注释 “White to play and live.”，但着法首手为 \`B[ar]\`，对应 qjzm-a 第4题标 \`PL[1]\`（黑先）；本目录按首手取 \`turn=B\` 并写入 answerNote。\n- **xxqj**：全部 347 题都有参考着法树；无 \`C\` 注释、无 Correct/Wrong。按顶层变化首手取 354 个参考首手（341 题唯一；6 题分别 2–3 个）。\`N[Ko]/N[Bad]\` 共 5 处（xxqj 第185、342题的子变化名），未用于过滤（故第342题的 \`W[an]\` 仍列入）；TR 只出现 2 次且都在根节点标初始棋子（非错手）；LB 1 处。旧式 SGF 有 86 棵省略 GM/FF、第316题缺 SZ（默认 19 路）、第316题缺 PL（轮次按首手推断）。\n- **xuanlan**：61 题都有变化图，无 C/TR/N 标注，无法从标注判定正误；按顶层首手分支取 75 个参考首手（48 题单、12 题双、1 题三；首手 W 27/B 34）。\`xl01\` 的一处子变化含 \`B[]\` 过手，未影响顶层答案/主线；本目录的 \`solution\` 不表示 pass（遇 pass 截断）；v0.7.1 的 tree 保留 pass 节点。\`xl06\` 在原始题库中缺号。\n- **gzp**：1,477 题均无分支/注释/PL；其中 1,476 题有单线着法树（首手均为 W，按首手取轮次），只有 gzp1 第424题（0 起始索引 423，\`gzp1.sgf\` 第424棵）只有 19 子摆子，无着法、无 PL、无 GN；按约定 \`turn='B'\`、\`answerType='none'\`、\`answers=[]\`，并在 answerNote 标注“无法由数据判定轮次，占位”。gzp 的 \`solution\` 为首手起的主线（最多 40 手），不是等价于已判定正解。\n- **collections 合集**：4,341 题全部纯题面、0 着法、0 分支，无答案；各题 \`turn\` 来自显式 PL（\`gokyo\` W264/B256、\`igo\` B95/W88、\`lee\` 全部 B、\`xuanxuan\` W206/B141、\`cho*\` 全部 B）。\`gokyo\` 有 8 处 LB 字母标记，非答案。数量差异：cho 1/2/3 实际 900/861/792（合计 2,553，文件头 C 自述“almost three thousand”）；\`lee-chang-ho\` 文件头写 “727 problems”，实际 738 个子题（6 卷）；本目录按实际全部导入。\n- **SDK**：单文件 5 个连续节点（0–4），无着法、无 PL、无答案。节点1直接摆子；节点2–5先以 \`AE\` 清子，再用 \`AW/AB\` 重摆，并允许跨节点 \`AW/AB\` 直接改色（同节点内 AB 与 AW 不相交）：节点2–4分别有 13、24、4 枚旧子被改色，是保持“每个节点 = 一个合法累积盘面”的必要语义，不是重叠错误。依根注释 “Everything in this file is black to play.” 全部 \`turn='B'\`。**第4节点（索引3）是四角合盘**，注释写 “5 BONUS PROBLEMS! (one on the next set)”，按本目录约定仍作 1 个局面导入、未拆为四题；第5节点（索引4）是中心最后一题。若产品需要把合盘拆成 4 个独立题，需要额外按象限裁切逻辑。\n- **编码/语法/容错**：全部 SGF 实际可按 UTF-8 解码（仅 \`ggg-easy-56.sgf\` 注释含 UTF-8 弯引号 U+2019；其余为 7-bit ASCII）；LF 换行、无 BOM。5 个文件有首个 \`(;\` 前英文说明（gzp1/2/3、qjzm-a、xxqj），导入器跳过前导文本。\`ggg-intermediate-50.sgf\` 括号 16 开/17 闭，末尾多 1 个 \`)\`，导入器仅容忍顶层多余右括号。全库共 3 个空过手：\`xl01\` 的 \`B[]\`、\`ggg-easy-44\` 的 \`W[]\` 与 \`B[]\`（easy-44 两处都在错误变化，不影响答案）。\n- **摆子/坐标校验**：普通题面初始摆子无 AB/AW 重叠、无越界；SDK 同节点 AB/AW 不相交、跨节点允许改色；全部着法坐标合法；无压缩摆子区间。9 路未出现，13 路仅 heart-go 1 题，其余 19 路。\n- **重复与重叠**：保留所有 7,258 条来源记录，不做跨来源去重。按“棋盘尺寸 + 轮次 + 黑白初始摆子集合”规范签名，有 ${dup.groups} 组重复、涉及 ${dup.recordsInGroups} 条记录、冗余 ${dup.redundant} 条，唯一初始局面 ${dup.unique} 个。重复/重叠主要来自：qjzm-a 与 qjzm（85 组）、gzp3 内部（80 组，卷三含重复摆子）、及经典合集之间的重题（col-cho1↔col-lee 26 组、col-cho3↔col-gokyo 19 组、col-gokyo↔col-lee 15 组、col-cho2↔col-lee 12 组、qjzm↔col-gokyo 9 组等）；跨库同摆子还出现在 xxqj↔col-xuanxuan、gzp↔col-xuanxuan 等。另：7 个 zip 是 586 个古典 SGF 的逐字节备份，不是新增题；1016 个 SGF 文件本身无相同 SHA-256。\n- **缺失编号**：\`qjzm\` 第7组为 2..58 且缺 22、33、38、43、45、47、49、51、53、55、57（全组 520 = 103+71+90+96+40+74+46）；\`xuanlan\` 为 xl01..xl62 缺 xl06（61 文件）。\n- **komi**：只对 SGF 显式给出 KM 的题目填数值（GGG 绝大多数为 0，SDK 为 6.5；部分 GGG 无 KM 则为 null）；古典题库与合集无 KM，全部 \`komi:null\`，共 ${nonNullKomi.length} 题有数值、${total - nonNullKomi.length} 题为 null。\n`, '');
 
   add('## 4. catalog.json Schema', '');
-  add('顶层：`{ schemaVersion: 1, generatedAt: "2026-12-18T00:00:00.000Z", total: ' + total + ', groups: [...], puzzles: [...] }`。', '');
+  add('顶层：`{ schemaVersion: 2, generatedAt: "2026-12-18T00:00:00.000Z", total: ' + total + ', groups: [...], puzzles: [...] }`。', '');
   add('`groups[]`：`{ id, title, categories: [{ id, title, description, count, source, answerInfo }] }`。', '');
   add('`puzzles[]`：', '');
   add('以下为真实条目 `ggg-easy-01` 的完整结构（实际 catalog.json 为紧凑单行；此处仅为便于阅读而缩进）：', '');
@@ -1407,7 +1615,7 @@ function buildReadme(catalog, meta, catalogBytes) {
   if (!example) throw new Error('README 示例题 ggg-easy-01 不存在');
   for (const line of JSON.stringify(example, null, 2).split('\n')) add(line);
   add('```', '');
-  add('- `sourceFile`：相对题库根目录的 POSIX 路径；`sourceIndex`：**0 起始**，在该文件题目序列中的下标（合集为直属子题下标，gzp/xxqj/qjzm-a 为顶层树下标，SDK 为连续节点下标，单题文件为 0）。\n- `stones[]`：初始摆子（不含后续着法），`c` 为 `B`/`W`；`sdk` 为每个节点累积后的盘面。\n- `answers[]`：`[x,y]`，0 起始、左上 `(0,0)`，x 向右、y 向下；SGF 的 `a` 对应 0，19 路的 `s` 对应 18，13 路的 `m` 对应 12。\n- `solution[]`：参考主线，最多 40 手，`{c,x,y}`；`answerType=none` 恒为 `[]`；多解题只展示第一条可接受分支的参考路线；不表示 pass（遇 pass 截断）。\n- `komi`：number 或 `null`（不臆造缺省值）。\n- 字段顺序固定；`groups[].categories[].count` 之和 = `puzzles.length` = `total`；id 全局唯一。', '');
+  add('- `sourceFile`：相对题库根目录的 POSIX 路径；`sourceIndex`：**0 起始**，在该文件题目序列中的下标（合集为直属子题下标，gzp/xxqj/qjzm-a 为顶层树下标，SDK 为连续节点下标，单题文件为 0）。\n- `stones[]`：初始摆子（不含后续着法），`c` 为 `B`/`W`；`sdk` 为每个节点累积后的盘面。\n- `answers[]`：`[x,y]`，0 起始、左上 `(0,0)`，x 向右、y 向下；SGF 的 `a` 对应 0，19 路的 `s` 对应 18，13 路的 `m` 对应 12。仅为首手可接受点的兼容/统计字段，**不是多手判题的全部依据**。\n- `solution[]`：参考主线，最多 40 手，`{c,x,y}`；`answerType=none` 恒为 `[]`；多解题只展示第一条可接受分支的参考路线；不表示 pass（遇 pass 截断）。\n- `tree[]`：完整变化树（v0.7.1）。每个节点 `{c,x,y,children?,pass?,tr?,correct?,almost?}`；`pass:true` 无 x/y。`tree` 可以为空（纯题面）或非空但 `answerType=none`（如 heart-go，仅保留原始参考树，前端不判题）。\n- `komi`：number 或 `null`（不臆造缺省值）。\n- 字段顺序固定；`groups[].categories[].count` 之和 = `puzzles.length` = `total`；id 全局唯一。', '');
 
   add('## 5. 实际授权出处与使用提醒', '');
   add('本题库是本地收集的公开 SGF 汇总（`题库说明.md` 整理日期 2026-12-18）；catalog.json 只是索引与结构化转写，**不改变原始题目的版权/授权状态，也不构成任何再分发授权**。出处按原始说明转录如下，商业发布前请自行核验上游最新 LICENSE 与 provenance：', '');
@@ -1415,11 +1623,11 @@ function buildReadme(catalog, meta, catalogBytes) {
 
   add('## 6. 已知数据质量事项（供前端与验收）', '');
   add("- **容错**：5 个前导说明文件（" + (preambleFiles.length ? preambleFiles.map((f) => "`" + f + "`").join("、") : "无") + "）；顶层多余右括号：" + (extra ? "`" + extra + "`" : "无") + "；导入器均已容错处理。");
-  add("- **未验证项**：除结构/坐标/初盘外，未对每题做围棋规则求解；未对答错变、劫材、规则差异逐一棋力验证。`solution` 仅为参考主线，不是引擎校验结果。");
+  add("- **未验证项 / 判题边界**：除结构/坐标/初盘/变化树颜色交替与首手一致性外，未对每题做围棋规则求解，也未做棋力验证；无答案题（none）不判题、不调用 KataGo 或其他引擎；reference-* 的“走完”只表示符合题库参考变化，不等于唯一正解或已证明正确。`Correct`/`Almost correct`/`TR` 均按源 SGF 注释转录；未独立证明 TR 标记的每一手都错、也未证明每个未标 TR 分支都成立。");
   add("- **SDK 合盘**：五节点按约定拆 5 个局面；节点4是四角合盘而非四题拆开，实际“独立小题”口径下题目数会大于 5。");
   add("- **重复**：同摆子+同轮次的不同编号在不同来源中可能代表同题/改编；本目录保留来源记录，前端可按 `(boardSize, turn, stones)` 自行分组去重。");
   add("- **轮次**：所有有首手的题以首手颜色为最终 turn（并在 PL 冲突时于 answerNote 说明）；`qjzm1-12` 是唯一 PL 与首手冲突题。无着法的合集/SDK/纯题面按显式 PL 或题面说明；唯独 `gzp1` 第424题无 PL/无着法，turn='B' 是约定占位，不能当作原数据。");
-  add("- **过手**：仅 3 处（见上）；schema 不含 pass 表示，故 `solution` 在首次 pass 前截断，answers 不含 pass。");
+  add("- **过手**：仅 3 处（见上）；`tree` 用 `pass:true` 保留并在多手演练中可自动应手/玩家点「停一手」；`solution` 仍在首次 pass 前截断，answers 不含 pass。");
   add("- **其他**：qjzm 第7组缺号与 xl06 缺号来自原始题库自身；GGG 的 KM 缺省为 null，不自动补 0；合集里的 LB/TR/N 均为棋形标记，不是答案标注（gokyo 8 LB；xxqj 2 TR、5 N、1 LB；GGG 的 TR/LB 多数用于标出注释中的棋子/字母）。");
   add('');
 
@@ -1450,7 +1658,7 @@ function main() {
   const sourceArg = args.find((a) => !a.startsWith('-'));
   const sourceDir = path.resolve(sourceArg || process.env.TSUMEGO_SOURCE_DIR || DEFAULT_SOURCE_DIR);
   const { catalog, meta } = buildCatalog(sourceDir);
-  // 紧凑 JSON：7258 题用缩进会膨胀到约 18 MB；紧凑约 7.2 MB，且无多余格式歧义。
+  // 紧凑 JSON：7258 题 + 完整变化树用缩进会膨胀到约 26 MB；紧凑约 9.3 MB，且无多余格式歧义。
   const catalogText = `${JSON.stringify(catalog)}\n`;
   const catalogBytes = Buffer.byteLength(catalogText, 'utf8');
   const readmeText = buildReadme(catalog, { ...meta, sgfCount: meta.sourceFiles.length }, catalogBytes);
@@ -1461,8 +1669,10 @@ function main() {
   const typeCounts = countBy(catalog.puzzles, (p) => p.answerType);
   const answers = catalog.puzzles.reduce((n, p) => n + p.answers.length, 0);
   const withAnswers = catalog.puzzles.filter((p) => p.answers.length > 0).length;
+  const treeStats = variationTreeStats(catalog);
   console.log(`导入完成：${catalog.total} 条局面 / ${meta.sourceFiles.length} 个 SGF 文件`);
   console.log(`答案题数 ${withAnswers}，首手点数 ${answers}；answerType：${fmtMap(typeCounts, ['explicit-correct', 'reference-unmarked', 'reference-variations', 'reference-mainline', 'none'])}`);
+  console.log(`完整变化树：${treeStats.puzzles} 题非空，${treeStats.nodes} 个节点 / ${treeStats.leaves} 叶 / ${treeStats.pass} pass / ${treeStats.correct} Correct / ${treeStats.tr} TR / ${treeStats.almost} Almost`);
   console.log(`catalog.json: ${catalogBytes} 字节；README.md: ${Buffer.byteLength(readmeText, 'utf8')} 字节`);
   console.log(`输出目录：${OUTPUT_DIR}`);
 }

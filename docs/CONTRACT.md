@@ -641,3 +641,28 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 ### 24.6 安装与发布验收
 - v0.7.0 交付：`deliverables/DaFeiYuGO-0.7.0-win-x64/`（启动器/核心/cmd）、`DaFeiYuGO-0.7.0-setup.exe`、`update.json`（Release 资产必须叫 update.json）与 zip。`scripts/make-update-manifest.js` 计算 size/SHA 生成；发布 Release tag `v0.7.0` 且附 installer + update.json，`version`/tag 一致。安装脚本 `SetRegView 64`，不得在 EnumRegKey 循环中删除当前项；当前安装目录旧文件靠 marker `resources\app.asar` 判断后整目录清理，用户数据不删。`/S` 静默安装、`DAFEIYU_UPDATE=1` 自动重启。
 - 已实测（以最终 `test-results/v07-*` 与交付说明为准）：单测 161、e2e 234、KataGo mock PASS、DeepSeek mock PASS、资产 134；开发版/打包核心/启动器/安装后 e2e；真实旧 0.6.1→0.7.0 升级与静默卸载、再全新安装。**测试环境**：工作区 Low integrity 标签会让直接从工作区启动的 NSIS 无法写 HKCU；需将安装包复制到普通 `%TEMP%`（Medium）执行（交付物标签已设 Medium）。未复现可能卡死长局；无受信任证书，NotSigned。
+
+---
+
+## 25. v0.7.1 契约增量（2026-12-18；覆盖 §24.5 的死活题首手/KataGo 判题语义）
+
+### 25.1 版本与范围
+- 版本 **0.7.1**（`package.json` / lock / 运行时 / 静态备用版本同步）。v0.7.0 的全部非死活题行为保持；本文与 README/CHANGELOG/ARCHITECTURE 的 v0.7.1 描述优先于 §24.5 旧语义。
+
+### 25.2 catalog schema v2
+- `catalog.json`：`schemaVersion=2`，顶层仍 `{schemaVersion,generatedAt,total,groups,puzzles}`；`puzzles[]` 在 `answers`/`solution`/`answerNote` 等字段之外新增 `tree`，所有数组字段必填（`tree` 可为 `[]`）。
+- `tree` 节点：`{c:'B'|'W', x?:int, y?:int, pass?:true, children?:Node[], tr?:true, correct?:true, almost?:true}`。`pass:true` 时无 x/y；`children` 省略即叶；`tr` 来自源节点 TR；`correct` 来自正向 `Correct`/`Also correct`（排除 Almost/否定）；`almost` 来自 `Almost correct`。同级重复着法在导入时合并并保留所有子路径。颜色必须自 `turn` 起交替（已验证全部 59,593 节点）。
+- 数据统计（确定性，重复导入一致）：2,477 题非空树；59,593 节点 / 11,227 叶 / 3 pass / 1,916 Correct / 160 TR / 4 Almost；2,476 题 `answers.length>0`（54 题多首手），`none` 4,782 题 `answers=[]`。`answers` 必须等于按 `answerType` 从 `tree` 根节点推导的可接受首手（`explicit-correct`：子树含 Correct；`reference-unmarked`：根节点 `!tr`；`reference-variations/mainline`：全部非 pass；`none`：空）。`none` 可带原树（heart-go 114 节点）但永不参与判题。
+- 导入策略：`buildVariationTree(astRoot,size,context)` 跳过非着法包装节点，保留全部分支；校验器检查颜色交替/同级着法唯一/坐标范围/pass 无坐标/首手集合一致。
+
+### 25.3 前端多手判题（`src/renderer/puzzles.js`）
+- `isSolvable(p) = p.answerType !== 'none' && p.tree.length>0`。`none`：`playerOptions=[]`；提醒/看答案/停一手/重做禁用；点击棋盘只回“无答案标注，不判题”，不落子、不调用 `dafeiyu.analyze`；不得出现 `engine.request/engine.answer/move.*` 日志。
+- 当前路径 `state.path: Node[]`；`currentNode()`=最后节点；无路径时根候选为 `p.tree`。做题方候选 `playerOptions(p)` 按 `answerType`：explicit→`nodeHasCorrect(node)`；reference-unmarked→`!node.tr`；reference-variations/mainline→全部；且 `node.c===p.turn`。对手应手 `opponentOptions(p,node)`：explicit→子树含 Correct 的子节点（无则退回全部）；reference-unmarked→非 TR 子节点（无则退回全部）；其余→全部。
+- 用户点击：先检查 `state.busy || state.roundSolved` 忽略；`none` 直接提示；已有子/非法点提示；仅当命中 `playerOptions` 的非 pass 点才 `commitPlayerNode`。未命中→`markWrong`：Almost 提示近解；explicit 提示非正解变化；reference-unmarked 的 TR 节点提示 TR 错误；reference-variations/mainline 提示不在参考变化/仅一条主线。错误不落子、进度不变。`onPass` 仅当 `playerOptions` 含 pass 节点可用（按钮 `#btn-puzzle-pass`）。
+- 合法落子：`buildGamePath(p,path)` 用 `GoGame` 重放（可提子/pass；每步后 `result=null`，不触发两停计分），`state.path.push(node)`；若 `isSolvedNode`（explicit=节点 `correct`；其余=无 children）→`markSolved`；否则若下一层为对手颜色→`scheduleAutoReply`（420ms，busy=true）→`autoPlayOpponent` 选对手候选首个可合法重放的分支→`finishAutoState`。`finishAutoState` 设置 `state.autoPick={node,siblings,index}`；若 siblings.length>1 显示 `#btn-puzzle-cycle`，点击按循环顺序尝试合法兄弟节点并重放（`onCycleOpponent`）。`state.roundToken` / `session` / `current` 防止过期定时器作用于新题/重做。
+- 提示/答案：`onHint` 对 `playerOptions(p)`；第一阶段给首个可走点的区域提示（pass 单独文案），第二阶段 `revealAnswer` 标出当前全部可走点（均可多个），`state.reveal=true`，棋盘 `.puzzle-answer-point` 为这些点；不自动落子。`onReveal` 同理。答对后 `state.reveal=false`，只在最后一步显示 `.puzzle-correct-point` 与 ✓，不显示下一手答案。`onRetry` 清空 path/autoPick/busy/reveal/wrong/hintStage 并重建初始盘面；`localStorage['dafeiyu.tsumego.solved.v1']` 不清。重选已解题不自动 roundSolved，允许直接再演练。
+- 盘面：`renderBoard` 从 `state.game.board`（1=B、2=W）生成 `stoneMap`，因此落子、提子、自动应手均可视；`state.path` 最后非 pass 节点加 `.puzzle-last-point`（金牌描边）。`#puzzle-progress-badge` 文案：`无答案 · 仅预览` / `轮到你 · 已走 N 手` / `大肥鱼应手中…` / `已解出 · 共 N 手`。来源区显示 `policySuffix(p)` 说明当前判题边界。
+
+### 25.4 版本、测试与验收
+- 单测新增 `test/unit/backend-v071-tsumego-tree.test.js` 11 项；`npm test` 总 **172/172**。e2e 18a 段覆盖 ggg-easy-01（自动应手+两个后续 Correct→3 手解出）、ggg-easy-30（两个正解首手+两路对手应手切换）、qjzm-1-3（两首手+5 手参考变化）、qjzm-a-02（TR 首手拒绝+3 手未标 TR 分支）、heart-go（无答案，无引擎/落子日志）及全部旧回归；总 **251/251、52 张截图**；开发版、打包核心、启动器（强制 `ELECTRON_RUN_AS_NODE=1`）、安装后均通过。
+- 真实 v0.7.0→v0.7.1 升级、残留与合成 GUID 清理、卸载、新装和用户数据 6 文件哈希不变；交付物为 `deliverables/DaFeiYuGO-0.7.1-*`（setup 184,148,231 B / zip 231,186,291 B / update.json 533 B / 93 文件免安装目录）；Release 资产名必须含 `update.json`。哈希/证据以 `deliverables/DaFeiYuGO-0.7.1-交付说明.txt` 与 CHANGELOG 为准。NotSigned 与题库授权限制同 §24.6；本机 e2e 以 `%TEMP%` Medium Electron 副本运行（工作区 `electron.exe` 为 Low integrity，直接启动退出 -2147483645）。

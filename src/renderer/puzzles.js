@@ -1,6 +1,7 @@
 /*!
- * 大肥鱼GO v0.7 · 死活题（本地题库）
- * 数据：assets/tsumego/catalog.json（由 scripts/import-tsumego.js 生成，主进程通过 IPC 读取）
+ * 大肥鱼GO v0.7.1 · 死活题（本地题库，完整变化树 / 多手解题）
+ * 数据：assets/tsumego/catalog.json（schema v2；由 scripts/import-tsumego.js 生成，主进程通过 IPC 读取）
+ * 判题：只依据 SGF 变化树与标注（Correct / TR），不对无答案题调用 KataGo。
  * 对外：window.DafeiyuPuzzles.open({ onExit }) / close()
  */
 (function () {
@@ -18,11 +19,11 @@
   var PAGE_SIZE = 36;
   var BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ANSWER_TYPE_LABELS = {
-    'explicit-correct': '公开题库标注正解',
-    'reference-unmarked': '古谱参考变化',
-    'reference-variations': '题库参考变化',
-    'reference-mainline': '题库参考主线',
-    'none': '题面无公开答案 · 本地 KataGo 计算'
+    'explicit-correct': '公开题库标注正解 · 多手变化',
+    'reference-unmarked': '古谱参考变化 · TR 标错',
+    'reference-variations': '题库参考变化 · 多手分支',
+    'reference-mainline': '参考主线 · 唯一一条非正解',
+    'none': '无答案 · 仅题面预览'
   };
 
   var root = null;
@@ -35,7 +36,7 @@
     current: null,
     themes: [], manifestBackgrounds: [], themeId: 'classic', backgroundId: 'golden-bay', form: 'q', coordinateStyle: 'letter',
     solved: new Set(), roundSolved: false, reveal: false, hintStage: 0, wrong: null,
-    engineAnswers: {}, thinking: false, thinkingId: '', answerSeq: 0,
+    path: [], autoPick: null, busy: false, autoTimer: null, roundToken: 0,
     speech: '这题交给我吧。我先在旁边看着，你慢慢想。', emotion: 'welcome', message: '', messageTone: '',
     game: null, toastTimer: null
   };
@@ -186,6 +187,8 @@
       '<div class="puzzle-actions">' +
       '<button id="btn-puzzle-hint" class="puzzle-btn puzzle-btn--hint" type="button">大肥鱼提醒</button>' +
       '<button id="btn-puzzle-reveal" class="puzzle-btn puzzle-btn--reveal" type="button">看答案</button>' +
+      '<button id="btn-puzzle-cycle" class="puzzle-btn puzzle-btn--ghost" type="button" hidden>换对手应手</button>' +
+      '<button id="btn-puzzle-pass" class="puzzle-btn puzzle-btn--ghost" type="button" hidden>停一手</button>' +
       '<button id="btn-puzzle-retry" class="puzzle-btn puzzle-btn--ghost" type="button">重做</button>' +
       '<span class="puzzle-actions-spacer"></span>' +
       '<button id="btn-puzzle-prev" class="puzzle-btn puzzle-btn--ghost" type="button">‹ 上一题</button>' +
@@ -266,20 +269,113 @@
     if (search && search.value !== state.query) search.value = state.query;
   }
 
-  function getAnswers(p) {
-    if (!p) return [];
-    if (Array.isArray(p.answers) && p.answers.length) return p.answers;
-    var dyn = state.engineAnswers[p.id];
-    return dyn && Array.isArray(dyn.answers) ? dyn.answers : [];
-  }
-  function isSolvedRound() { return !!state.roundSolved; }
+  function getAnswers(p) { return p && Array.isArray(p.answers) ? p.answers : []; }
   function setSpeech(text, emotion) {
     if (typeof text === 'string') state.speech = text;
     if (emotion && EMOTION_FILES[emotion]) state.emotion = emotion;
   }
   function answerTypeLabel(p) {
-    if (p.answerType === 'none' && getAnswers(p).length) return '本地 KataGo 计算答案';
     return ANSWER_TYPE_LABELS[p.answerType] || '参考题面';
+  }
+
+  function isSolvable(p) { return !!p && p.answerType !== 'none' && Array.isArray(p.tree) && p.tree.length > 0; }
+  function nodeHasCorrect(node) {
+    if (!node) return false;
+    if (node.correct) return true;
+    var kids = node.children || [];
+    for (var i = 0; i < kids.length; i++) if (nodeHasCorrect(kids[i])) return true;
+    return false;
+  }
+  function currentNode() { return state.path.length ? state.path[state.path.length - 1] : null; }
+  function currentChildren() {
+    var n = currentNode();
+    if (n) return n.children || [];
+    return state.current ? (state.current.tree || []) : [];
+  }
+  // 当前轮到“做题方”时，变化树里哪些下一手是可接受的。
+  function isPlayerMoveAllowed(p, node) {
+    if (!node || node.c !== p.turn) return false;
+    if (p.answerType === 'explicit-correct') return nodeHasCorrect(node);
+    if (p.answerType === 'reference-unmarked') return !node.tr;
+    if (p.answerType === 'reference-variations' || p.answerType === 'reference-mainline') return true;
+    return false;
+  }
+  function playerOptions(p) {
+    if (!isSolvable(p)) return [];
+    return currentChildren().filter(function (n) { return isPlayerMoveAllowed(p, n); });
+  }
+  // 对手应手只走仍然成立的分支；没有可接受分支时才退回全部分支。
+  function opponentOptions(p, node) {
+    var kids = (node && node.children) || [];
+    if (!kids.length) return [];
+    if (p.answerType === 'explicit-correct') {
+      var good = kids.filter(nodeHasCorrect);
+      if (good.length) return good;
+    } else if (p.answerType === 'reference-unmarked') {
+      var ok = kids.filter(function (n) { return !n.tr; });
+      if (ok.length) return ok;
+    }
+    return kids.slice();
+  }
+  function getRevealPoints(p) {
+    return playerOptions(p).filter(function (n) { return !n.pass; }).map(function (n) { return [n.x, n.y]; });
+  }
+  function moveText(p, node) {
+    return node.pass ? '停一手' : pointLabel(node.x, node.y, p.boardSize);
+  }
+  function isSolvedNode(p, node) {
+    if (!node) return false;
+    if (p.answerType === 'explicit-correct') return !!node.correct;
+    return !(node.children && node.children.length);
+  }
+  function clearAutoTimer() {
+    if (state.autoTimer) { clearTimeout(state.autoTimer); state.autoTimer = null; }
+  }
+  function resetRoundRuntime() {
+    clearAutoTimer();
+    state.busy = false;
+    state.autoPick = null;
+    state.path = [];
+    state.wrong = null;
+    state.reveal = false;
+    state.hintStage = 0;
+    state.roundSolved = false;
+  }
+  // 重放整条已走路径，得到含提子/落子/停一手的真实盘面。
+  function buildGamePath(p, path) {
+    try {
+      var Go = window.DafeiyuGoRules && window.DafeiyuGoRules.GoGame;
+      if (!Go) return null;
+      var g = new Go({
+        size: p.boardSize,
+        komi: p.komi == null ? 7.5 : p.komi,
+        rules: 'chinese',
+        initialStones: (p.stones || []).map(function (s) { return { color: s.c, x: s.x, y: s.y }; })
+      });
+      g.turn = p.turn === 'W' ? 'W' : 'B';
+      g.passes = 0;
+      g.result = null;
+      if (g._positions && typeof g._positionKey === 'function') g._positions.add(g._positionKey());
+      for (var i = 0; i < path.length; i++) {
+        var n = path[i];
+        if (n.c !== g.turn) return null;
+        var r = n.pass ? g.pass() : g.play(n.x, n.y);
+        if (!r || r.ok === false) return null;
+        g.result = null; // 死活题练习不触发“两停终局/计分”
+      }
+      return g;
+    } catch (e) { return null; }
+  }
+  function rebuildGame(p) {
+    state.game = buildGamePath(p, state.path);
+    return state.game;
+  }
+  function policySuffix(p) {
+    if (p.answerType === 'none') return ' · 本题无答案标注，仅作题面预览，不作对错判断；不使用 KataGo 或任何引擎。';
+    if (p.answerType === 'explicit-correct') return ' · 按完整变化树多手作答：你落子后大肥鱼自动应手；多个 Correct/Also correct 分支均可走，Almost correct 不算正解。';
+    if (p.answerType === 'reference-unmarked') return ' · 按完整变化树多手演练：TR 标出的变化不可走，其余分支为题库参考变化（非官方正解判定）。';
+    if (p.answerType === 'reference-variations') return ' · 按完整变化树多手演练：无显式正误标注，所有树内分支均作为参考变化收录，不保证唯一或正解。';
+    return ' · 按唯一参考主线多手演练：无显式正误标注，没有其他分支并不代表这是唯一正解。';
   }
 
   function renderStage() {
@@ -296,8 +392,11 @@
     var hintBtn = byId('btn-puzzle-hint');
     var revealBtn = byId('btn-puzzle-reveal');
     var retryBtn = byId('btn-puzzle-retry');
+    var passBtn = byId('btn-puzzle-pass');
+    var cycleBtn = byId('btn-puzzle-cycle');
     var prevBtn = byId('btn-puzzle-prev');
     var nextBtn = byId('btn-puzzle-next');
+    var progressEl = byId('puzzle-progress-badge');
     if (!p) {
       if (title) title.textContent = state.loading ? '正在打开题库…' : (state.error ? '题库读取失败' : '选择一道题开始');
       if (catPath) catPath.textContent = '';
@@ -307,35 +406,56 @@
       if (hintBtn) hintBtn.disabled = true;
       if (revealBtn) revealBtn.disabled = true;
       if (retryBtn) retryBtn.disabled = true;
+      if (passBtn) passBtn.hidden = true;
+      if (cycleBtn) cycleBtn.hidden = true;
       if (prevBtn) prevBtn.disabled = true;
       if (nextBtn) nextBtn.disabled = true;
+      if (progressEl) progressEl.textContent = '';
       if (charImg) charImg.src = characterSrc(state.emotion);
       if (speech) speech.textContent = state.error ? '题库没读出来……请检查安装文件是否完整。' : state.speech;
       if (source) source.textContent = '';
       return;
     }
     var cat = state.categoriesById[p.categoryId];
+    var solvable = isSolvable(p);
     if (title) title.textContent = p.title || '未命名死活题';
     if (catPath) catPath.textContent = cat ? (cat.title + (p.sourceIndex !== undefined ? ' · 第 ' + (p.sourceIndex + 1) + ' 题' : '')) : '';
-    if (badge) { badge.textContent = answerTypeLabel(p); badge.dataset.type = getAnswers(p).length ? (p.answerType === 'none' ? 'engine' : p.answerType) : 'none'; }
+    if (badge) { badge.textContent = answerTypeLabel(p); badge.dataset.type = p.answerType || 'none'; }
     if (turnEl) turnEl.textContent = (p.turn === 'W' ? '白先' : '黑先') + ' · ' + p.boardSize + ' 路';
+    if (progressEl) {
+      progressEl.textContent = !solvable ? '无答案 · 仅预览' : state.roundSolved ? '已解出 · 共 ' + state.path.length + ' 手' : state.busy ? '大肥鱼应手中…' : '轮到你 · 已走 ' + state.path.length + ' 手';
+    }
     if (feedback) {
-      feedback.textContent = state.message || (state.roundSolved ? '这题你之前已经解过，点「重做」可以再练一次。' : '看看棋盘，找出最关键的第一手。点击空点作答。');
+      feedback.textContent = state.message || (!solvable
+        ? '本题题库没有附带答案，仅作题面预览，不判题；可以查看题面或切换到有答案的题。'
+        : state.roundSolved
+          ? '这题已经解出。点「重做」可以再练一次，或点「下一题」。'
+          : state.reveal ? '大肥鱼把可走的下一手标在棋盘上了。' : '轮到你落子。点击空点作答，大肥鱼会按变化树自动应手。');
       feedback.className = 'puzzle-feedback' + (state.messageTone ? ' is-' + state.messageTone : '');
     }
     if (speech) speech.textContent = state.speech;
     if (charImg) charImg.src = characterSrc(state.emotion);
-    if (hintBtn) { hintBtn.disabled = state.thinking || state.roundSolved; hintBtn.textContent = state.thinking ? '大肥鱼正在思考…' : (state.hintStage >= 1 ? '再提醒一点' : '大肥鱼提醒'); }
-    if (revealBtn) revealBtn.disabled = state.thinking; revealBtn.textContent = state.reveal ? '答案已显示' : '看答案';
-    if (retryBtn) retryBtn.disabled = state.thinking || (!state.reveal && !state.wrong && !state.roundSolved && state.hintStage === 0);
+    if (hintBtn) { hintBtn.disabled = state.busy || state.roundSolved || !solvable; hintBtn.textContent = state.hintStage >= 1 ? '再提醒一点' : '大肥鱼提醒'; }
+    if (revealBtn) { revealBtn.disabled = state.busy || state.roundSolved || !solvable; revealBtn.textContent = state.roundSolved ? '已解出' : (state.reveal ? '答案已显示' : '看答案'); }
+    if (passBtn) {
+      var passOpts = solvable && !state.busy && !state.roundSolved ? playerOptions(p).filter(function (n) { return n.pass; }) : [];
+      passBtn.hidden = !passOpts.length;
+      passBtn.disabled = state.busy || state.roundSolved;
+    }
+    if (cycleBtn) {
+      var canCycle = !!(state.autoPick && state.autoPick.siblings && state.autoPick.siblings.length > 1 && !state.roundSolved && !state.busy);
+      cycleBtn.hidden = !canCycle;
+      cycleBtn.disabled = state.busy || state.roundSolved;
+      cycleBtn.textContent = canCycle ? '换对手应手（' + (state.autoPick.index + 1) + '/' + state.autoPick.siblings.length + '）' : '换对手应手';
+    }
+    if (retryBtn) retryBtn.disabled = state.busy || (!solvable && !state.path.length) || (!state.reveal && !state.wrong && !state.roundSolved && state.hintStage === 0 && !state.path.length);
     var arr = state.puzzlesByCategory[state.categoryId] || [];
     var idx = -1;
     for (var i = 0; i < arr.length; i++) if (arr[i].id === p.id) { idx = i; break; }
-    if (prevBtn) prevBtn.disabled = state.thinking || idx <= 0;
-    if (nextBtn) nextBtn.disabled = state.thinking || idx < 0 || idx >= arr.length - 1;
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx < 0 || idx >= arr.length - 1;
     if (source) {
-      source.textContent = '来源：' + (p.sourceFile || '本地题库') + ' · ' + (p.note || p.answerNote || '') +
-        (getAnswers(p).length ? '' : ' · 首次提醒或作答时由本地 KataGo 现算参考首手，离线可用。');
+      source.textContent = '来源：' + (p.sourceFile || '本地题库') + ' · ' + (p.note || p.answerNote || '') + policySuffix(p);
     }
     renderBoard();
   }
@@ -381,6 +501,7 @@
     var theme = themeById(state.themeId);
     boardEl.dataset.size = String(size);
     boardEl.dataset.theme = theme.id || 'classic';
+    boardEl.dataset.mode = isSolvable(p) ? 'solve' : 'preview';
     boardEl.setAttribute('aria-label', size + ' 路死活题棋盘');
     boardEl.style.setProperty('--review-cell', (m * 100) + '%');
     boardEl.style.setProperty('--review-stone-b', 'url("' + (theme.blackStone || '../../assets/art/08_棋具/01_黑子.png') + '")');
@@ -405,11 +526,24 @@
       labels += '<span class="study-coord" style="left:' + mid + '%;top:' + pos + '%">' + esc(rowLabel) + '</span>';
     }
     var stoneMap = {};
-    (p.stones || []).forEach(function (s) {
-      if (s && (s.c === 'B' || s.c === 'W') && Number.isInteger(s.x) && Number.isInteger(s.y)) stoneMap[s.x + ',' + s.y] = s.c;
-    });
-    var answers = getAnswers(p);
-    var showAnswers = !!state.reveal || state.roundSolved;
+    if (state.game && Array.isArray(state.game.board)) {
+      for (var gy = 0; gy < size; gy++) {
+        for (var gx = 0; gx < size; gx++) {
+          var v = state.game.board[gy] && state.game.board[gy][gx];
+          if (v === 1) stoneMap[gx + ',' + gy] = 'B';
+          else if (v === 2) stoneMap[gx + ',' + gy] = 'W';
+        }
+      }
+    } else {
+      (p.stones || []).forEach(function (s) {
+        if (s && (s.c === 'B' || s.c === 'W') && Number.isInteger(s.x) && Number.isInteger(s.y)) stoneMap[s.x + ',' + s.y] = s.c;
+      });
+    }
+    var answers = (!state.roundSolved && state.reveal) ? getRevealPoints(p) : [];
+    var showAnswers = answers.length > 0;
+    var lastNode = state.path.length ? state.path[state.path.length - 1] : null;
+    var lastX = lastNode && !lastNode.pass ? lastNode.x : -1;
+    var lastY = lastNode && !lastNode.pass ? lastNode.y : -1;
     var html = gridSvg + '<div class="study-brd-labels" aria-hidden="true">' + labels + '</div><div class="study-brd-points">';
     for (var y = 0; y < size; y++) {
       for (var x = 0; x < size; x++) {
@@ -417,14 +551,23 @@
         var color = stoneMap[key] || '';
         var isAns = inAnswers(x, y, answers);
         var isWrong = !!state.wrong && state.wrong.x === x && state.wrong.y === y;
+        var isLast = lastX === x && lastY === y;
         var left = ((x + 1) * m * 100).toFixed(4);
         var top = ((y + 1) * m * 100).toFixed(4);
-        var classes = 'review-point' + (color ? ' has-stone' : '') + (showAnswers && isAns ? ' puzzle-answer-point' : '') + (isWrong ? ' puzzle-wrong-point' : '') + (state.roundSolved && isAns ? ' puzzle-correct-point' : '');
-        var aria = pointLabel(x, y, size) + '，' + (color === 'B' ? '黑子' : color === 'W' ? '白子' : '空位') + (state.reveal && isAns ? '，大肥鱼提示的答案' : '');
+        var classes = 'review-point' + (color ? ' has-stone' : '') +
+          (isLast && !state.roundSolved ? ' puzzle-last-point' : '') +
+          (showAnswers && isAns ? ' puzzle-answer-point' : '') +
+          (isWrong ? ' puzzle-wrong-point' : '') +
+          (state.roundSolved && isLast ? ' puzzle-correct-point' : '');
+        var aria = pointLabel(x, y, size) + '，' + (color === 'B' ? '黑子' : color === 'W' ? '白子' : '空位') +
+          (isLast ? '，最新一手' : '') +
+          (showAnswers && isAns ? '，大肥鱼提示的可走点' : '') +
+          (isWrong ? '，上一手不对' : '');
         html += '<button type="button" class="' + classes + '" data-x="' + x + '" data-y="' + y + '" role="gridcell" style="left:' + left + '%;top:' + top + '%" aria-label="' + esc(aria) + '">';
         if (color) html += '<span class="review-stone review-stone--' + (color === 'B' ? 'b' : 'w') + '" aria-hidden="true"></span>';
         if (isWrong) html += '<span class="puzzle-mark puzzle-mark--wrong" aria-hidden="true">×</span>';
-        if (showAnswers && isAns) html += '<span class="puzzle-mark puzzle-mark--answer" aria-hidden="true">' + (state.roundSolved ? '✓' : '答') + '</span>';
+        if (showAnswers && isAns) html += '<span class="puzzle-mark puzzle-mark--answer" aria-hidden="true">答</span>';
+        if (state.roundSolved && isLast) html += '<span class="puzzle-mark puzzle-mark--answer" aria-hidden="true">✓</span>';
         html += '</button>';
       }
     }
@@ -450,42 +593,43 @@
     var p = null;
     for (var i = 0; i < arr.length; i++) if (arr[i].id === id) { p = arr[i]; break; }
     if (!p) return;
-    state.answerSeq++;
+    state.roundToken++;
+    resetRoundRuntime();
     state.currentId = id;
     state.current = p;
-    state.thinking = false;
-    state.thinkingId = '';
-    state.hintStage = 0;
-    state.wrong = null;
-    state.roundSolved = state.solved.has(p.id);
-    state.reveal = state.roundSolved;
     state.message = '';
     state.messageTone = '';
     state.game = null;
-    try {
-      var Go = window.DafeiyuGoRules && window.DafeiyuGoRules.GoGame;
-      if (Go) {
-        var g = new Go({ size: p.boardSize, komi: p.komi == null ? 7.5 : p.komi, rules: 'chinese', initialStones: (p.stones || []).map(function (s) { return { color: s.c, x: s.x, y: s.y }; }) });
-        g.turn = p.turn === 'W' ? 'W' : 'B';
-        g.passes = 0;
-        g.result = null;
-        g._positions.add(g._positionKey());
-        state.game = g;
-      }
-    } catch (e) { state.game = null; }
-    if (state.roundSolved) {
-      setSpeech('这题我们之前已经解过啦。想再练一次就点「重做」。', 'happy');
-      state.message = '已解过 · 可点「重做」再练一次。';
+    rebuildGame(p);
+    if (!isSolvable(p)) {
+      setSpeech('这道题题库没有附答案，我们就看看题面吧。我不会用引擎乱猜，也不判对错。', 'thinking');
+      state.message = '无答案 · 仅题面预览：题库没有为本题提供答案/变化标注，不作对错判断，也不调用 KataGo。';
+      state.messageTone = '';
+    } else if (state.solved.has(p.id)) {
+      setSpeech('这题我们之前已经解过啦。想再练一次就直接落子，或点「重做」重新开始。', 'happy');
+      state.message = '已解过 · 可直接再走一遍，或点下一题。';
       state.messageTone = 'ok';
     } else {
-      setSpeech('轮到' + (p.turn === 'W' ? '白棋' : '黑棋') + '先走。仔细看棋形，想好再点棋盘。', 'welcome');
+      setSpeech('轮到' + (p.turn === 'W' ? '白棋' : '黑棋') + '先走。这是多手题：你落子后我会自动应手，走到关键处才算解出。', 'welcome');
     }
-    if (!keepPage && !state.thinking) {
+    if (!keepPage) {
       var idx = categoryPuzzleIndex(p);
       if (idx >= 0) state.page = Math.floor(idx / PAGE_SIZE);
     }
-    logEvent('select', { id: p.id, categoryId: p.categoryId, boardSize: p.boardSize, answerType: p.answerType });
+    logEvent('select', { id: p.id, categoryId: p.categoryId, boardSize: p.boardSize, answerType: p.answerType, treeNodes: treeNodeCount(p) });
     renderAll();
+  }
+
+  function treeNodeCount(p) {
+    if (!p || !Array.isArray(p.tree)) return 0;
+    var count = 0;
+    var stack = p.tree.slice();
+    while (stack.length) {
+      var n = stack.pop();
+      count++;
+      if (n.children && n.children.length) for (var i = 0; i < n.children.length; i++) stack.push(n.children[i]);
+    }
+    return count;
   }
 
   function selectCategory(id) {
@@ -498,103 +642,168 @@
     else { state.currentId = ''; state.current = null; renderAll(); }
   }
 
-  function setThinking(on, message) {
-    state.thinking = !!on;
-    if (message) state.message = message;
-    renderStage();
-  }
-
-  function engineErrorText(err) {
-    var raw = String((err && err.message) || err || '未知错误');
-    if (err && err.ok === false && err.error) raw = String(err.error);
-    return raw.length > 120 ? raw.slice(0, 120) + '…' : raw;
-  }
-
-  function ensureEngineAnswer(p, sessionAtStart) {
-    var answers = getAnswers(p);
-    if (answers.length) return Promise.resolve(answers);
-    if (state.thinking && state.thinkingId === p.id) return state.pendingEnginePromise || Promise.resolve(null);
-    var api = window.dafeiyu;
-    if (!api || typeof api.analyze !== 'function') {
-      state.message = '本地引擎接口还没有准备好。'; state.messageTone = 'error';
-      setSpeech('我现在还没连上引擎，稍后再问我吧。', 'thinking');
-      renderStage();
-      return Promise.resolve(null);
-    }
-    var seq = ++state.answerSeq;
-    state.thinking = true;
-    state.thinkingId = p.id;
-    state.message = '题面没有公开答案，大肥鱼正在用本地 KataGo 计算参考首手……';
-    state.messageTone = '';
-    setSpeech('让我仔细看看这盘棋……等我一小会儿。', 'thinking');
-    renderStage();
-    var init = (p.stones || []).map(function (s) { return [s.c, coordToGtp(s.x, s.y, p.boardSize)]; });
-    var req = { boardSize: p.boardSize, moves: [], initialStones: init, komi: p.komi == null ? 7.5 : p.komi, maxVisits: 180, initialPlayer: p.turn === 'W' ? 'W' : 'B' };
-    logEvent('engine.request', { id: p.id, boardSize: p.boardSize, stones: init.length, initialPlayer: req.initialPlayer });
-    state.pendingEnginePromise = Promise.resolve().then(function () { return api.analyze(req); }).then(function (res) {
-      if (!state.active || state.session !== sessionAtStart) return null;
-      if (!res || res.ok !== true || !res.root) throw new Error((res && res.error) || '引擎没有返回分析结果');
-      var list = (Array.isArray(res.moves) ? res.moves : []).filter(function (m) {
-        return m && m.move && String(m.move).toLowerCase() !== 'pass' && (Number(m.visits) > 0 || Number(m.winrate) > 0);
-      });
-      list.sort(function (a, b) {
-        return (Number(b.visits) || 0) - (Number(a.visits) || 0) || (Number(b.winrate) || 0) - (Number(a.winrate) || 0) || (Number(b.scoreLead) || 0) - (Number(a.scoreLead) || 0);
-      });
-      if (!list.length) throw new Error('KataGo 没有给出可用着法');
-      var xy = gtpToCoord(list[0].move, p.boardSize);
-      if (!xy) throw new Error('KataGo 返回了无法识别的着法');
-      var pv = Array.isArray(list[0].pv) ? list[0].pv.slice(0, 12) : [];
-      state.engineAnswers[p.id] = { answers: [[xy.x, xy.y]], visits: Number(list[0].visits) || 0, winrate: Number(list[0].winrate) || 0, pv: pv, note: 'KataGo 本地分析（' + (Number(list[0].visits) || 0) + ' visits）' };
-      logEvent('engine.answer', { id: p.id, visits: Number(list[0].visits) || 0, move: list[0].move });
-      if (state.thinkingId === p.id) state.thinking = false;
-      return state.engineAnswers[p.id].answers;
-    }).catch(function (err) {
-      if (state.session !== sessionAtStart || !state.active) return null;
-      if (state.thinkingId === p.id) {
-        state.thinking = false;
-        state.message = '大肥鱼暂时没算出来：' + engineErrorText(err) + '。请确认引擎已就绪后再点提醒。';
-        state.messageTone = 'error';
-        setSpeech('唔……我这会儿没算清楚。等一下再问我好吗？', 'pout');
-        logEvent('engine.error', { id: p.id, detail: engineErrorText(err) });
-        renderStage();
+  function markWrong(x, y, p, node) {
+    var message = '不是这里。再想想气、断点和眼位，或者让大肥鱼提醒你。';
+    var speech = '哎呀，这手不对哦。再仔细看看，我还在旁边陪着你。';
+    var emotion = 'pout';
+    if (node && node.almost) {
+      message = '差一点！这手是题库标注的 Almost correct（近解），还不是完全正解。再看看其他分支。';
+      speech = '差一点哦！这手已经很接近了，但题库只把它算作“近解”，不是正解。';
+    } else if (p.answerType === 'explicit-correct') {
+      message = '不是正解变化里的下一手。再想想气、断点、眼位和对方最强的抵抗，或者让大肥鱼提醒你。';
+    } else if (p.answerType === 'reference-unmarked') {
+      if (node && node.tr) {
+        message = '这一步被题库标为 TR（错误/失败变化），换一条尚未标 TR 的参考分支试试。';
+        speech = '这一步在题库里标了 TR，是错误变化哦。换一条路看看。';
+      } else {
+        message = '这一手不在本题尚未标 TR 的参考变化中。可以换一个分支，或让大肥鱼提醒你。';
       }
-      return null;
-    });
-    return state.pendingEnginePromise;
-  }
-
-  function markWrong(x, y, p) {
+    } else if (p.answerType === 'reference-variations') {
+      message = '这一手不在本题的参考变化树里。这里没有显式正误标注，只能沿着题库给出的参考分支演练。';
+      speech = '这一手没有出现在题库的参考变化图里。我只有这些参考变化，没有引擎判定哦。';
+    } else if (p.answerType === 'reference-mainline') {
+      message = '题库只给了这一条参考主线，没有收录其他分支。可以点「看答案」看下一手，或换一题。';
+      speech = '这题题库只给了一条参考主线，没有别的分支可走哦。看看提醒吧。';
+      emotion = 'thinking';
+    }
     state.wrong = { x: x, y: y };
-    state.message = '不是这里。再想想气、断点和眼位，或者让大肥鱼提醒你。';
+    state.message = message;
     state.messageTone = 'error';
-    setSpeech('哎呀，这手不对哦。再仔细看看，我还在旁边陪着你。', 'pout');
+    setSpeech(speech, emotion);
     renderStage();
   }
+
   function markSolved(p) {
+    clearAutoTimer();
+    state.busy = false;
+    state.autoPick = null;
     state.roundSolved = true;
     state.wrong = null;
-    state.reveal = true;
+    state.reveal = false;
     state.hintStage = 2;
     state.solved.add(p.id);
     saveSolved();
-    state.message = '答对啦！' + (p.answerNote ? ' ' + p.answerNote : '');
+    var total = state.path.length;
+    var userMoves = 0;
+    for (var i = 0; i < state.path.length; i++) if (state.path[i].c === p.turn) userMoves++;
+    var isExplicit = p.answerType === 'explicit-correct';
+    if (isExplicit) {
+      state.message = '答对啦！你一共走了 ' + userMoves + ' 手，完整走完一条公开题库标注的正解变化（全程 ' + total + ' 手）。';
+      setSpeech('答对啦！这条正解变化一共 ' + total + ' 手，关键处都走对了。下一题也交给你啦。', 'happy');
+    } else {
+      state.message = '练完啦！你一共走了 ' + userMoves + ' 手，走完这条' +
+        (p.answerType === 'reference-unmarked' ? '古谱参考变化' : p.answerType === 'reference-mainline' ? '唯一参考主线' : '题库参考变化') +
+        '（全程 ' + total + ' 手）。本题无显式正误标注，判对仅表示你走完了题库收录的参考变化。';
+      setSpeech('这条参考变化走完啦，一共 ' + total + ' 手。它没有显式正误标注，我就只按参考树陪你练到这里啦。', 'happy');
+    }
     state.messageTone = 'ok';
-    setSpeech('答对啦！这就是关键的第一手。下一题也交给你啦。', 'happy');
-    logEvent('solved', { id: p.id, answerType: p.answerType });
+    logEvent('solved', { id: p.id, answerType: p.answerType, totalMoves: total, userMoves: userMoves, treeNodes: treeNodeCount(p) });
     renderAll();
   }
-  function judgeAnswer(x, y, p) {
-    var answers = getAnswers(p);
-    if (!answers.length) return;
-    if (inAnswers(x, y, answers)) markSolved(p);
-    else markWrong(x, y, p);
+
+  function commitPlayerNode(p, node) {
+    var nextPath = state.path.concat([node]);
+    var g = buildGamePath(p, nextPath);
+    if (!g) {
+      state.message = '这一手在变化树里存在，但在当前盘面上无法落子（可能是题库变化图与规则/摆子不一致）。请换一题或告诉开发者。';
+      state.messageTone = 'error';
+      setSpeech('咦，这个变化在当前盘面下不上去……可能题库变化图和盘面不一致。', 'pout');
+      renderStage();
+      return false;
+    }
+    state.path = nextPath;
+    state.game = g;
+    state.wrong = null;
+    state.reveal = false;
+    state.hintStage = 0;
+    state.autoPick = null;
+    logEvent('move.answer', { id: p.id, step: state.path.length, move: node.pass ? 'pass' : [node.x, node.y], answerType: p.answerType });
+    if (isSolvedNode(p, node)) { markSolved(p); return true; }
+    var kids = node.children || [];
+    if (!kids.length) { markSolved(p); return true; }
+    if (kids[0].c === p.turn) {
+      state.message = '这一手成立，继续。';
+      state.messageTone = '';
+      renderStage();
+      return true;
+    }
+    scheduleAutoReply(p);
+    return true;
+  }
+
+  function autoPlayOpponent(p) {
+    var parent = currentNode();
+    var opts = opponentOptions(p, parent);
+    if (!opts.length) { markSolved(p); return; }
+    var chosen = -1;
+    var chosenGame = null;
+    for (var i = 0; i < opts.length; i++) {
+      var g = buildGamePath(p, state.path.concat([opts[i]]));
+      if (g) { chosen = i; chosenGame = g; break; }
+    }
+    if (chosen < 0) {
+      state.message = '题库的对手应手在当前盘面上都不合法，无法继续。请换一题或反馈这个问题。';
+      state.messageTone = 'error';
+      setSpeech('唔，变化树里的应手在盘面上都下不进去……这题的数据可能有点问题。', 'pout');
+      logEvent('tree.error', { id: p.id, event: 'opponent_no_legal', step: state.path.length });
+      renderStage();
+      return;
+    }
+    state.game = chosenGame;
+    state.path.push(opts[chosen]);
+    state.wrong = null;
+    state.reveal = false;
+    state.hintStage = 0;
+    logEvent('move.auto', { id: p.id, step: state.path.length, move: opts[chosen].pass ? 'pass' : [opts[chosen].x, opts[chosen].y], alternatives: opts.length });
+    finishAutoState(p, opts, chosen);
+  }
+
+  function finishAutoState(p, opts, index) {
+    var node = opts[index];
+    if (isSolvedNode(p, node) || !(node.children && node.children.length)) {
+      state.autoPick = null;
+      markSolved(p);
+      return;
+    }
+    state.autoPick = { node: node, siblings: opts, index: index };
+    var label = moveText(p, node);
+    state.message = '大肥鱼应手：' + label + '。' +
+      (opts.length > 1 ? '这一手有 ' + opts.length + ' 种应手，可点「换对手应手」切换。' : '') +
+      '轮到你继续找下一手。';
+    state.messageTone = '';
+    setSpeech('我下在 ' + label + '。' + (opts.length > 1 ? '我还有别的应法，你也可以点「换对手应手」看看。' : '') + '继续吧。', 'holding');
+    renderStage();
+  }
+
+  function scheduleAutoReply(p) {
+    clearAutoTimer();
+    state.busy = true;
+    state.message = '大肥鱼正在从变化树里选应手……';
+    state.messageTone = '';
+    setSpeech('让我应一手……', 'thinking');
+    renderStage();
+    var session = state.session;
+    var token = state.roundToken;
+    state.autoTimer = setTimeout(function () {
+      state.autoTimer = null;
+      if (!state.active || state.session !== session || state.current !== p || state.roundToken !== token || !state.busy) return;
+      state.busy = false;
+      autoPlayOpponent(p);
+    }, 420);
   }
 
   function onBoardClick(x, y) {
     var p = state.current;
-    if (!state.active || !p || state.thinking || state.roundSolved) return;
+    if (!state.active || !p || state.busy || state.roundSolved) return;
     var size = p.boardSize;
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= size || y >= size) return;
+    if (!isSolvable(p)) {
+      state.message = '本题无答案标注，仅作题面预览，不作对错判断；请切换到有答案的题。';
+      state.messageTone = '';
+      setSpeech('这题题库没有附答案，我们就只看题面，不下结论哦。', 'thinking');
+      renderStage();
+      return;
+    }
     if (state.game) {
       var occupied = state.game.board && state.game.board[y] && state.game.board[y][x] !== 0;
       if (occupied) {
@@ -607,28 +816,58 @@
         setSpeech('这里下不进去呀，规则不允许。换一手吧。', 'thinking'); renderStage(); return;
       }
     }
-    var answers = getAnswers(p);
-    if (answers.length) { judgeAnswer(x, y, p); return; }
-    var sessionAtStart = state.session;
-    ensureEngineAnswer(p, sessionAtStart).then(function (got) {
-      if (!state.active || state.session !== sessionAtStart || state.current !== p || !got || !got.length) return;
-      state.thinking = false;
-      judgeAnswer(x, y, p);
-    });
+    var opts = playerOptions(p);
+    var chosen = null;
+    for (var i = 0; i < opts.length; i++) {
+      if (!opts[i].pass && opts[i].x === x && opts[i].y === y) { chosen = opts[i]; break; }
+    }
+    if (chosen) { commitPlayerNode(p, chosen); return; }
+    var kids = currentChildren();
+    var wrongNode = null;
+    for (var j = 0; j < kids.length; j++) {
+      if (kids[j].c === p.turn && !kids[j].pass && kids[j].x === x && kids[j].y === y) { wrongNode = kids[j]; break; }
+    }
+    markWrong(x, y, p, wrongNode);
+  }
+
+  function onPass() {
+    var p = state.current;
+    if (!state.active || !p || state.busy || state.roundSolved || !isSolvable(p)) return;
+    var opts = playerOptions(p);
+    for (var i = 0; i < opts.length; i++) if (opts[i].pass) { commitPlayerNode(p, opts[i]); return; }
+  }
+
+  function onCycleOpponent() {
+    var p = state.current;
+    var ap = state.autoPick;
+    if (!state.active || !p || state.busy || state.roundSolved || !ap || !ap.siblings || ap.siblings.length < 2) return;
+    if (state.path[state.path.length - 1] !== ap.node) return;
+    var parentPath = state.path.slice(0, -1);
+    var chosen = -1;
+    var chosenGame = null;
+    for (var k = 1; k < ap.siblings.length; k++) {
+      var idx = (ap.index + k) % ap.siblings.length;
+      var g = buildGamePath(p, parentPath.concat([ap.siblings[idx]]));
+      if (g) { chosen = idx; chosenGame = g; break; }
+    }
+    if (chosen < 0) return;
+    state.path = parentPath.concat([ap.siblings[chosen]]);
+    state.game = chosenGame;
+    state.wrong = null;
+    state.reveal = false;
+    state.hintStage = 0;
+    logEvent('move.opponent_alt', { id: p.id, step: state.path.length, move: ap.siblings[chosen].pass ? 'pass' : [ap.siblings[chosen].x, ap.siblings[chosen].y], index: chosen, alternatives: ap.siblings.length });
+    finishAutoState(p, ap.siblings, chosen);
   }
 
   function onHint() {
     var p = state.current;
-    if (!state.active || !p || state.thinking || state.roundSolved) return;
-    var answers = getAnswers(p);
-    if (!answers.length) {
-      var sessionAtStart = state.session;
-      ensureEngineAnswer(p, sessionAtStart).then(function (got) {
-        if (!state.active || state.session !== sessionAtStart || state.current !== p || !got || !got.length) return;
-        state.thinking = false;
-        state.hintStage = 1;
-        applyHint();
-      });
+    if (!state.active || !p || state.busy || state.roundSolved) return;
+    if (!isSolvable(p)) {
+      state.message = '本题无答案标注，仅作题面预览，不提供提醒或答案。';
+      state.messageTone = '';
+      setSpeech('这题没有附答案，我就不乱提醒啦。', 'thinking');
+      renderStage();
       return;
     }
     state.hintStage = Math.min(2, state.hintStage + 1);
@@ -645,57 +884,86 @@
   }
   function applyHint() {
     var p = state.current;
-    var answers = getAnswers(p);
-    if (!p || !answers.length) return;
-    if (state.hintStage <= 1) {
-      var a = answers[0];
-      state.message = '大肥鱼提醒：先留意棋盘' + zoneText(a[0], a[1], p.boardSize) + '，想想那边最急的一手。再点一次我会说得更明白。';
+    var opts = playerOptions(p);
+    if (!p || !opts.length) {
+      state.message = '当前变化没有可继续的参考着法了。可以重新开始，或换一题。';
       state.messageTone = '';
-      setSpeech('别急着下手，先看看' + zoneText(a[0], a[1], p.boardSize) + '……有没有觉得哪里很紧要？', 'thinking');
       renderStage();
       return;
     }
-    revealAnswer('悄悄告诉你，我觉得第一手下在');
+    if (state.hintStage <= 1) {
+      var first = opts[0];
+      if (first.pass) {
+        state.message = '大肥鱼提醒：下一手在变化树里是「停一手」，看看棋盘上是否已经没有别的争点。再点一次我会说明。';
+        state.messageTone = '';
+        setSpeech('这里好像该停一手哦，再想想。', 'thinking');
+      } else {
+        state.message = '大肥鱼提醒：先留意棋盘' + zoneText(first.x, first.y, p.boardSize) + '，想想那边最急的一手。' +
+          (opts.length > 1 ? '本题这一步有 ' + opts.length + ' 个可走分支。' : '') + '再点一次我会说得更明白。';
+        state.messageTone = '';
+        setSpeech('别急着下手，先看看' + zoneText(first.x, first.y, p.boardSize) + '……有没有觉得哪里很紧要？', 'thinking');
+      }
+      renderStage();
+      return;
+    }
+    revealAnswer('悄悄告诉你，这一手我看在');
   }
   function revealAnswer(prefix) {
     var p = state.current;
-    var answers = getAnswers(p);
-    if (!p || !answers.length) return;
+    var opts = playerOptions(p);
+    if (!p || !opts.length) return;
     state.reveal = true;
     state.hintStage = 2;
-    var labels = answers.map(function (a) { return pointLabel(a[0], a[1], p.boardSize); });
-    state.message = prefix + ' ' + labels.join(' 或 ') + '。知道答案后，还是自己点一下才算解出哦。';
+    state.wrong = null;
+    var labels = [];
+    var hasPass = false;
+    for (var i = 0; i < opts.length; i++) {
+      if (opts[i].pass) hasPass = true;
+      else labels.push(pointLabel(opts[i].x, opts[i].y, p.boardSize));
+    }
+    var phrase = labels.join(' 或 ');
+    if (hasPass) phrase += (phrase ? ' 或 ' : '') + '停一手';
+    var extra;
+    if (p.answerType === 'explicit-correct') extra = opts.length > 1 ? '。这些都是 Correct / Also correct 分支，可以任选一手；点对后我会继续应手。' : '。点对后我会继续应手，直到这题的正解变化走完。';
+    else if (p.answerType === 'reference-unmarked') extra = opts.length > 1 ? '。这些是题库尚未标 TR 的参考分支，可以任选一手；点对后我会继续应手。' : '。这是题库未标 TR 的参考分支，点对后我会继续应手。';
+    else if (p.answerType === 'reference-mainline') extra = '。本题只附这一条参考主线，没有其他分支；它没有显式正误标注。';
+    else extra = opts.length > 1 ? '。这些都在题库参考变化树里，可以任选一手；点对后我会继续应手。' : '。这是题库参考变化的一支，点对后我会继续应手。';
+    state.message = prefix + ' ' + phrase + extra;
     state.messageTone = '';
-    setSpeech('答案是 ' + labels.join(' 或 ') + '。看懂了吗？自己点一下试试吧。', 'smirk');
+    setSpeech('我觉得可以下在 ' + phrase + '。看懂了吗？自己点一下才算解出哦。', 'smirk');
     renderStage();
   }
   function onReveal() {
     var p = state.current;
-    if (!state.active || !p || state.thinking) return;
-    var answers = getAnswers(p);
-    if (answers.length) { revealAnswer('大肥鱼告诉你，答案是'); return; }
-    var sessionAtStart = state.session;
-    ensureEngineAnswer(p, sessionAtStart).then(function (got) {
-      if (!state.active || state.session !== sessionAtStart || state.current !== p || !got || !got.length) return;
-      state.thinking = false;
-      revealAnswer('大肥鱼算了算，参考首手是');
-    });
+    if (!state.active || !p || state.busy || state.roundSolved) return;
+    if (!isSolvable(p)) {
+      state.message = '本题无答案标注，仅作题面预览，不提供答案。';
+      state.messageTone = '';
+      setSpeech('这题没有附答案，我也没有引擎判断，就陪你看看题面吧。', 'thinking');
+      renderStage();
+      return;
+    }
+    revealAnswer(p.answerType === 'explicit-correct' ? '大肥鱼告诉你，正解下一手在' : '大肥鱼告诉你，参考变化的下一手在');
   }
   function onRetry() {
     var p = state.current;
-    if (!p || state.thinking) return;
-    state.roundSolved = false;
-    state.reveal = false;
-    state.hintStage = 0;
-    state.wrong = null;
+    if (!p || state.busy) return;
+    state.roundToken++;
+    resetRoundRuntime();
+    rebuildGame(p);
     state.message = '';
     state.messageTone = '';
-    setSpeech('好，我们重新看这题。轮到' + (p.turn === 'W' ? '白棋' : '黑棋') + '先走，慢慢来。', 'welcome');
+    if (!isSolvable(p)) {
+      state.message = '无答案 · 仅题面预览：不作对错判断，也不调用 KataGo。';
+      setSpeech('这题没有附答案，我们就再看一遍题面吧。', 'thinking');
+    } else {
+      setSpeech('好，我们重新看这题。轮到' + (p.turn === 'W' ? '白棋' : '黑棋') + '先走，慢慢来。', 'welcome');
+    }
     renderStage();
   }
   function goAdjacent(delta) {
     var p = state.current;
-    if (!p || state.thinking) return;
+    if (!p) return;
     var arr = state.puzzlesByCategory[state.categoryId] || [];
     var idx = categoryPuzzleIndex(p);
     var next = idx + delta;
@@ -736,6 +1004,8 @@
     });
     var hint = byId('btn-puzzle-hint'); if (hint) hint.addEventListener('click', onHint);
     var reveal = byId('btn-puzzle-reveal'); if (reveal) reveal.addEventListener('click', onReveal);
+    var cycle = byId('btn-puzzle-cycle'); if (cycle) cycle.addEventListener('click', onCycleOpponent);
+    var pass = byId('btn-puzzle-pass'); if (pass) pass.addEventListener('click', onPass);
     var retry = byId('btn-puzzle-retry'); if (retry) retry.addEventListener('click', onRetry);
     var prevBtn = byId('btn-puzzle-prev'); if (prevBtn) prevBtn.addEventListener('click', function () { goAdjacent(-1); });
     var nextBtn = byId('btn-puzzle-next'); if (nextBtn) nextBtn.addEventListener('click', function () { goAdjacent(1); });
@@ -786,15 +1056,10 @@
     state.current = null;
     state.query = '';
     state.page = 0;
-    state.hintStage = 0;
-    state.reveal = false;
-    state.wrong = null;
-    state.roundSolved = false;
-    state.thinking = false;
-    state.thinkingId = '';
+    state.roundToken++;
+    resetRoundRuntime();
     state.message = '';
     state.messageTone = '';
-    state.engineAnswers = {};
     state.speech = '这题交给我吧。我先在旁边看着，你慢慢想。';
     state.emotion = 'welcome';
     root.hidden = false;
@@ -825,10 +1090,11 @@
   function close() {
     state.active = false;
     state.session++;
-    state.answerSeq++;
+    state.roundToken++;
     state.onExit = null;
-    state.thinking = false;
-    state.pendingEnginePromise = null;
+    clearAutoTimer();
+    state.busy = false;
+    state.autoPick = null;
     if (state.toastTimer) { clearTimeout(state.toastTimer); state.toastTimer = null; }
     try { document.removeEventListener('keydown', onDocKeydown); } catch (e) { /* ignore */ }
     if (root) { root.hidden = true; root.innerHTML = ''; }

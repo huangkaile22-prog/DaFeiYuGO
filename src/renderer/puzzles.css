@@ -86,6 +86,9 @@
 .puzzle-board .study-coord { pointer-events: none; }
 .puzzle-board .review-point.puzzle-answer-point::after { content: ""; position: absolute; inset: 7%; border: 3px solid #edc15e; border-radius: 50%; box-shadow: 0 0 0 2px rgba(52, 29, 11, 0.55), 0 0 13px rgba(246, 193, 75, 0.55); z-index: 5; pointer-events: none; animation: puzzle-pulse 1.25s ease-in-out infinite; }
 .puzzle-board .review-point.puzzle-correct-point::after { border-color: #6ed38a; box-shadow: 0 0 0 2px rgba(18, 55, 31, 0.56), 0 0 13px rgba(110, 211, 138, 0.55); animation: none; }
+.puzzle-board .review-point.puzzle-last-point .review-stone { box-shadow: 0 0 0 2px #f1c66b, 0 0 10px rgba(241, 198, 107, 0.6); }
+.puzzle-board[data-mode="preview"] .review-point { cursor: default; }
+.puzzle-answer-badge[data-type="reference-unmarked"], .puzzle-answer-badge[data-type="reference-variations"], .puzzle-answer-badge[data-type="reference-mainline"] { border-color: rgba(218, 180, 110, 0.3); color: #d8bd8d; }
 .puzzle-board .review-point.puzzle-wrong-point::before { content: ""; position: absolute; inset: 9%; border: 2px solid #e36854; border-radius: 50%; background: rgba(168, 55, 42, 0.16); z-index: 4; pointer-events: none; }
 .puzzle-board .puzzle-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; display: flex; align-items: center; justify-content: center; width: 58%; height: 58%; border-radius: 50%; font-family: "Microsoft YaHei", sans-serif; font-size: clamp(10px, 1.1vw, 15px); font-weight: 700; line-height: 1; pointer-events: none; }
 .puzzle-board .puzzle-mark--answer { background: rgba(185, 130, 33, 0.9); color: #fff8de; box-shadow: 0 2px 5px rgba(20, 9, 2, 0.42); }

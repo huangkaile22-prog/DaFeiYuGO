@@ -71,7 +71,7 @@
 
   const state = {
     api: null,
-    info: { version: '0.7.0' },
+    info: { version: '0.7.1' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
@@ -2720,7 +2720,7 @@
     const u = state.update || {};
     const info = u.info || null;
     const status = u.status || 'idle';
-    const cur = state.info.version || u.currentVersion || '0.7.0';
+    const cur = state.info.version || u.currentVersion || '0.7.1';
     const statusEl = $('update-status'); const notesEl = $('update-notes');
     const checkBtn = $('btn-check-update'); const dlBtn = $('btn-download-update'); const installBtn = $('btn-install-update');
     const verLabel = $('update-version-label'); if (verLabel) verLabel.textContent = 'v' + cur;
@@ -2957,7 +2957,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-        if (info) { state.info = { version: info.version || '0.7.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+      if (info) { state.info = { version: info.version || '0.7.1' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         syncLessonCoordinateStyle();
         state.savedGame = saved || null;

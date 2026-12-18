@@ -1,7 +1,7 @@
 {
   "name": "dafeiyu-go",
   "productName": "大肥鱼GO",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "大肥鱼GO — 会聊天会撒娇的围棋娘",
   "main": "src/main/main.js",
   "author": "DaFeiYu",
@@ -47,10 +47,10 @@
         "to": "katago"
       }
     ],
-  "asar": true,
-  "afterPack": "scripts/after-pack.js",
-  "win": {
-    "signAndEditExecutable": false,
+    "asar": true,
+    "afterPack": "scripts/after-pack.js",
+    "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",

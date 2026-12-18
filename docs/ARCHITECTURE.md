@@ -1,8 +1,19 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：v0.7.0（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` 由 `v0.7.0-dev` 分支交付）
+> 版本：v0.7.1（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` 为本次死活题修正）
 > 更新：2026-12-18
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
+
+## 0.0.3 v0.7.1（2026-12-18，死活题完整变化树 / 多手解题）
+
+- **背景**：v0.7.0 死活题是首手判题（`answers` 首手 + `solution` 主线；`none` 用 KataGo 180 visits 现算一手），答对即锁盘，被用户指出“所有题只有一个固定答案、只能下一步”。v0.7.1 取代该实现，旧结构仅作兼容字段保留。
+- **数据（schema v2）**：`scripts/import-tsumego.js` 新增 `buildVariationTree` / `moveTreeNodeFromAst` / `liftMoveChildren` / `mergeMoveSiblings`：跳过题头/摆子/空包装节点提升着法，保留全部 SGF 分支、`pass`、`tr`、`correct`、`almost` 标志；同级相同着法分支合并（保留所有子路径）。Puzzle 新增 `tree`，`answers`/`solution` 仍输出；校验器检查节点颜色交替、坐标/pass、同级唯一、`answers` 与根节点策略一致。`catalog.json` 9,438,560 B、59,593 节点 / 11,227 叶 / 3 pass / 1,916 Correct / 160 TR / 4 Almost；2,477 题非空（含 1 道无答案原树）；2,399 题至少需做题方 2 手、2,009 题至少 3 手、仅 77 题可一手解。`assets/tsumego/README.md` 随导入器重新生成（schema 2 + 多手规则 + 边界声明）。
+- **判题策略（renderer，唯一依据 `tree`）**：`explicit-correct`：做题方下一手子树含正向 Correct/Also correct 才可走；对手自动从仍含 Correct 的应手中选（可切换）；走到带 Correct 注释的节点即解出（包括对手最后一手节点），Almost 判近解。`reference-unmarked`：做题方只能走未标 TR 的下一手，对手优先非 TR；到叶节点算走完参考变化。`reference-variations` / `reference-mainline`：树内分支视为参考变化，无显式正误；到叶节点算走完参考变化。`none`：`isSolvable=false`，仅预览，**不判题且不调用 `dafeiyu.analyze` / KataGo**；4,782 题均已如此标注。
+- **状态机**：`state.path` 为当前已走树节点数组，`buildGamePath` 每步用 `GoGame` 重放（落子/提子/pass）并通过 `state.game.board` 渲染真实盘面（v0.7.0 只画初始摆子）；`state.autoPick={node,siblings,index}` 支持「换对手应手」；`state.busy/autoTimer/roundToken` 管理 420ms 自动应手与导航/重做取消；`state.reveal` 仅高亮当前步 `playerOptions`；`state.hintStage` 每手重置；`markSolved` 记录 `solved`、总手数与做题方手数；`state.solved` 仅做历史标记，重选已解题不锁盘。新增 DOM：`#btn-puzzle-cycle`、`#btn-puzzle-pass`、`#puzzle-progress-badge` 文案（轮到你/大肥鱼应手中/已解出/无答案预览），`.puzzle-last-point`、`#puzzle-board[data-mode=preview]`。
+- **测试**：新增 `test/unit/backend-v071-tsumego-tree.test.js` 11 项（schema/统计、树合法性、answers 一致性、ggg-easy-01/30、qjzm-a-02/qjzm-1-17 TR、qjzm-1-3、参考主线/变化、none、最短路径计数、前端无 analyze 静态断言）；`test/electron-smoke.js` 18a 段重写为多手/多分支/TR/无答案真实交互。总数 **172 单测 / 251 e2e / 52 截图**；开发版、打包核心、启动器（强制 `ELECTRON_RUN_AS_NODE=1`）、安装后均通过。
+- **构建/交付**：`dist-v071` → `deliverables/DaFeiYuGO-0.7.1-win-x64`（93 文件，核心更名 `DafeiyuGo-core.exe`、重建 C# 启动器、复制 cmd）；setup `741E…7898`、zip `D931…B58F`、update.json `EB28…6E22`、asar `CF6E…3696`、核心 `1C69…5DA5`、启动器 `7841…6D82`、catalog `4974…5DC5`。真实 v0.7.0→v0.7.1 升级、静默卸载、全新重装与 6 个用户数据哈希不变均已验证。
+- **环境坑（v0.7.1 复测）**：工作区 `electron.exe` 带 Low integrity，直接启动在此会话以 -2147483645 退出；把 `node_modules/electron/dist` 复制到 `%LOCALAPPDATA%\Temp`（Medium）后用同一套 `test/electron-smoke.js` 运行即可通过。工作区 NSIS 仍复制到 `%TEMP%` 后 `/S` 运行。正常用户桌面从桌面快捷方式启动不受此影响（已安装核心为 Medium）。不要把这些临时绕过参数写进产品快捷方式/启动器。
+- **发布**：tag `v0.7.1`；Release 资产 `DaFeiYuGO-0.7.1-setup.exe`、`update.json`、`DaFeiYuGO-0.7.1-win-x64.zip`；v0.7.0 交付与 tag 保持不动。
 
 ## 0.0.2 v0.7.0（2026-12-18）
 

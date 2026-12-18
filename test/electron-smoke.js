@@ -5,7 +5,7 @@ const path = require('node:path');
 const { GoGame } = require('../src/main/go-engine');
 const tsumegoCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'tsumego', 'catalog.json'), 'utf8'));
 
-// 大肥鱼GO v0.7.0 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
+// 大肥鱼GO v0.7.1 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
 // 不访问真实 DeepSeek：台词走主进程本地兜底，KataGo 使用真实引擎；使用临时 userData。
 
 module.exports = async ({ app, win, run, wait, screenshot }) => {
@@ -77,7 +77,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v0\.7\.0/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.7.0 测试版本 and author QQ');
+  assert(/v0\.7\.1/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.7.1 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
@@ -143,7 +143,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(landing.rows.length === 6 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '与大肥鱼复盘' && landing.rows[2].buttons[0].text === '与大肥鱼学棋' && landing.rows[3].buttons[0].text === '我的棋谱' && landing.rows[4].buttons[0].text === '设置' && landing.rows[5].buttons[0].text === '退出', 'landing is laid out as six rows: 对局 / 复盘 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
   const rowButtons = landing.rows.slice(1).map(r => r.buttons[0]);
   assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[1].top > rowButtons[0].top && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top && rowButtons[4].top > rowButtons[3].top, '复盘/学棋/我的棋谱/设置/退出 use the same font and sit in order with 设置 and 退出 below 我的棋谱', rowButtons);
-  assert(landing.foot.includes('v0.7.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
+  assert(landing.foot.includes('v0.7.1') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
   assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
   assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
   assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
@@ -924,76 +924,211 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(learnHub.back && learnHub.backTop >= 6 && learnHub.backHittable && learnHub.brandHidden, 'learn hub back button is near the top, hittable and the brand is hidden', { top: learnHub.backTop, hit: learnHub.backHittable });
   await screenshot('learn-hub');
 
-  // 18a. v0.7 死活题：全量 7258 题 / 19 分类，主题棋盘、角色旁边观看、提醒/看答案、静态与引擎动态判题
-  const easy1 = tsumegoCatalog.puzzles.find((p) => p.id === 'ggg-easy-01');
-  const easy2 = tsumegoCatalog.puzzles.find((p) => p.id === 'ggg-intermediate-02');
-  const heartPuzzle = tsumegoCatalog.puzzles.find((p) => p.id === 'ggg-other-heart-go-problem');
+  // 18a. v0.7.1 死活题：完整变化树 / 多手解题 / 多分支 / TR 错解 / 无答案题不调用 KataGo
+  const puzzleById = (id) => tsumegoCatalog.puzzles.find((p) => p.id === id);
+  const easy1 = puzzleById('ggg-easy-01');
+  const easyMulti = puzzleById('ggg-easy-30');
+  const qjzmTR = puzzleById('qjzm-a-02');
+  const qjzmMulti = puzzleById('qjzm-1-3');
+  const heartPuzzle = puzzleById('ggg-other-heart-go-problem');
   const firstQjzm = tsumegoCatalog.puzzles.find((p) => p.categoryId === 'qjzm');
+  const hasCorrect = (n) => !!n.correct || (n.children || []).some(hasCorrect);
+  const pointLabelOf = (pt) => 'ABCDEFGHJKLMNOPQRST'[pt[0]] + String(pt[1] + 1);
+  const pointSel = (n) => `#puzzle-board .review-point[data-x="${n.x}"][data-y="${n.y}"]`;
+  const lastPointExpr = "(() => { const el = document.querySelector('#puzzle-board .puzzle-last-point'); return el ? [Number(el.dataset.x), Number(el.dataset.y)] : null; })()";
+  const answerPointsExpr = "[...document.querySelectorAll('#puzzle-board .puzzle-answer-point')].map(el => [Number(el.dataset.x), Number(el.dataset.y)])";
+  const samePointSet = (a, b) => a.length === b.length && a.every((p) => b.some((q) => q[0] === p[0] && q[1] === p[1]));
+  const simulateStones = (p, nodes) => {
+    const g = new GoGame({ size: p.boardSize, komi: p.komi == null ? 7.5 : p.komi, rules: 'chinese', initialStones: p.stones.map((s) => ({ color: s.c, x: s.x, y: s.y })) });
+    g.turn = p.turn;
+    for (const n of nodes) {
+      const r = n.pass ? g.pass() : g.play(n.x, n.y);
+      if (!r || r.ok === false) throw new Error('simulateStones illegal at ' + JSON.stringify(n));
+    }
+    return g.board.reduce((sum, row) => sum + row.filter((v) => v !== 0).length, 0);
+  };
+  const boardStoneCount = () => run("document.querySelectorAll('#puzzle-board .review-point.has-stone').length");
+  const searchAndSelectPuzzle = async (categoryId, id, answerType) => {
+    await click(`#puzzle-category-list [data-category-id="${categoryId}"]`);
+    await waitFor(`document.querySelector('#puzzle-list .puzzle-item.is-active')?.getAttribute('data-puzzle-id') === ${jsString(id)}`, 6000, 'category ' + categoryId + ' active puzzle ' + id);
+    const already = await run(`document.querySelector('#puzzle-list .puzzle-item.is-active')?.getAttribute('data-puzzle-id') === ${jsString(id)}`);
+    if (!already) {
+      await run(`(() => { const el = document.querySelector('#puzzle-search'); el.value = ${jsString(id)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      await waitFor(`document.querySelectorAll('#puzzle-list [data-puzzle-id]').length === 1 && document.querySelector('#puzzle-list [data-puzzle-id="${id}"]')`, 4000, 'search filters to ' + id);
+      await click(`#puzzle-list [data-puzzle-id="${id}"]`);
+    }
+    await waitFor(`document.querySelector('#puzzle-list .puzzle-item.is-active')?.getAttribute('data-puzzle-id') === ${jsString(id)} && document.querySelector('#puzzle-answer-badge')?.dataset.type === ${jsString(answerType)} && document.querySelector('#puzzle-progress-badge')?.textContent.includes('轮到你')`, 6000, 'puzzle ready ' + id);
+  };
+
+  const e1First = easy1.tree.find(hasCorrect);
+  const e1Auto = e1First.children.find(hasCorrect);
+  const e1Next = e1Auto.children.filter(hasCorrect);
+  const emFirst = easyMulti.tree.filter(hasCorrect);
+  const emOpp = emFirst[0].children.filter(hasCorrect);
+  const trWrong = qjzmTR.tree.find((n) => n.tr);
+  const trGood = qjzmTR.tree.find((n) => !n.tr);
+  const trAuto = trGood.children[0];
+  const trNext = trAuto.children[0];
+  const refBranch = qjzmMulti.tree[1];
+  const refPath = [refBranch, refBranch.children[0], refBranch.children[0].children[0], refBranch.children[0].children[0].children[0], refBranch.children[0].children[0].children[0].children[0]];
+  assert(e1First && e1Auto && e1Next.length === 2 && easy1.answers.length === 1, 'fixture ggg-easy-01: one accepted first move, auto reply and two correct next moves');
+  assert(emFirst.length === 2 && emOpp.length === 2, 'fixture ggg-easy-30: two correct first moves and two still-winning opponent replies');
+  assert(qjzmTR.answers.length === 1 && trWrong && trGood && trNext.tr === undefined, 'fixture qjzm-a-02: TR wrong first move + unmarked multi-step reference path');
+  assert(qjzmMulti.answers.length === 2 && refPath.length === 5 && refPath.every((n) => !n.tr), 'fixture qjzm-1-3: two accepted first moves and a 5-ply reference path');
+  assert(heartPuzzle.answers.length === 0 && heartPuzzle.answerType === 'none', 'fixture heart-go: no answer, must stay preview-only');
+
   const previewGame = new GoGame({ size: easy1.boardSize, komi: easy1.komi == null ? 7.5 : easy1.komi, rules: 'chinese', initialStones: easy1.stones.map((s) => ({ color: s.c, x: s.x, y: s.y })) });
   previewGame.turn = easy1.turn;
   let wrongPoint = null;
   for (let y = 0; y < easy1.boardSize && !wrongPoint; y++) for (let x = 0; x < easy1.boardSize; x++) {
     if (previewGame.board[y][x] !== 0) continue;
-    if (easy1.answers.some((a) => a[0] === x && a[1] === y)) continue;
+    if (e1First.x === x && e1First.y === y) continue;
     if (!previewGame.whyIllegal(x, y)) { wrongPoint = [x, y]; break; }
   }
-  assert(wrongPoint && easy1.answers.length >= 1 && easy2.answers.length >= 2 && heartPuzzle.answers.length === 0, 'e2e test fixtures: explicit single/multi answer and engine-only puzzle present');
+  assert(wrongPoint && wrongPoint[0] >= 0, 'fixture ggg-easy-01: a legal wrong point exists');
+
   await click('#btn-learn-puzzles');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'puzzles' && (${visible('#puzzle-root')}) && document.querySelectorAll('#puzzle-category-list .puzzle-cat-btn').length === 19 && document.querySelectorAll('#puzzle-category-list .puzzle-group').length === 4 && document.querySelector('#puzzle-total-total')?.textContent === '7258' && document.querySelectorAll('#puzzle-board .review-point').length === 361 && document.querySelector('#puzzle-board')?.dataset.theme === 'woodstone' && document.querySelector('#puzzle-character-img')?.naturalWidth > 0; })()`, 30000, 'puzzle catalog loads: 7258 questions, 19 categories, themed board and character');
-  const puzzleInitial = await run(`(() => ({ title: document.querySelector('#puzzle-title')?.textContent || '', points: document.querySelectorAll('#puzzle-board .review-point').length, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, theme: document.querySelector('#puzzle-board')?.dataset.theme || '', themeKind: document.querySelector('#puzzle-board')?.dataset.themeKind || '', grid: document.querySelectorAll('#puzzle-board .study-brd-grid line').length, charLoaded: document.querySelector('#puzzle-character-img')?.naturalWidth > 0, charVisible: document.querySelector('#puzzle-character-img')?.getClientRects().length > 0, speech: document.querySelector('#puzzle-speech-text')?.textContent || '', bg: document.querySelector('#puzzle-bg')?.getAttribute('src') || '' }))()`);
-  assert(puzzleInitial.title.includes(firstQjzm.title.split('·').slice(-1)[0]) && puzzleInitial.points === 361 && puzzleInitial.stones === firstQjzm.stones.length && puzzleInitial.theme === 'woodstone' && puzzleInitial.grid >= 38, 'puzzle preview uses same theme board, setup stones, and catalog first question', puzzleInitial);
-  assert(puzzleInitial.charLoaded && puzzleInitial.charVisible && /轮到/.test(puzzleInitial.speech) && /backgrounds\//.test(puzzleInitial.bg), '大肥鱼 stands beside the themed preview board with instructions', puzzleInitial);
+  const puzzleInitial = await run(`(() => ({ title: document.querySelector('#puzzle-title')?.textContent || '', points: document.querySelectorAll('#puzzle-board .review-point').length, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, theme: document.querySelector('#puzzle-board')?.dataset.theme || '', grid: document.querySelectorAll('#puzzle-board .study-brd-grid line').length, charLoaded: document.querySelector('#puzzle-character-img')?.naturalWidth > 0, charVisible: document.querySelector('#puzzle-character-img')?.getClientRects().length > 0, speech: document.querySelector('#puzzle-speech-text')?.textContent || '', progress: document.querySelector('#puzzle-progress-badge')?.textContent || '', bg: document.querySelector('#puzzle-bg')?.getAttribute('src') || '' }))()`);
+  assert(puzzleInitial.title.includes(firstQjzm.title.split('·').slice(-1)[0]) && puzzleInitial.points === 361 && puzzleInitial.stones === firstQjzm.stones.length && puzzleInitial.theme === 'woodstone' && puzzleInitial.grid >= 38, 'puzzle preview uses the same theme board, setup stones, and catalog first question', puzzleInitial);
+  assert(puzzleInitial.charLoaded && puzzleInitial.charVisible && /轮到/.test(puzzleInitial.speech) && /轮到你 · 已走 0 手/.test(puzzleInitial.progress) && /backgrounds\//.test(puzzleInitial.bg), 'first multi-step puzzle opens with turn/progress instruction and 大肥鱼 beside the board', puzzleInitial);
   await screenshot('puzzles-preview');
 
   await click('#puzzle-category-list [data-category-id="ggg-easy"]');
-  await waitFor(`(() => document.querySelector('#puzzle-category-title')?.textContent === 'GoGameGuru 分级·简单' && (document.querySelector('#puzzle-title')?.textContent || '').includes('第01题') && document.querySelectorAll('#puzzle-board .review-point').length === 361 && document.querySelectorAll('#puzzle-board .review-point.has-stone').length === ${easy1.stones.length} && document.querySelector('#puzzle-answer-badge')?.dataset.type === 'explicit-correct')()`, 8000, 'easy category opens explicit-answer preview');
+  await waitFor(`(() => document.querySelector('#puzzle-category-title')?.textContent === 'GoGameGuru 分级·简单' && (document.querySelector('#puzzle-title')?.textContent || '').includes('第01题') && document.querySelectorAll('#puzzle-board .review-point.has-stone').length === ${easy1.stones.length} && document.querySelector('#puzzle-answer-badge')?.dataset.type === 'explicit-correct')()`, 8000, 'easy category opens explicit-answer tree');
   const puzzlePreview = await run(`(() => ({ badge: document.querySelector('#puzzle-answer-badge')?.textContent || '', stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, theme: document.querySelector('#puzzle-board')?.dataset.theme || '', turn: document.querySelector('#puzzle-turn-label')?.textContent || '', source: document.querySelector('#puzzle-source')?.textContent || '', charSrc: document.querySelector('#puzzle-character-img')?.getAttribute('src') || '' }))()`);
-  assert(puzzlePreview.stones === easy1.stones.length && puzzlePreview.badge.includes('公开题库标注正解') && /19 路/.test(puzzlePreview.turn) && puzzlePreview.source.includes('ggg-easy-01') && /02_Q版|03_成熟版/.test(puzzlePreview.charSrc), 'explicit puzzle preview shows answer source, 19x19 turn and themed character', puzzlePreview);
+  assert(puzzlePreview.stones === easy1.stones.length && puzzlePreview.badge.includes('公开题库标注正解') && /19 路/.test(puzzlePreview.turn) && puzzlePreview.source.includes('ggg-easy-01') && puzzlePreview.source.includes('完整变化树') && /02_Q版|03_成熟版/.test(puzzlePreview.charSrc), 'explicit puzzle shows full-tree policy, answer source, 19x19 turn and themed character', puzzlePreview);
   await click('#btn-puzzle-hint');
-  const hint1 = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', answerMarks: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length })");
-  assert(hint1.feedback.includes('大肥鱼提醒') && /一带/.test(hint1.feedback) && hint1.answerMarks === 0 && /一带/.test(hint1.speech), 'first hint gives a region clue without revealing the answer', hint1);
+  const hint1 = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', answerMarks: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length, wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length })");
+  assert(hint1.feedback.includes('大肥鱼提醒') && /一带/.test(hint1.feedback) && hint1.answerMarks === 0 && hint1.wrong === 0 && /一带/.test(hint1.speech), 'first hint gives a region clue without revealing the next move', hint1);
   await click('#btn-puzzle-hint');
-  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1", 3000, 'second hint highlights the correct first move');
-  const answerLabel = 'ABCDEFGHJKLMNOPQRST'[easy1.answers[0][0]] + String(easy1.answers[0][1] + 1);
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1", 3000, 'second hint highlights the correct next move');
+  const answerLabel = pointLabelOf([e1First.x, e1First.y]);
   const hint2 = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', markers: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length })");
-  assert(hint2.feedback.includes(answerLabel) && hint2.speech.includes(answerLabel) && hint2.markers === 1, 'second hint reveals the exact coordinate and marks it on the board', { hint2, answerLabel });
+  assert(hint2.feedback.includes(answerLabel) && hint2.speech.includes(answerLabel) && hint2.markers === 1 && hint2.feedback.includes('正解变化'), 'second hint reveals the exact next coordinate and marks it on the board', { hint2, answerLabel });
   await click(`#puzzle-board .review-point[data-x="${wrongPoint[0]}"][data-y="${wrongPoint[1]}"]`);
-  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length === 1 && /不是这里/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'wrong puzzle move is marked and explained');
-  const puzzleWrong = await run("({ wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length, feedback: document.querySelector('#puzzle-feedback')?.textContent || '', solved: document.querySelectorAll('#puzzle-board .puzzle-correct-point').length })");
-  assert(puzzleWrong.wrong === 1 && puzzleWrong.solved === 0 && /再想想/.test(puzzleWrong.feedback), 'wrong attempt stays unsolved and asks the player to think again', puzzleWrong);
-  await click('#puzzle-board .puzzle-answer-point');
-  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 1 && /答对啦/.test(document.querySelector('#puzzle-feedback')?.textContent || '') && document.querySelector('#puzzle-list .puzzle-item.is-active.is-solved .puzzle-item-name')?.textContent.includes('第01题') && document.querySelector('#puzzle-solved-total')?.textContent === '1')()`, 5000, 'correct puzzle move marks solved and updates sidebar/list counts');
-  const puzzleSolved = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', stored: JSON.parse(localStorage.getItem('dafeiyu.tsumego.solved.v1') || '[]'), solvedTotal: document.querySelector('#puzzle-solved-total')?.textContent || '' })");
-  assert(puzzleSolved.stored.includes('ggg-easy-01') && /答对啦/.test(puzzleSolved.feedback) && /下一题/.test(puzzleSolved.speech) && puzzleSolved.solvedTotal === '1', 'solved progress is persisted locally and 大肥鱼 gives praise', puzzleSolved);
-  await screenshot('puzzles-solved');
-  await click('#btn-puzzle-next');
-  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('第02题') && document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .has-stone').length > 0", 5000, 'next puzzle resets reveal and wrong markers');
-  await click('#puzzle-category-list [data-category-id="ggg-intermediate"]');
-  await click('#puzzle-list [data-puzzle-id="ggg-intermediate-02"]');
-  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('第02题') && document.querySelector('#puzzle-category-title')?.textContent === 'GoGameGuru 分级·中级'", 5000, 'multi-answer intermediate puzzle selected');
-  await click('#btn-puzzle-reveal');
-  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === ${easy2.answers.length} && document.querySelector('#puzzle-feedback')?.textContent.includes('或'))()`, 4000, 'multi-solution puzzle highlights every accepted first move');
-  const multiAnswers = await run("[...document.querySelectorAll('#puzzle-board .puzzle-answer-point')].map(p => [Number(p.dataset.x), Number(p.dataset.y)])");
-  assert(multiAnswers.length === easy2.answers.length && easy2.answers.every((a) => multiAnswers.some((b) => b[0] === a[0] && b[1] === a[1])), 'all imported accepted moves are shown for a multi-answer puzzle', { multiAnswers, expected: easy2.answers });
-  const secondAnswerLabel = 'ABCDEFGHJKLMNOPQRST'[easy2.answers[1][0]] + String(easy2.answers[1][1] + 1);
-  assert((await run("document.querySelector('#puzzle-feedback')?.textContent || ''")).includes(secondAnswerLabel), 'multi-answer reveal includes all coordinates', secondAnswerLabel);
-  await click('#puzzle-board .puzzle-answer-point');
-  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-correct-point').length >= 2 && document.querySelector('#puzzle-solved-total')?.textContent === '2'", 3000, 'one of multiple accepted answers is judged correct');
-  await click('#btn-puzzle-retry');
-  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 0 && document.querySelector('#puzzle-feedback')?.textContent.includes('找出最关键的第一手')", 3000, 'retry clears the current round while keeping solved history');
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length === 1 && /不是正解变化里的下一手/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'wrong puzzle move is marked and explained');
+  const puzzleWrong = await run("({ wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length, feedback: document.querySelector('#puzzle-feedback')?.textContent || '', solved: document.querySelectorAll('#puzzle-board .puzzle-correct-point').length, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length })");
+  assert(puzzleWrong.wrong === 1 && puzzleWrong.solved === 0 && puzzleWrong.stones === easy1.stones.length && /再想想/.test(puzzleWrong.feedback), 'wrong attempt stays unsolved without placing a stone and asks the player to think again', puzzleWrong);
 
-  await click('#puzzle-category-list [data-category-id="ggg-other"]');
-  await click('#puzzle-list [data-puzzle-id="ggg-other-heart-go-problem"]');
-  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('心形题') && document.querySelector('#puzzle-answer-badge')?.dataset.type === 'none' && document.querySelectorAll('#puzzle-board .review-point').length === 169", 5000, 'no-answer 13x13 heart puzzle opens for local engine solving');
-  await click('#btn-puzzle-hint');
-  await waitFor("document.querySelector('#puzzle-answer-badge')?.dataset.type === 'engine' && /大肥鱼提醒/.test(document.querySelector('#puzzle-feedback')?.textContent || '') && !document.querySelector('#btn-puzzle-reveal')?.disabled && document.querySelector('#puzzle-answer-badge')?.textContent.includes('KataGo')", 90000, 'KataGo computes a first-move reference for a pure-problem puzzle on demand');
+  // 第一手正确 → 不会直接判解出；大肥鱼沿树自动应手，进入下一道做题手。
+  await click(`#puzzle-board .review-point[data-x="${e1First.x}"][data-y="${e1First.y}"]`);
+  await waitFor(`(() => { const pb = document.querySelector('#puzzle-progress-badge')?.textContent || ''; const fb = document.querySelector('#puzzle-feedback')?.textContent || ''; const last = ${lastPointExpr}; return /轮到你 · 已走 2 手/.test(pb) && /大肥鱼应手/.test(fb) && last && last[0] === ${e1Auto.x} && last[1] === ${e1Auto.y}; })()`, 6000, 'first accepted move is followed automatically by 大肥鱼 reply and round continues');
+  const afterFirst = await run(`({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', progress: document.querySelector('#puzzle-progress-badge')?.textContent || '', last: ${lastPointExpr}, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, answerMarks: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length, wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length, cycleHidden: document.querySelector('#btn-puzzle-cycle')?.hidden, correctMarks: document.querySelectorAll('#puzzle-board .puzzle-correct-point').length })`);
+  assert(afterFirst.last[0] === e1Auto.x && afterFirst.last[1] === e1Auto.y && afterFirst.stones === simulateStones(easy1, [e1First, e1Auto]) && afterFirst.answerMarks === 0 && afterFirst.wrong === 0 && afterFirst.correctMarks === 0 && afterFirst.cycleHidden === true, 'auto reply is visible as a real stone, and the first correct move alone does not solve the tsumego', afterFirst);
+  assert(afterFirst.feedback.includes(pointLabelOf([e1Auto.x, e1Auto.y])) && afterFirst.progress.includes('已走 2 手'), 'auto-reply coordinate and move count are shown in feedback', afterFirst);
+
   await click('#btn-puzzle-reveal');
-  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1 && /答案是|参考首手|KataGo/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'engine-computed answer can be revealed');
-  const engineAnswer = await run("(() => { const p = document.querySelector('#puzzle-board .puzzle-answer-point'); return { x: Number(p?.dataset.x), y: Number(p?.dataset.y), label: document.querySelector('#puzzle-speech-text')?.textContent || '', feedback: document.querySelector('#puzzle-feedback')?.textContent || '' }; })()");
-  assert(Number.isInteger(engineAnswer.x) && Number.isInteger(engineAnswer.y) && /参考首手|答案是/.test(engineAnswer.feedback) && engineAnswer.label.length > 0, 'dynamic engine answer has a board coordinate and 大肥鱼 speech', engineAnswer);
-  await click('#puzzle-board .puzzle-answer-point');
-  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 1 && /答对啦/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'player can answer a no-solution puzzle using the computed move');
-  await screenshot('puzzles-engine-solved');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === ${e1Next.length} && document.querySelector('#puzzle-feedback')?.textContent.includes('Correct / Also correct'))()`, 4000, 'after auto reply, reveal marks both Correct/Also correct next moves');
+  const multiStepPoints = await run(answerPointsExpr);
+  const e1NextPoints = e1Next.map((n) => [n.x, n.y]);
+  const multiReveal = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '' })");
+  assert(samePointSet(multiStepPoints, e1NextPoints) && multiReveal.feedback.includes(pointLabelOf(e1NextPoints[0])) && multiReveal.feedback.includes(pointLabelOf(e1NextPoints[1])) && /或/.test(multiReveal.feedback), 'multi-step reveal shows every accepted next move with coordinates and “或”', { multiStepPoints, e1NextPoints, multiReveal });
+  assert(/都可以|可以任选/.test(multiReveal.feedback) && /Also correct/.test(multiReveal.feedback) && /继续应手/.test(multiReveal.feedback), 'reveal explains that both branches are valid and more moves still follow', multiReveal);
+  await click(`#puzzle-board .review-point[data-x="${e1Next[0].x}"][data-y="${e1Next[0].y}"]`);
+  await waitFor(`(() => { const fb = document.querySelector('#puzzle-feedback')?.textContent || ''; return /答对啦/.test(fb) && /已解出 · 共 3 手/.test(document.querySelector('#puzzle-progress-badge')?.textContent || '') && document.querySelector('#puzzle-solved-total')?.textContent === '1'; })()`, 5000, 'finishing the full 3-ply variation marks the multiple correct moves solved');
+  const puzzleSolved = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', stored: JSON.parse(localStorage.getItem('dafeiyu.tsumego.solved.v1') || '[]'), solvedTotal: document.querySelector('#puzzle-solved-total')?.textContent || '', stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, correctMarks: document.querySelectorAll('#puzzle-board .puzzle-correct-point').length, answerMarks: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length })");
+  const e1SolvedStones = simulateStones(easy1, [e1First, e1Auto, e1Next[0]]);
+  assert(puzzleSolved.stored.includes('ggg-easy-01') && /答对啦/.test(puzzleSolved.feedback) && /正解变化/.test(puzzleSolved.feedback) && /下一题/.test(puzzleSolved.speech) && puzzleSolved.solvedTotal === '1' && puzzleSolved.correctMarks === 1 && puzzleSolved.answerMarks === 0 && puzzleSolved.stones === e1SolvedStones, 'solved state is persisted, shows full variation stones, one green tick and next-question prompt', { ...puzzleSolved, e1SolvedStones });
+  await screenshot('puzzles-multi-solved');
+  await click('#btn-puzzle-retry');
+  await waitFor(`(() => /轮到你落子/.test(document.querySelector('#puzzle-feedback')?.textContent || '') && /轮到你 · 已走 0 手/.test(document.querySelector('#puzzle-progress-badge')?.textContent || '') && document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .puzzle-correct-point').length === 0 && document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length === 0 && document.querySelectorAll('#puzzle-board .review-point.has-stone').length === ${easy1.stones.length} && document.querySelector('#puzzle-solved-total')?.textContent === '1')()`, 3000, 'retry clears the whole path and marks while keeping solved history');
+  await click('#btn-puzzle-next');
+  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('第02题') && document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .has-stone').length > 0 && document.querySelector('#puzzle-progress-badge')?.textContent.includes('轮到你 · 已走 0 手')", 5000, 'next puzzle resets board, reveal and wrong markers');
+
+  // 显式多解 + 对手多应手切换：ggg-easy-30。
+  await click('#puzzle-category-list [data-category-id="ggg-easy"]');
+  await run(`(() => { const el = document.querySelector('#puzzle-search'); el.value = 'ggg-easy-30'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  await waitFor("document.querySelectorAll('#puzzle-list [data-puzzle-id]').length === 1 && document.querySelector('#puzzle-list [data-puzzle-id=\"ggg-easy-30\"]')", 4000, 'search finds ggg-easy-30');
+  await click('#puzzle-list [data-puzzle-id="ggg-easy-30"]');
+  await waitFor("document.querySelector('#puzzle-answer-badge')?.dataset.type === 'explicit-correct' && document.querySelector('#puzzle-progress-badge')?.textContent.includes('轮到你 · 已走 0 手') && document.querySelectorAll('#puzzle-board .review-point').length === 361", 5000, 'multi-answer ggg-easy-30 selected');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === ${easyMulti.answers.length} && document.querySelector('#puzzle-feedback')?.textContent.includes('或')`, 4000, 'multi-solution puzzle highlights every accepted first move');
+  const multiFirstPoints = await run(answerPointsExpr);
+  assert(samePointSet(multiFirstPoints, easyMulti.answers.map((a) => [a[0], a[1]])) && /Correct \/ Also correct/.test(await run("document.querySelector('#puzzle-feedback')?.textContent || ''")), 'all imported accepted first moves are shown for a multi-answer puzzle', { multiFirstPoints, expected: easyMulti.answers });
+  await click(`#puzzle-board .review-point[data-x="${emFirst[0].x}"][data-y="${emFirst[0].y}"]`);
+  await waitFor(`(() => { const pb = document.querySelector('#puzzle-progress-badge')?.textContent || ''; const last = ${lastPointExpr}; const cb = document.querySelector('#btn-puzzle-cycle'); return /轮到你 · 已走 2 手/.test(pb) && last && last[0] === ${emOpp[0].x} && last[1] === ${emOpp[0].y} && cb && !cb.hidden && /换对手应手（1\\/2）/.test(cb.textContent || ''); })()`, 6000, 'first accepted multi-answer move leads to the first of two winning opponent replies and exposes switch control');
+  const altBefore = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', cycleText: document.querySelector('#btn-puzzle-cycle')?.textContent || '', last: " + lastPointExpr + " })");
+  assert(/大肥鱼应手/.test(altBefore.feedback) && /2 种应手/.test(altBefore.feedback) && /换对手应手/.test(altBefore.cycleText), 'opponent-auto branch explains that two replies exist and can be switched', altBefore);
+  await click('#btn-puzzle-cycle');
+  await waitFor(`(() => { const pb = document.querySelector('#puzzle-progress-badge')?.textContent || ''; const last = ${lastPointExpr}; const cb = document.querySelector('#btn-puzzle-cycle'); const fb = document.querySelector('#puzzle-feedback')?.textContent || ''; return /轮到你 · 已走 2 手/.test(pb) && last && last[0] === ${emOpp[1].x} && last[1] === ${emOpp[1].y} && cb && /换对手应手（2\\/2）/.test(cb.textContent || '') && /大肥鱼应手/.test(fb); })()`, 4000, '换对手应手 switches to the second still-winning reply without changing the user move count');
+  const altAfter = await run(`({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', last: ${lastPointExpr}, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length })`);
+  const emAltNext = emOpp[1].children.filter(hasCorrect)[0];
+  assert(altAfter.last[0] === emOpp[1].x && altAfter.last[1] === emOpp[1].y && altAfter.stones === simulateStones(easyMulti, [emFirst[0], emOpp[1]]) && altAfter.feedback.includes(pointLabelOf([emOpp[1].x, emOpp[1].y])), 'alternate opponent reply is replayed onto the board and announced', altAfter);
+  await screenshot('puzzles-opponent-alt');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1 && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.x === '${emAltNext.x}' && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.y === '${emAltNext.y}')()`, 3000, 'after switching opponent reply, the correct next move is recomputed for the new position');
+  await click(`#puzzle-board .review-point[data-x="${emAltNext.x}"][data-y="${emAltNext.y}"]`);
+  await waitFor(`(() => /答对啦/.test(document.querySelector('#puzzle-feedback')?.textContent || '') && /已解出 · 共 3 手/.test(document.querySelector('#puzzle-progress-badge')?.textContent || '') && document.querySelector('#puzzle-solved-total')?.textContent === '2' && document.querySelectorAll('#puzzle-board .review-point.has-stone').length === ${simulateStones(easyMulti, [emFirst[0], emOpp[1], emAltNext])})()`, 5000, 'both winning opponent replies can be followed to a full Correct solution');
+  await screenshot('puzzles-multi-branch-solved');
+
+  // reference-unmarked：两处首手均可走；qjzm-1-3 第二分支 5 手、3 次做题方落子。
+  await click('#puzzle-category-list [data-category-id="qjzm"]');
+  await waitFor("document.querySelector('#puzzle-category-title')?.textContent === '棋经众妙·题面'", 6000, 'qjzm category opens');
+  await run(`(() => { const el = document.querySelector('#puzzle-search'); el.value = 'qjzm-1-3'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  await waitFor("document.querySelector('#puzzle-list [data-puzzle-id=\"qjzm-1-3\"]') && document.querySelectorAll('#puzzle-list [data-puzzle-id]').length >= 1", 4000, 'search finds qjzm-1-3');
+  await click('#puzzle-list [data-puzzle-id="qjzm-1-3"]');
+  await waitFor("document.querySelector('#puzzle-answer-badge')?.dataset.type === 'reference-unmarked' && document.querySelector('#puzzle-progress-badge')?.textContent.includes('轮到你 · 已走 0 手') && document.querySelectorAll('#puzzle-board .review-point').length === 361", 5000, 'qjzm-1-3 reference-unmarked multi-branch puzzle selected');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === ${qjzmMulti.answers.length}`, 3000, 'reference puzzle reveal marks both accepted first moves');
+  const refFirstPoints = await run(answerPointsExpr);
+  assert(samePointSet(refFirstPoints, qjzmMulti.answers.map((a) => [a[0], a[1]])) && /古谱参考变化/.test(await run("document.querySelector('#puzzle-answer-badge')?.textContent || ''")), 'two accepted first moves are highlighted and labelled as ancient reference variations (not official Correct)', { refFirstPoints, answers: qjzmMulti.answers });
+  await click(pointSel(refBranch));
+  await waitFor(`(() => { const pb = document.querySelector('#puzzle-progress-badge')?.textContent || ''; const last = ${lastPointExpr}; return /轮到你 · 已走 2 手/.test(pb) && last && last[0] === ${refPath[1].x} && last[1] === ${refPath[1].y} && /大肥鱼应手/.test(document.querySelector('#puzzle-feedback')?.textContent || ''); })()`, 5000, 'reference branch 2 starts with user move, auto reply, and continues');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1 && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.x === '${refPath[2].x}' && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.y === '${refPath[2].y}')()`, 3000, 'reference branch 2 third ply revealed');
+  await click(pointSel(refPath[2]));
+  await waitFor(`(() => { const pb = document.querySelector('#puzzle-progress-badge')?.textContent || ''; const last = ${lastPointExpr}; return /轮到你 · 已走 4 手/.test(pb) && last && last[0] === ${refPath[3].x} && last[1] === ${refPath[3].y}; })()`, 5000, 'reference branch 2 auto reply is fourth ply');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1 && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.x === '${refPath[4].x}' && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.y === '${refPath[4].y}')()`, 3000, 'reference branch 2 fifth ply revealed');
+  await click(pointSel(refPath[4]));
+  await waitFor(`(() => { const fb = document.querySelector('#puzzle-feedback')?.textContent || ''; return /练完啦/.test(fb) && /已解出 · 共 5 手/.test(document.querySelector('#puzzle-progress-badge')?.textContent || '') && /参考变化/.test(fb) && /无显式正误标注/.test(fb) && document.querySelector('#puzzle-solved-total')?.textContent === '3' && document.querySelectorAll('#puzzle-board .review-point.has-stone').length === ${simulateStones(qjzmMulti, refPath)}; })()`, 5000, 'full 5-ply, 3-user-move reference variation is solved and explicitly labelled not official');
+  const refSolved = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', speech: document.querySelector('#puzzle-speech-text')?.textContent || '', stored: JSON.parse(localStorage.getItem('dafeiyu.tsumego.solved.v1') || '[]') })");
+  assert(refSolved.stored.includes('qjzm-1-3') && /无显式正误标注/.test(refSolved.feedback) && /参考变化/.test(refSolved.speech), 'reference-unmarked solved state is persisted with explicit reference-only wording', refSolved);
+  await screenshot('puzzles-reference-multi');
+
+  // TR 标出的错解：qjzm-a-02 先点 TR 首手被拒，再沿未标 TR 的 3 手分支解出。
+  await click('#puzzle-category-list [data-category-id="qjzm-a"]');
+  await waitFor("document.querySelector('#puzzle-category-title')?.textContent === '棋经众妙·答案与错解'", 6000, 'qjzm-a category opens');
+  await click('#puzzle-list [data-puzzle-id="qjzm-a-02"]');
+  await waitFor("document.querySelector('#puzzle-answer-badge')?.dataset.type === 'reference-unmarked' && document.querySelector('#puzzle-progress-badge')?.textContent.includes('轮到你 · 已走 0 手')", 5000, 'qjzm-a-02 TR puzzle selected');
+  await click(pointSel(trWrong));
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length === 1 && /TR/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'TR-marked first move is rejected with a specific TR explanation');
+  const trRejected = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, progress: document.querySelector('#puzzle-progress-badge')?.textContent || '' })");
+  assert(trRejected.wrong === 1 && trRejected.stones === qjzmTR.stones.length && trRejected.progress.includes('已走 0 手') && /错误/.test(trRejected.feedback) && /尚未标 TR/.test(trRejected.feedback), 'TR wrong branch stays unplayed and the player is guided to unmarked branches', trRejected);
+  await click(pointSel(trGood));
+  await waitFor(`(() => { const pb = document.querySelector('#puzzle-progress-badge')?.textContent || ''; const last = ${lastPointExpr}; return /轮到你 · 已走 2 手/.test(pb) && last && last[0] === ${trAuto.x} && last[1] === ${trAuto.y}; })()`, 5000, 'unmarked TR reference branch advances to its opponent reply');
+  await click('#btn-puzzle-reveal');
+  await waitFor(`(() => document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 1 && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.x === '${trNext.x}' && document.querySelector('#puzzle-board .puzzle-answer-point')?.dataset.y === '${trNext.y}')()`, 3000, 'TR reference branch third ply is the only accepted next move');
+  await click(pointSel(trNext));
+  await waitFor(`(() => { const fb = document.querySelector('#puzzle-feedback')?.textContent || ''; return /练完啦/.test(fb) && /已解出 · 共 3 手/.test(document.querySelector('#puzzle-progress-badge')?.textContent || '') && document.querySelector('#puzzle-solved-total')?.textContent === '4'; })()`, 5000, 'unmarked multi-step TR branch reaches solved state');
+  const trSolved = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', badge: document.querySelector('#puzzle-answer-badge')?.textContent || '' })");
+  assert(/古谱参考变化/.test(trSolved.badge) && /无显式正误标注/.test(trSolved.feedback) && /参考变化/.test(trSolved.feedback), 'TR-tracked puzzle remains labelled as ancient reference variation, not official Correct', trSolved);
+
+  // 无答案题：只标注、预览，不判题、不调用 KataGo；即使它带有原始变化树。
+  const heartLogPath = path.join(app.getPath('userData'), 'logs', 'main.log');
+  await click('#puzzle-category-list [data-category-id="ggg-other"]');
+  await waitFor("document.querySelector('#puzzle-category-title')?.textContent === 'GoGameGuru 分级·其他专题'", 6000, 'ggg-other category opens');
+  await click('#puzzle-list [data-puzzle-id="ggg-other-heart-go-problem"]');
+  await waitFor("(document.querySelector('#puzzle-title')?.textContent || '').includes('心形题') && document.querySelector('#puzzle-answer-badge')?.dataset.type === 'none' && document.querySelectorAll('#puzzle-board .review-point').length === 169", 5000, 'no-answer 13x13 heart puzzle opens as preview only');
+  const noneState = await run("({ badge: document.querySelector('#puzzle-answer-badge')?.textContent || '', progress: document.querySelector('#puzzle-progress-badge')?.textContent || '', feedback: document.querySelector('#puzzle-feedback')?.textContent || '', source: document.querySelector('#puzzle-source')?.textContent || '', hintDisabled: !!document.querySelector('#btn-puzzle-hint')?.disabled, revealDisabled: !!document.querySelector('#btn-puzzle-reveal')?.disabled, passHidden: document.querySelector('#btn-puzzle-pass')?.hidden, retryDisabled: !!document.querySelector('#btn-puzzle-retry')?.disabled, stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, mode: document.querySelector('#puzzle-board')?.dataset.mode || '' })");
+  assert(noneState.badge.includes('无答案') && /无答案 · 仅预览/.test(noneState.progress) && /无答案/.test(noneState.feedback) && !/KataGo 计算|本地 KataGo 计算/.test(noneState.badge) && /不使用 KataGo/.test(noneState.feedback + noneState.source) && noneState.mode === 'preview', 'no-answer puzzle is explicitly marked preview-only and explains no KataGo judging', noneState);
+  assert(noneState.hintDisabled === true && noneState.revealDisabled === true && noneState.passHidden === true && noneState.retryDisabled === true && noneState.stones === heartPuzzle.stones.length, 'no-answer puzzle disables hint/reveal/pass/retry; board stays on setup stones', noneState);
+  await click('#btn-puzzle-hint');
+  await click('#btn-puzzle-reveal');
+  let noneEmptyPoint = null;
+  for (let y = 0; y < 13 && !noneEmptyPoint; y++) for (let x = 0; x < 13; x++) {
+    if (!heartPuzzle.stones.some((s) => s.x === x && s.y === y)) { noneEmptyPoint = [x, y]; break; }
+  }
+  await click(`#puzzle-board .review-point[data-x="${noneEmptyPoint[0]}"][data-y="${noneEmptyPoint[1]}"]`);
+  await waitFor("document.querySelectorAll('#puzzle-board .puzzle-answer-point').length === 0 && document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length === 0 && /无答案标注/.test(document.querySelector('#puzzle-feedback')?.textContent || '')", 3000, 'clicking a no-answer puzzle only shows the preview notice; no answer/judging path starts');
+  await wait(350);
+  const noneAfter = await run("({ feedback: document.querySelector('#puzzle-feedback')?.textContent || '', stones: document.querySelectorAll('#puzzle-board .review-point.has-stone').length, answerMarks: document.querySelectorAll('#puzzle-board .puzzle-answer-point').length, wrong: document.querySelectorAll('#puzzle-board .puzzle-wrong-point').length, correct: document.querySelectorAll('#puzzle-board .puzzle-correct-point').length, progress: document.querySelector('#puzzle-progress-badge')?.textContent || '' })");
+  assert(noneAfter.stones === heartPuzzle.stones.length && noneAfter.answerMarks === 0 && noneAfter.wrong === 0 && noneAfter.correct === 0 && noneAfter.progress.includes('无答案 · 仅预览') && /无答案标注/.test(noneAfter.feedback), 'no-answer board ignores moves entirely — no stones, marks, hints or conclusions', noneAfter);
+  const heartLogs = fs.readFileSync(heartLogPath, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean).filter((e) => e.scope === 'tsumego' && e.data && e.data.id === heartPuzzle.id);
+  assert(heartLogs.some((e) => e.event === 'select') && heartLogs.every((e) => !/^engine\./.test(e.event) && !/^move\./.test(e.event)), 'no-answer puzzle emits zero engine/move log events (no KataGo judgment)', heartLogs.map((e) => e.event));
+  await screenshot('puzzles-none-preview');
+
   await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'learn' && (${visible('#learn-hub-view')}) && document.querySelector('#puzzle-root').hidden; })()`, 5000, 'ESC returns from puzzles to learn hub');
   await click('#btn-learn-courses');
@@ -1260,26 +1395,26 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     installHidden: document.querySelector('#btn-install-update')?.hidden,
     updateNote: document.querySelector('#update-panel')?.innerText || ''
   }))()`);
-  assert(aboutUi.version.includes('v0.7.0') && aboutUi.updateVersion === 'v0.7.0' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.7.0 and explains GitHub update flow', aboutUi);
+  assert(aboutUi.version.includes('v0.7.1') && aboutUi.updateVersion === 'v0.7.1' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.7.1 and explains GitHub update flow', aboutUi);
   assert(aboutUi.diagnostics && aboutUi.logsBtn && aboutUi.checkBtn && aboutUi.checkText.includes('检查更新') && aboutUi.downloadHidden === true && aboutUi.installHidden === true && /点击「检查更新」/.test(aboutUi.updateStatus), 'about panel offers diagnostic log export and a resting update check button', aboutUi);
-  const updateInfoBase = { available: true, latestVersion: '0.7.1', reason: null, notes: 'v0.7.1 修复说明\n保留全部存档', release: { tag: 'v0.7.1', name: 'v0.7.1', url: 'https://github.com/huangkaile22-prog/DafeiYuGO/releases/tag/v0.7.1', publishedAt: null }, asset: { name: 'DaFeiYuGO-0.7.1-setup.exe', size: 183000000, sha256: 'a'.repeat(64) } };
-  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'available', currentVersion: '0.7.0', info: updateInfoBase, progress: null, downloaded: null, error: null })})`);
+  const updateInfoBase = { available: true, latestVersion: '0.7.2', reason: null, notes: 'v0.7.2 修复说明\n保留全部存档', release: { tag: 'v0.7.2', name: 'v0.7.2', url: 'https://github.com/huangkaile22-prog/DafeiYuGO/releases/tag/v0.7.2', publishedAt: null }, asset: { name: 'DaFeiYuGO-0.7.2-setup.exe', size: 183000000, sha256: 'a'.repeat(64) } };
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'available', currentVersion: '0.7.1', info: updateInfoBase, progress: null, downloaded: null, error: null })})`);
   await wait(80);
   const updateAvail = await run("({ status: document.querySelector('#update-status')?.textContent || '', notes: document.querySelector('#update-notes')?.textContent || '', notesHidden: document.querySelector('#update-notes')?.hidden, checkHidden: document.querySelector('#btn-check-update')?.hidden, downloadHidden: document.querySelector('#btn-download-update')?.hidden, downloadText: document.querySelector('#btn-download-update')?.textContent || '', installHidden: document.querySelector('#btn-install-update')?.hidden, dlDisabled: document.querySelector('#btn-download-update')?.disabled })");
-  assert(/发现新版本 v0\.7\.1/.test(updateAvail.status) && !updateAvail.notesHidden && updateAvail.notes.includes('修复说明') && updateAvail.checkHidden === false && updateAvail.downloadHidden === false && updateAvail.downloadText === '下载更新' && updateAvail.installHidden === true && updateAvail.dlDisabled === false, 'update-available state shows version/notes and a download button only', updateAvail);
-  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'downloading', currentVersion: '0.7.0', info: updateInfoBase, progress: { phase: 'download', loaded: 91500000, total: 183000000, percent: 50, reused: false }, downloaded: null, error: null })})`);
+  assert(/发现新版本 v0\.7\.2/.test(updateAvail.status) && !updateAvail.notesHidden && updateAvail.notes.includes('修复说明') && updateAvail.checkHidden === false && updateAvail.downloadHidden === false && updateAvail.downloadText === '下载更新' && updateAvail.installHidden === true && updateAvail.dlDisabled === false, 'update-available state shows version/notes and a download button only', updateAvail);
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'downloading', currentVersion: '0.7.1', info: updateInfoBase, progress: { phase: 'download', loaded: 91500000, total: 183000000, percent: 50, reused: false }, downloaded: null, error: null })})`);
   await wait(80);
   const updateProgress = await run("({ status: document.querySelector('#update-status')?.textContent || '', checkHidden: document.querySelector('#btn-check-update')?.hidden, downloadHidden: document.querySelector('#btn-download-update')?.hidden, installHidden: document.querySelector('#btn-install-update')?.hidden })");
   assert(/正在下载更新：50%/.test(updateProgress.status) && /87\.3 MB \/ 174\.5 MB/.test(updateProgress.status) && updateProgress.checkHidden && updateProgress.downloadHidden && updateProgress.installHidden, 'download progress shows percent and transferred/total bytes', updateProgress);
-  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'downloaded', currentVersion: '0.7.0', info: updateInfoBase, progress: { phase: 'done', loaded: 183000000, total: 183000000, percent: 100, reused: false }, downloaded: { version: '0.7.1', fileName: 'DaFeiYuGO-0.7.1-setup.exe', size: 183000000, sha256: 'a'.repeat(64), reused: false }, error: null })})`);
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'downloaded', currentVersion: '0.7.1', info: updateInfoBase, progress: { phase: 'done', loaded: 183000000, total: 183000000, percent: 100, reused: false }, downloaded: { version: '0.7.2', fileName: 'DaFeiYuGO-0.7.2-setup.exe', size: 183000000, sha256: 'a'.repeat(64), reused: false }, error: null })})`);
   await wait(80);
   const updateReady = await run("({ status: document.querySelector('#update-status')?.textContent || '', cls: document.querySelector('#update-status')?.className || '', checkHidden: document.querySelector('#btn-check-update')?.hidden, installHidden: document.querySelector('#btn-install-update')?.hidden, installText: document.querySelector('#btn-install-update')?.textContent || '', downloadHidden: document.querySelector('#btn-download-update')?.hidden })");
   assert(/已下载并通过 SHA-256 校验/.test(updateReady.status) && /is-ok/.test(updateReady.cls) && updateReady.checkHidden && updateReady.downloadHidden && updateReady.installHidden === false && updateReady.installText === '退出并安装', 'downloaded state offers verified 退出并安装 action', updateReady);
-  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'error', currentVersion: '0.7.0', info: null, progress: null, downloaded: null, error: '检查更新失败：模拟网络错误' })})`);
+  await run(`window.__dafeiyu.debugSetUpdaterStateForTest(${jsString({ status: 'error', currentVersion: '0.7.1', info: null, progress: null, downloaded: null, error: '检查更新失败：模拟网络错误' })})`);
   await wait(80);
   const updateError = await run("({ status: document.querySelector('#update-status')?.textContent || '', cls: document.querySelector('#update-status')?.className || '', checkHidden: document.querySelector('#btn-check-update')?.hidden, downloadHidden: document.querySelector('#btn-download-update')?.hidden, installHidden: document.querySelector('#btn-install-update')?.hidden })");
   assert(updateError.status === '检查更新失败：模拟网络错误' && /is-error/.test(updateError.cls) && !updateError.checkHidden && updateError.downloadHidden && updateError.installHidden, 'update error is shown clearly and only retry is offered', updateError);
-  await run("window.__dafeiyu.debugSetUpdaterStateForTest({ status: 'idle', currentVersion: '0.7.0', info: null, progress: null, downloaded: null, error: null }); true");
+  await run("window.__dafeiyu.debugSetUpdaterStateForTest({ status: 'idle', currentVersion: '0.7.1', info: null, progress: null, downloaded: null, error: null }); true");
   const logExportDir = process.env.DAFEIYU_TEST_LOGS_DIR;
   const logsBefore = fs.existsSync(logExportDir) ? fs.readdirSync(logExportDir).filter((f) => f.endsWith('.txt')) : [];
   await click('#btn-export-logs');
