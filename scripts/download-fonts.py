@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-大肥鱼GO v0.4 — 字体下载脚本
+大肥鱼GO v0.2 — 字体下载脚本（simple任务执行员）
 
-下载 2 个 OFL 中文字体到 assets/fonts/，并保存对应 OFL 许可文本：
-  SmileySans-Oblique.ttf   得意黑 Smiley Sans v2.0.1（atelier-anchor/smiley-sans release zip 内）
-  NotoSansSC-VF.ttf        Noto Sans SC 可变字重（google/fonts：ofl/notosanssc）
-  OFL-SmileySans.txt       得意黑 OFL 1.1 许可
-  OFL-NotoSansSC.txt       Noto Sans SC OFL 1.1 许可
+下载 3 个 OFL 中文字体到 assets/fonts/，并保存对应 OFL 许可文本：
+  LXGWWenKai-Regular.ttf   霞鹜文楷 Regular（lxgw/LxgwWenKai 最新 release v1.530；仓库 fonts/TTF 下为同版文件）
+  LXGWWenKai-Bold.ttf      霞鹜文楷 Medium（上游 release 没有 Bold 字重；按契约 §14 允许用
+                           同族 Medium 粗体文件重命名为 LXGWWenKai-Bold.ttf）
+  MaShanZheng-Regular.ttf  马善政楷体（google/fonts）
+  OFL-LXGWWenKai.txt       LXGW WenKai 的 OFL 1.1 许可
+  OFL-MaShanZheng.txt      Ma Shan Zheng 的 OFL 1.1 许可
 
 用法:
   python scripts/download-fonts.py            # 已存在且校验通过则跳过
@@ -31,32 +33,44 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FONT_DIR = ROOT / "assets" / "fonts"
 
-USER_AGENT = "dafeiyu-go-assets/0.4 (+offline desktop app font fetcher)"
-SMILEY_ZIP = "https://github.com/atelier-anchor/smiley-sans/releases/download/v2.0.1/smiley-sans-v2.0.1.zip"
+USER_AGENT = "dafeiyu-go-assets/0.2 (+offline desktop app font fetcher)"
+LXGW_VERSION = "v1.530"
 
 # (目标文件名, [URL 候选...], 最小字节数, 类型)
 FILES = [
     (
-        "SmileySans-Oblique.ttf",
-        [SMILEY_ZIP],
-        2_000_000,
-        "smiley",
-    ),
-    (
-        "NotoSansSC-VF.ttf",
-        ["https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf"],
+        "LXGWWenKai-Regular.ttf",
+        [
+            "https://raw.githubusercontent.com/lxgw/LxgwWenKai/main/fonts/TTF/LXGWWenKai-Regular.ttf",
+            f"https://gh-proxy.com/https://github.com/lxgw/LxgwWenKai/releases/download/{LXGW_VERSION}/LXGWWenKai-Regular.ttf",
+        ],
         15_000_000,
         "ttf",
     ),
     (
-        "OFL-SmileySans.txt",
-        ["https://raw.githubusercontent.com/atelier-anchor/smiley-sans/main/LICENSE"],
+        "LXGWWenKai-Bold.ttf",
+        [
+            "https://raw.githubusercontent.com/lxgw/LxgwWenKai/main/fonts/TTF/LXGWWenKai-Medium.ttf",
+            f"https://gh-proxy.com/https://github.com/lxgw/LxgwWenKai/releases/download/{LXGW_VERSION}/LXGWWenKai-Medium.ttf",
+        ],
+        15_000_000,
+        "ttf",
+    ),
+    (
+        "MaShanZheng-Regular.ttf",
+        ["https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/MaShanZheng-Regular.ttf"],
+        1_000_000,
+        "ttf",
+    ),
+    (
+        "OFL-LXGWWenKai.txt",
+        ["https://raw.githubusercontent.com/lxgw/LxgwWenKai/main/OFL.txt"],
         2_000,
         "license",
     ),
     (
-        "OFL-NotoSansSC.txt",
-        ["https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt"],
+        "OFL-MaShanZheng.txt",
+        ["https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/OFL.txt"],
         2_000,
         "license",
     ),
@@ -233,25 +247,12 @@ def main():
                 continue
             log(f"[重下] {name}: 现有文件无效 - {msg}")
         try:
-            if kind == "smiley":
-                import zipfile
-                zip_tmp = FONT_DIR / "_smiley-sans.zip"
-                download_any(urls, zip_tmp)
-                with zipfile.ZipFile(zip_tmp) as zf:
-                    member = next((n for n in zf.namelist() if n.endswith("SmileySans-Oblique.ttf")), None)
-                    if not member:
-                        raise RuntimeError("zip 中找不到 SmileySans-Oblique.ttf")
-                    data = zf.read(member)
-                dst.write_bytes(data)
-                zip_tmp.unlink(missing_ok=True)
-                log(f"      已从 zip 提取 {dst.name}: {len(data):,} bytes")
-            else:
-                download_any(urls, dst)
+            download_any(urls, dst)
         except Exception as exc:  # noqa: BLE001
             ok_all = False
             log(f"[失败] {name}: {exc}")
             continue
-        ok, msg = validate(dst, min_bytes, "ttf" if kind == "smiley" else kind)
+        ok, msg = validate(dst, min_bytes, kind)
         if not ok:
             ok_all = False
             log(f"[无效] {name}: {msg}")

@@ -159,8 +159,9 @@ def check_themes():
 def check_fonts():
     print("\n== 字体 assets/fonts ==")
     expected = {
-        "SmileySans-Oblique.ttf": (2_000_000, "Smiley Sans"),
-        "NotoSansSC-VF.ttf": (15_000_000, "Noto Sans SC"),
+        "LXGWWenKai-Regular.ttf": (15_000_000, "LXGW WenKai"),
+        "LXGWWenKai-Bold.ttf": (15_000_000, "LXGW WenKai"),
+        "MaShanZheng-Regular.ttf": (1_000_000, "Ma Shan Zheng"),
     }
     for name, (min_bytes, family) in expected.items():
         p = FONTS / name
@@ -180,7 +181,7 @@ def check_fonts():
             check(good, f"{name} FreeType 可加载: family='{fam}', style='{style}', 中文样例墨迹 {ink} px", f"{name} 加载/渲染异常: family={fam!r} style={style!r} ink={ink}")
         except Exception as exc:  # noqa: BLE001
             bad(f"{name} Pillow/FreeType 加载失败: {exc!r}")
-    for lic, kw in (("OFL-SmileySans.txt", "Smiley"), ("OFL-NotoSansSC.txt", "Adobe")):
+    for lic, kw in (("OFL-LXGWWenKai.txt", "LXGW"), ("OFL-MaShanZheng.txt", "Ma Shan Zheng")):
         p = FONTS / lic
         if not check(p.is_file() and p.stat().st_size > 2000, f"{lic} 存在 ({p.stat().st_size if p.is_file() else 0:,} bytes)", f"缺少许可文本 {lic}"):
             continue
