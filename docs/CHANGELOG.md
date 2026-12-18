@@ -5,6 +5,37 @@
 
 ---
 
+## v0.5.0 — 2026-12-18（可拖动判断窗与双方目数、交付整理与安装包、首页顶栏、字体回退、速度调整、认输/数子提议、确认认输修复、学棋复盘、我的棋谱）
+
+基于已打标签的 `v0.4.0`（提交 `ca63e3b`）新建分支 `v0.5-dev`，按用户本轮 9 条要求实现。说明：用户称本轮为“v0.4 版本更新”，但上一批 8 条已作为 `v0.4.0` 交付并打标签，因此本轮交付版本号定为 **v0.5.0**（未改动历史标签）。
+
+### 主要改动（对应 9 条）
+1. **形势/局势判断统一为可拖动悬浮窗 + 双方目数**：`src/renderer/app.js` 新增 `clampAnalysisPos / ensureAnalysisPlacement / bindAnalysisDrag`，`#analysis-panel` 用 `position:fixed` 悬浮，拖动 `.analysis-head` 移动、`state.analysisPos` 在会话内保持，窗口 resize 重新夹取；打开/关闭互不影响棋盘尺寸。`requestAnalysis('position')` 用 `g.localScore()` + KataGo `blackLead` 计算双方估算目数并显示在 `#analysis-territory`（“黑方约 X 目 · 白方约 Y 目（含贴目 …）”）；`situation` 只显示胜率且隐藏目数行。CSS 恢复悬浮窗口样式并保留 v0.4 的归属小点。
+2. **交付目录整理与安装包**：`deliverables/` 清理为每个免安装版本唯一文件夹（0.2.0 保留已验证修复版内容并去掉 `-fixed`；去掉重复的 `DaFeiYuGO-0.4.0-win-x64-portable` 嵌套目录、遗留 `DaFeiYuGo-1.0.0-win-x64`、全部 zip、旧安装包与旧交付说明）。新增 `scripts/build-installer.nsi`：最小 NSIS 安装向导（MUI2，用户目录安装、可选目录、桌面/开始菜单快捷方式、卸载注册表项），用缓存 makensis 3.0.4.1 编译；绕开旧 electron-builder NSIS 模板的 System 插件瞬态 `0xC0000005`。本轮验证了安装向导窗口可打开、静默安装/卸载与快捷方式/注册表清理。
+3. **首页顶栏融入背景**：`applyWindowChrome()` 对 `title`/`study` 屏幕切换 `body.is-chrome-minimal`；CSS 在首页、学棋/我的棋谱/复盘页隐藏 `.app-titlebar-brand` 并右对齐窗口按钮，背景从窗口顶端铺满；对局页仍保留透明品牌顶栏。
+4. **字体恢复 v0.3**：`cc93c12` 恢复 `assets/fonts/`（LXGW WenKai Regular + Medium 重命名 Bold、Ma Shan Zheng）与许可/README；`scripts/check-assets.py`、`scripts/download-fonts.py` 回到 v0.3 内容。`styles.css` 顶部 `@font-face` 与 `--font-body/--font-display/--font-num` 恢复为霞鹜文楷/马善政；资源检查 134 项通过。
+5. **落子速度**：`AI_DELAY` 与设置页文案改为 人类 1000–5000ms（默认）、长考 3000–10000ms、即时 0；标题/设置/入门测试同步更新。
+6. **大肥鱼申请认输/数子 + 玩家申请数子**：
+   - 后端 `2e41329` 在 `dialogue.js` 新增 `ai_resign_request / ai_count_request / count_agree / count_refuse` 四类 reaction 事件及本地 Q/成熟×难度台词、DeepSeek 提示词/校验；`test/unit/backend-dialogue-v05.test.js` 覆盖。
+   - `app.js` 新增 `countDecision()`（AI 胜率 ≥0.88 或 ≤0.12，或目数差 ≥ 19 路 10 / 13 路 7 / 9 路 4.5 目即同意），`fetchProposalLine/presentProposal/maybeAiProposal/acceptProposal/declineProposal/requestCount/finishByCountingWithStats`。AI 胜率 ≤8%（认输）或 ≥90%（数子）、最少 7/10/16 手后按 35% 概率提出；`requestPreEval` 中调用 `maybeAiProposal`。棋盘上方 `#proposal-bar` 显示台词与“同意认输/再下下”或“同意数子/继续下”；提议期间锁住落子/停一手/数子按钮。`#btn-count`「申请数子」调用 KataGo `maxVisits:80` 现场判断并回台词，同意即数子结算。`invalidateAsync()` 清零 proposal 状态，`getState()` 暴露 `proposal/proposalBusy/countRequestBusy/aiProposalAsked`，新增测试钩子 `countDecisionForTest/debugForceProposal`。
+7. **修复确认认输**：`bindGlobalEvents` 原 `const confirmResign = $('btn-confirm-resign'); ... addEventListener('click', confirmResign)` 局部变量遮蔽函数；改为 `confirmResignBtn` + `() => { confirmResign(); }`。e2e 实际点击确认并断言结果层出现。
+8. **和大肥鱼学棋 / 棋谱复盘**：新增 `src/main/sgf.js`（UMD `parseSgf/toSgf`，`0fa6140`）与 `src/renderer/study.js`、`study.css`。`app.js` 增加 `openStudyRoot/exitStudyRoot`，首页第二行 `#btn-landing-study`；学棋菜单只有「棋谱」入口；复盘页可自下子（GoGame 规则：提子/禁入点/黑白交替）、9/13/19 路新棋盘、撤销/清空/首手/上一手/下一手/末手、导入 SGF（含 AB/AW 初始摆子/贴目/大小）、保存到我的棋谱；每次变化 260ms 防抖调用 `window.dafeiyu.analyze(maxVisits:80)`，显示前 5 个非 pass 候选标记（颜色透明度随候选胜率）与侧栏列表，实时黑/白胜率条、领先目数、分析状态/错误；`DafeiyuStudy.open({view:'menu'|'records',onExit})/close()`。
+9. **保存棋谱 / 我的棋谱**：`storage.js` 新增 records 存取（`records.json`，上限 300 条、字段清洗、原子写、损坏容错），`main.js/preload.js` 新增 `records:list/save/get/delete` IPC（`0fa6140`）；`app.js` 结果层新增 `#btn-save-record`「保存棋谱」调用 `saveCurrentGameRecord()`，保存 `source:'game'`、moves/initialStones/result；首页第三行 `#btn-landing-records` 打开「我的棋谱」，列表显示来源标签/路数/手数/时间，支持导入外部 SGF、点击进入复盘、两次点击删除；复盘保存记录可回溯。
+
+### 验证
+- 开发版模块单测：**108/108 通过**（`node --test test/unit`，含 v0.5 新增 SGF/records/dialogue 测试）；KataGo 冒烟 PASS；DeepSeek mock PASS；资产检查 **134 项通过**。
+- 开发版完整 Electron e2e：**142/142 通过**（`test-results/v05-dev-final-log.txt`，截图 `test-results/v05-dev-final/`）。新增覆盖：可拖动判断窗/不挤棋盘/形势判断双方目数；确认认输实际点击；申请数子判定与早盘真实 KataGo 拒绝；AI 认输/数子提议提示条与拒绝、同意数子→结果层→保存棋谱；学棋菜单单一入口；19 路真实分析、自下子/撤销/前后手、9 路新棋盘、13 路含初始摆子 SGF 导入、候选点/实时胜率/颜色深浅随胜率；我的棋谱列表/点开进复盘/导入外部 SGF/删除。
+- 打包版核心 `DafeiyuGo-core.exe --smoke-test`：**142/142 通过**（`test-results/v05-pack-log.txt`，截图 `test-results/v05-pack/`，打包核心版本 0.5.0.0）。
+- 打包启动器强制 `ELECTRON_RUN_AS_NODE=1`：`大肥鱼GO.exe --smoke-test` 成功清除环境、拉起核心并跑完 28 张流程截图（`test-results/v05-wrapper/`，含新增学棋/复盘/我的棋谱流程；启动器无控制台，未捕获逐项 stdout 日志）。
+- 安装包：`DaFeiYuGO-0.5.0-setup.exe` 安装向导窗口可打开（标题“安装 大肥鱼GO”，文件版本 0.5.0.0）；静默安装到 `test-results/v05-installed2` 退出码 0，文件/快捷方式/卸载项齐全；安装后的核心执行 e2e **142/142 通过**（`test-results/v05-installed-log.txt`，28 图 `test-results/v05-installed/`）；静默卸载后安装目录、桌面快捷方式、开始菜单目录、HKCU 卸载项在 2 秒内全部清除。
+
+### 文件哈希与产物
+- `deliverables/DaFeiYuGO-0.5.0-win-x64/`：
+  - 启动器 `大肥鱼GO.exe` 131,072 B，sha256 `70FAFD8A2654E598ED95C2C1D584248466721E06A87743F4271EFA1D4320758B`
+  - 核心 `DafeiyuGo-core.exe` 186,416,128 B，sha256 `801D44114A54D085884A62904AAC92363B6067D63D6E7AF1C58872BA5FF9C963`，文件版本 0.5.0.0、产品名“大肥鱼GO”
+- `deliverables/DaFeiYuGO-0.5.0-setup.exe`：183,643,881 B，sha256 `B48CDDA4E7083C3409F5D70337A230A12CE31B475CCC6407E8341C41DCA30EB7`（最小 NSIS 脚本编译；安装后 e2e 142/142，卸载清理通过）。
+- 交付目录清理：旧 zip、旧安装包、旧交付说明、`DaFeiYuGO-0.4.0-win-x64-portable` 嵌套重复目录、`DaFeiYuGo-1.0.0-win-x64` 遗留目录与原 v0.2 未修复版本已移入 `test-results/_old-deliverables-20261218/`；v0.2.0 唯一目录内容已替换为 fixed 修复版（核心 sha256 前 16 位 `1D65E83201C8200E`、启动器 `BAABEB63C4D572FF`）。清理时部分旧 `app.asar` 被运行中的 DeepSeek Harness 进程占用（只读句柄），释放后完成移动。
+
 ## v0.4.0 — 2026-12-18（落子节奏、判断条不遮棋盘、重新对局、换字与图标）
 
 基于已打标签的 `v0.3.0`（提交 `a798847`）新建分支 `v0.4-dev`，按用户 8 条更新要求实现。
