@@ -1375,3 +1375,414 @@ body.is-fullscreen .study-toast {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ==========================================================================
+   v0.5.1 学棋复盘：沿用对局同款界面（背景 / 棋盘框 / 大肥鱼 / 判断小窗）
+   ========================================================================== */
+
+.study-view.study-review {
+  padding-top: 0;
+  background: #0b0908;
+}
+
+.study-review .game-main {
+  grid-template-columns: minmax(0, 1fr) clamp(390px, 34vw, 500px);
+  gap: clamp(14px, 1.8vw, 24px);
+  padding: 12px clamp(16px, 2.1vw, 28px) 12px;
+  padding-top: calc(var(--titlebar-h, 38px) + 12px);
+}
+
+body.is-fullscreen .study-review .game-main {
+  padding-top: 12px;
+}
+
+.study-review .game-backdrop {
+  z-index: 0;
+}
+
+.study-review-head {
+  flex: 0 0 38px;
+  margin-bottom: 6px;
+  gap: 10px;
+}
+
+.study-review-head .board-head-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 11px;
+}
+
+.study-review-head .turn-wrap {
+  gap: 9px;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.study-review-head #review-move-info {
+  flex: 0 0 auto;
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #f6eee0;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
+}
+
+.study-review-head #review-move-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(232, 214, 186, 0.68);
+}
+
+.study-review-head .board-tools {
+  gap: 7px;
+  min-width: 0;
+}
+
+.study-game-back {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(216, 178, 122, 0.32);
+  border-radius: 4px;
+  background: rgba(14, 10, 8, 0.46);
+  color: var(--ivory, #f0e6d2);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.study-game-back svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+
+.study-game-back:hover {
+  background: rgba(216, 178, 122, 0.18);
+  border-color: var(--brass-bright, #d9b47c);
+  color: #fff;
+}
+
+.study-game-back:focus-visible {
+  outline: 2px solid rgba(217, 180, 124, 0.8);
+  outline-offset: 2px;
+}
+
+/* 棋盘与棋盘下方胜率条 */
+.study-review .board-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.study-review .board-frame {
+  width: min(100cqw, 100cqh, 100%);
+  aspect-ratio: 1 / 1;
+  padding: clamp(6px, 0.82vw, 11px);
+}
+
+.study-review .board-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 8px;
+  margin-top: 6px;
+  min-height: 0;
+}
+
+.study-review .review-eval {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 12px 4px;
+  border-radius: 3px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.study-review .review-eval-row {
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.study-review .review-wr {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.study-review .review-eval-status {
+  font-size: 11.5px;
+}
+
+.study-review .review-winrate-bar {
+  height: 7px;
+}
+
+.study-review .review-eval-foot {
+  min-height: 0;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+/* 右侧：大肥鱼 + 看谱操作 */
+.study-review .study-side-column {
+  min-height: 0;
+  height: 100%;
+  gap: 0;
+}
+
+.study-review .character-stage {
+  flex: 0 0 44%;
+  min-height: 250px;
+  max-height: 390px;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.study-review .character-stage:focus-visible {
+  outline: 2px solid rgba(217, 180, 124, 0.75);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.study-review .character-stage .character-wrap,
+.study-review .character-stage .character-img {
+  pointer-events: none;
+}
+
+.study-review .character-img {
+  transition: opacity 0.24s ease, transform 0.16s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  will-change: transform;
+}
+
+.study-review .character-stage[data-emotion] .character-img.art-loaded {
+  animation: none;
+}
+
+.study-review .character-stage[data-emotion] .character-img.art-loaded.is-pressed {
+  transform: scale(0.94) translateY(2px);
+}
+
+.study-review .character-stage[data-emotion] .character-img.art-loaded.is-bouncing {
+  animation: studyCharBounce 0.56s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+
+@keyframes studyCharBounce {
+  0% {
+    transform: scale(0.94);
+  }
+  55% {
+    transform: scale(1.035);
+  }
+  80% {
+    transform: scale(0.992);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.study-speech-bubble {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.2s ease, transform 0.22s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  pointer-events: none;
+}
+
+.study-speech-bubble.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+#review-speech-text {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 15.5px;
+  line-height: 1.62;
+  letter-spacing: 0.01em;
+  color: #2a2119;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.study-review .review-side {
+  flex: 1 1 0;
+  min-height: 0;
+  gap: 9px;
+  padding: 9px 4px 4px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(217, 180, 124, 0.45) transparent;
+}
+
+.study-review .review-panel {
+  flex: 0 0 auto;
+  padding: 10px 12px 11px;
+  border-radius: 3px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.study-review-filebar {
+  padding: 9px 12px 10px;
+}
+
+.study-review-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.study-review .study-review-title-row #review-record-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  margin-left: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  color: var(--ink-900, #1a140f);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.study-review .study-review-title-row #review-save-state {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  color: #58764a;
+  white-space: nowrap;
+}
+
+.study-review .study-review-save-btn {
+  width: 100%;
+  margin-top: 7px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.study-review .review-panel-title {
+  font-size: 19px;
+  margin-bottom: 6px;
+}
+
+.study-review .review-move-line {
+  display: none;
+}
+
+.study-review .review-nav-row {
+  gap: 5px;
+}
+
+.study-review .review-edit-row {
+  gap: 5px;
+  margin-top: 5px;
+}
+
+/* 判断小窗（沿用对局 .analysis-panel 样式） */
+.study-analysis-panel {
+  z-index: 85;
+}
+
+#review-analysis-close {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: rgba(247, 236, 217, 0.75);
+  font-family: var(--font-body);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#review-analysis-close:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 形势判断：空点归属小点 */
+.review-own-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  display: block;
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.review-own-dot--b {
+  background: radial-gradient(circle at 34% 28%, #3c3730 0%, #0b0907 72%);
+  box-shadow: 0 0 0 1px rgba(252, 244, 228, 0.32), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.review-own-dot--w {
+  background: radial-gradient(circle at 34% 28%, #fffdf6 0%, #d8cfbd 82%);
+  box-shadow: 0 0 0 1px rgba(40, 28, 16, 0.52), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* 学棋入口的两个选项排得紧凑一些 */
+.study-menu-entry + .study-menu-entry {
+  margin-top: 16px;
+}
+
+@media (max-height: 760px) {
+  .study-review .character-stage {
+    flex-basis: 42%;
+    min-height: 220px;
+  }
+
+  .study-review .review-side {
+    gap: 7px;
+    padding-top: 7px;
+  }
+
+  .study-review .review-panel {
+    padding: 8px 10px 9px;
+  }
+
+  .study-review .review-panel-title {
+    font-size: 18px;
+    margin-bottom: 5px;
+  }
+
+  .study-review .review-eval {
+    padding: 4px 11px 3px;
+  }
+}

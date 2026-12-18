@@ -70,7 +70,7 @@
 
   const state = {
     api: null,
-    info: { version: '0.5.0' },
+    info: { version: '0.5.1' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
@@ -84,7 +84,7 @@
     game: null, gameId: 0, gameConfig: null, playerColor: 'B', aiColor: 'W', opening: null, handicap: null,
     pending: null, undoRequestsLeft: 2, aiUndoAskedMoves: [], aiUndoAvoidMoves: [],
     proposal: null, proposalBusy: false, aiProposalAsked: { resign: false, count: false },
-    countRequestBusy: false, recordSaved: false,
+    countRequestBusy: false, recordSaved: false, savedRecordId: null,
     chatLog: [], recentLines: [], speech: '……', emotion: 'welcome', lastGreeting: '',
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
     result: null, resultLine: '', resultEngine: false,
@@ -476,7 +476,7 @@
     };
     state.pending = null; state.undoRequestsLeft = 2; state.aiUndoAskedMoves = []; state.aiUndoAvoidMoves = [];
     state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
-    state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false;
+    state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false; state.savedRecordId = null;
     state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
     state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
     state.analysis = null; state.analysisBusy = false; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
@@ -521,7 +521,7 @@
     state.chatLog = Array.isArray(saved.chatLog) ? saved.chatLog.filter((m) => m && typeof m.text === 'string').map((m) => ({ role: ['player', 'ai', 'system'].includes(m.role) ? m.role : 'ai', text: m.text })) : [];
     state.pending = ['ai_request', 'player_request'].includes(saved.pending) ? saved.pending : null;
     state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
-    state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false;
+    state.aiProposalAsked = { resign: false, count: false }; state.recordSaved = false; state.savedRecordId = null;
     state.undoRequestsLeft = Number.isInteger(saved.undoRequestsLeft) ? saved.undoRequestsLeft : 2;
     state.aiUndoAskedMoves = Array.isArray(saved.aiUndoAskedMoves) ? saved.aiUndoAskedMoves : [];
     state.aiUndoAvoidMoves = [];
@@ -1213,24 +1213,35 @@
     }
     renderAllGame(); scheduleSave();
   }
+  function buildGameRecordObject(g) {
+    const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
+    const record = {
+      name: '对局 ' + g.size + ' 路 · ' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()),
+      source: 'game', boardSize: g.size, komi: g.komi,
+      initialStones: (g.initialStones || []).map((s) => ({ color: s.color, x: s.x, y: s.y })),
+      moves: g.history.map((h) => ({ color: h.color, move: h.move })),
+      result: state.result || g.result || null,
+    };
+    if (state.savedRecordId) record.id = state.savedRecordId;
+    return record;
+  }
+  async function persistGameRecord(g) {
+    if (!g || !state.api || typeof state.api.saveRecord !== 'function') return null;
+    try {
+      const r = await state.api.saveRecord(buildGameRecordObject(g));
+      if (!r || !r.ok) return null;
+      if (r.record && r.record.id) state.savedRecordId = r.record.id;
+      return r.record || r;
+    } catch (e) { return null; }
+  }
   async function saveCurrentGameRecord() {
     const g = state.game; if (!g || !state.result || state.recordSaved) return;
     if (!state.api || typeof state.api.saveRecord !== 'function') { showToast('棋谱保存功能还没有准备好。', 'warn'); return; }
-    const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
-    const name = '对局 ' + g.size + ' 路 · ' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-    const record = {
-      name: name, source: 'game', boardSize: g.size, komi: g.komi,
-      initialStones: (g.initialStones || []).map((s) => ({ color: s.color, x: s.x, y: s.y })),
-      moves: g.history.map((h) => ({ color: h.color, move: h.move })),
-      result: state.result || null,
-    };
-    try {
-      const r = await state.api.saveRecord(record);
-      if (!r || !r.ok) { showToast('保存棋谱失败：' + ((r && r.error) || '未知错误'), 'error'); return; }
-      state.recordSaved = true;
-      const btn = $('btn-save-record'); if (btn) { btn.disabled = true; btn.textContent = '已保存到我的棋谱'; }
-      showToast('这局棋谱已保存到「我的棋谱」', 'ok'); playEffect('notify');
-    } catch (e) { showToast('保存棋谱失败，请稍后再试。', 'error'); }
+    const saved = await persistGameRecord(g);
+    if (!saved) { showToast('保存棋谱失败，请稍后再试。', 'error'); return; }
+    state.recordSaved = true;
+    const btn = $('btn-save-record'); if (btn) { btn.disabled = true; btn.textContent = '已保存到我的棋谱'; }
+    showToast('这局棋谱已保存到「我的棋谱」', 'ok'); playEffect('notify');
   }
 
   // ------------------------------------------------------------------ 停一手 / 认输 / 终局
@@ -1386,7 +1397,11 @@
     invalidateAsync();
     clearIdleReminder();
     hideAnalysis(); state.analysis = null; state.analysisBusy = false;
-    if (save) await flushSave();
+    let recordSaved = false;
+    if (save) {
+      if (g.history.length > 0 || state.result || g.result) recordSaved = !!(await persistGameRecord(g));
+      await flushSave();
+    }
     else {
       state.savedGame = null;
       try { if (state.api) await state.api.clearGame(); } catch (e) { /* 忽略清档失败 */ }
@@ -1397,7 +1412,8 @@
     state.result = null; state.pending = null; state.game = null; state.ownership = null;
     switchScreen('title');
     renderTitle();
-    showToast(save ? (savedOk ? '已保存并退出对局' : '已退出对局（保存失败）') : '已退出，本局未保存', savedOk || !save ? (save ? 'ok' : 'warn') : 'warn');
+    const savedMsg = save ? (savedOk ? (recordSaved ? '已保存并退出对局，棋谱已存入「我的棋谱」' : '已保存并退出对局') : '已退出对局（保存失败）') : '已退出，本局未保存';
+    showToast(savedMsg, savedOk || !save ? (save ? 'ok' : 'warn') : 'warn');
   }
   function restartGameFromMenu() {
     const g = state.game; if (!g) return;
@@ -2045,7 +2061,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-        if (info) { state.info = { version: info.version || '0.5.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+        if (info) { state.info = { version: info.version || '0.5.1' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         state.savedGame = saved || null;
         if (manifests) {

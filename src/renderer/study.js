@@ -38,6 +38,32 @@
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ARROW_ICON =
     '<svg class="study-menu-entry-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var FORM_DIR = { q: '02_Q版', mature: '03_成熟版' };
+  var EMOTIONS = {
+    welcome: { label: '迎接', file: '01_迎接.png' },
+    happy: { label: '高兴', file: '02_高兴.png' },
+    smirk: { label: '偷笑', file: '03_偷笑.png' },
+    coquettish: { label: '撒娇', file: '04_撒娇.png' },
+    thinking: { label: '思考', file: '05_思考.png' },
+    surprised: { label: '惊讶', file: '06_惊讶.png' },
+    pout: { label: '鼓脸', file: '07_鼓脸.png' },
+    holding: { label: '执子', file: '08_执子.png' },
+  };
+  var TITLE_LINES = [
+    '嗯？戳我做什么……想下棋就直说嘛。',
+    '别光戳我呀，棋盘可不会自己摆好。',
+    '鱼尾可不是随便碰的——要负责的哦。',
+    '今天想认真一点，还是陪我摸鱼？',
+    '我刚刚只是在想……你会先下哪里。',
+    '棋盘都摆好了，就等你来落第一子。',
+    '唔……再戳，我可要假装生气了。',
+    '棋子凉凉的，茶还热着，慢慢来。',
+    '你一来，这间棋室就热闹了。',
+    '先说好，输的人可别找借口不喝茶。',
+    '大肥鱼今天心情不错——看你表现了。',
+    '点我一下就够了，别把我当鼓敲呀。',
+  ];
+  var TITLE_EMOTIONS = ['happy', 'smirk', 'surprised', 'coquettish', 'pout', 'thinking', 'holding'];
 
   var root = null;
   var GoGameCtor = null;
@@ -48,6 +74,10 @@
     view: 'menu',
     onExit: null,
     backgroundId: 'golden-bay',
+    form: 'q',
+    sound: true,
+    voice: true,
+    sounds: null,
 
     // 我的棋谱
     records: [],
@@ -80,6 +110,19 @@
     saving: false,
     importingReview: false,
     saveModalOpen: false,
+    openingStudy: false,
+
+    // 学棋复盘：大肥鱼互动 + 形势/局势判断窗
+    charEmotion: 'welcome',
+    charLastLine: '',
+    charBubbleTimer: null,
+    charBubbleHideTimer: null,
+    charBounceTimer: null,
+    manualSeq: 0,
+    manualBusy: false,
+    manualType: null,
+    manualPos: null,
+    ownership: null,
 
     toastTimer: null
   };
@@ -260,6 +303,49 @@
       img.dataset.bgSrc = bgSrc();
       img.src = bgSrc();
     });
+    applyReviewBackground();
+  }
+  function applyReviewBackground() {
+    var img = byId('review-bg');
+    if (!img) return;
+    var fallback = '../../assets/backgrounds/golden-bay.png';
+    img.style.display = '';
+    img.dataset.bgFb = '';
+    img.onerror = function () {
+      if (img.dataset.bgFb !== '1' && img.getAttribute('src') !== fallback) {
+        img.dataset.bgFb = '1';
+        img.src = fallback;
+      } else {
+        img.style.display = 'none';
+      }
+    };
+    img.src = bgSrc();
+  }
+  function applyReviewCharacterImage() {
+    var img = byId('review-character-img');
+    if (!img) return;
+    var stage = byId('review-character-stage');
+    var emotion = EMOTIONS[state.charEmotion] ? state.charEmotion : 'welcome';
+    if (stage) stage.setAttribute('data-emotion', emotion);
+    var dir = FORM_DIR[state.form] || FORM_DIR.q;
+    var src = '../../assets/art/' + dir + '/' + EMOTIONS[emotion].file;
+    if (img.dataset.currentSrc === src) return;
+    img.dataset.currentSrc = src;
+    img.classList.remove('art-loaded', 'art-missing');
+    img.onload = function () {
+      img.classList.add('art-loaded');
+      img.classList.remove('art-missing');
+      if (stage) stage.classList.remove('img-failed');
+    };
+    img.onerror = function () {
+      img.classList.add('art-missing');
+      if (stage) stage.classList.add('img-failed');
+    };
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) {
+      img.classList.add('art-loaded');
+      img.classList.remove('art-missing');
+    }
   }
   function loadBackgroundPreference() {
     var getSettings = bridgeFn('getSettings');
@@ -267,12 +353,52 @@
     try {
       Promise.resolve(getSettings()).then(function (settings) {
         if (!state.active) return;
+        var changed = false;
         var rawId = settings && typeof settings.background === 'string' ? settings.background : '';
         var id = BACKGROUND_FILES[rawId] ? rawId : 'golden-bay';
-        if (id === state.backgroundId) return;
-        state.backgroundId = id;
-        applyBackgroundToDom();
+        if (id !== state.backgroundId) {
+          state.backgroundId = id;
+          changed = true;
+        }
+        var form = settings && settings.form === 'mature' ? 'mature' : 'q';
+        if (form !== state.form) {
+          state.form = form;
+          changed = true;
+        }
+        if (changed) {
+          applyBackgroundToDom();
+          applyReviewCharacterImage();
+        }
       }).catch(function () { /* 背景读取失败继续用默认金色海湾 */ });
+    } catch (e) { /* ignore */ }
+  }
+  function loadSoundPreference() {
+    var getSettings = bridgeFn('getSettings');
+    if (getSettings) {
+      try {
+        Promise.resolve(getSettings()).then(function (settings) {
+          if (!state.active || !settings) return;
+          state.sound = settings.sound !== false;
+          state.voice = settings.voice !== false;
+        }).catch(function () { /* ignore */ });
+      } catch (e) { /* ignore */ }
+    }
+    var getManifests = bridgeFn('getManifests');
+    if (getManifests && !state.sounds) {
+      try {
+        Promise.resolve(getManifests()).then(function (bundle) {
+          if (bundle && bundle.sounds) state.sounds = bundle.sounds;
+        }).catch(function () { /* ignore */ });
+      } catch (e) { /* ignore */ }
+    }
+  }
+  function playStudyAudio(file, isVoice) {
+    if (!file || !state.sound || (isVoice && !state.voice)) return;
+    try {
+      var audio = new Audio('../../assets/sounds/' + file);
+      audio.volume = isVoice ? 0.55 : 0.5;
+      var p = audio.play();
+      if (p && p.catch) p.catch(function () { /* ignore */ });
     } catch (e) { /* ignore */ }
   }
   function bgHtml(mode) {
@@ -305,6 +431,8 @@
   // ------------------------------------------------------------------ 生命周期
   function cleanupPending() {
     cancelAnalysis();
+    clearReviewCharTimers();
+    closeReviewAnalysis(false);
     clearDeleteConfirmState();
     if (state.toastTimer) {
       clearTimeout(state.toastTimer);
@@ -314,6 +442,7 @@
     state.saving = false;
     state.importingReview = false;
     state.importingRecords = false;
+    state.openingStudy = false;
     state.deletingId = null;
   }
 
@@ -343,6 +472,7 @@
       document.addEventListener('keydown', onDocKeydown);
     } catch (e) { /* ignore */ }
     loadBackgroundPreference();
+    loadSoundPreference();
     var view = opts.view === 'records' ? 'records' : opts.view === 'review' ? 'review' : 'menu';
     if (view === 'records') showRecords();
     else if (view === 'review') enterReview(null, 'menu');
@@ -377,6 +507,14 @@
         closeSaveModal();
         return;
       }
+      if (state.view === 'review') {
+        var ap = byId('review-analysis-panel');
+        if (ap && !ap.hidden) {
+          ev.preventDefault();
+          closeReviewAnalysis();
+          return;
+        }
+      }
       if (state.view === 'records' && state.deleteConfirmId) {
         clearDeleteConfirmState();
       }
@@ -396,15 +534,51 @@
       '<main id="study-menu-view" class="study-menu-main">' +
       '<h1 class="study-hero-title">与大肥鱼学棋</h1>' +
       '<div class="study-menu-rule" aria-hidden="true"></div>' +
-      '<button id="btn-study-sgf" class="study-menu-entry" type="button" aria-label="棋谱"><span>棋谱</span>' + ARROW_ICON + '</button>' +
+      '<button id="btn-study-open" class="study-menu-entry" type="button"><span>打开棋谱</span>' + ARROW_ICON + '</button>' +
+      '<button id="btn-study-new" class="study-menu-entry" type="button"><span>新建棋谱</span>' + ARROW_ICON + '</button>' +
+      '<input id="study-open-input" type="file" accept=".sgf,.SGF,text/plain" hidden>' +
       '</main>' +
       '<div id="study-toast" class="study-toast" role="status" aria-live="polite"></div>' +
       '</div>';
     bindBgImages();
     var back = byId('btn-study-back');
     if (back) back.addEventListener('click', handleExit);
-    var entry = byId('btn-study-sgf');
-    if (entry) entry.addEventListener('click', function () { enterReview(null, 'menu'); });
+    var openBtn = byId('btn-study-open');
+    var input = byId('study-open-input');
+    if (openBtn && input) {
+      openBtn.addEventListener('click', function () {
+        if (state.openingStudy) return;
+        input.click();
+      });
+      input.addEventListener('change', function () {
+        var file = input.files && input.files[0];
+        try { input.value = ''; } catch (e) { /* ignore */ }
+        if (file) handleStudyOpenFile(file);
+      });
+    }
+    var newBtn = byId('btn-study-new');
+    if (newBtn) newBtn.addEventListener('click', function () { enterReview(null, 'menu'); });
+  }
+  function handleStudyOpenFile(file) {
+    if (state.openingStudy) return;
+    state.openingStudy = true;
+    readFileText(file).then(function (text) {
+      var parsed = parseSgfText(text);
+      var name = nameFromSgf(parsed, text, file && file.name);
+      if (!state.active) return;
+      state.openingStudy = false;
+      enterReview({
+        boardSize: parsed.boardSize, komi: parsed.komi,
+        initialStones: parsed.initialStones, moves: parsed.moves,
+        name: name, source: 'import'
+      }, 'menu');
+      setReviewStatus('已载入棋谱「' + name + '」：' + parsed.boardSize + ' 路，共 ' + parsed.moves.length + ' 手。', 'ok');
+      showToast('已载入棋谱。', 'ok');
+    }).catch(function (e) {
+      state.openingStudy = false;
+      if (!state.active) return;
+      showToast('无法载入这份 SGF：' + safeErr(e), 'error');
+    });
   }
 
   // ------------------------------------------------------------------ 我的棋谱
@@ -792,25 +966,39 @@
   // ------------------------------------------------------------------ 棋谱复盘：状态与回放
   function reviewHtml() {
     return (
-      '<div class="study-view study-review" data-view="review">' +
-      bgHtml('review') +
-      '<header class="study-topbar study-topbar--review">' +
-      '<button id="btn-review-back" class="study-back-btn" type="button" title="返回上一页">' + BACK_ICON + '<span>返回</span></button>' +
-      '<h1 class="study-topbar-title">棋谱复盘</h1>' +
-      '<span id="review-record-name" class="review-record-name"></span>' +
-      '<div class="study-topbar-actions">' +
-      '<span id="review-save-state" class="review-save-state" role="status" aria-live="polite"></span>' +
-      '<button id="btn-review-save" class="st-btn st-btn--cinnabar" type="button">保存到我的棋谱</button>' +
+      '<div class="study-view study-review study-game" data-view="review">' +
+      '<div class="game-backdrop study-game-backdrop" aria-hidden="true">' +
+      '<img id="review-bg" class="game-bg" alt="">' +
+      '<div class="game-veil"></div><div class="game-grain"></div>' +
       '</div>' +
-      '</header>' +
-      '<main id="study-review-view" class="review-layout">' +
-      '<section class="review-main" aria-label="棋盘与胜率">' +
-      '<div class="review-board-area">' +
-      '<div class="review-board-frame">' +
+      '<main id="study-review-view" class="game-main study-game-main">' +
+      '<section class="board-column" aria-label="棋盘与看谱操作">' +
+      '<div class="board-head study-review-head">' +
+      '<div class="board-head-left">' +
+      '<button id="btn-review-back" class="study-game-back" type="button" aria-label="返回上一页" title="返回上一页">' + BACK_ICON + '</button>' +
+      '<div class="turn-wrap"><span id="review-move-info" class="turn-status">第 0 / 0 手</span><span id="review-move-detail" class="meta-text">空棋盘</span></div>' +
+      '</div>' +
+      '<div class="board-tools">' +
+      '<button id="btn-review-position" class="btn-tool" type="button" title="形势判断：看当前盘面谁领先多少目"><span id="btn-review-position-text">形势判断</span></button>' +
+      '<button id="btn-review-situation" class="btn-tool" type="button" title="局势判断：看双方胜率"><span id="btn-review-situation-text">局势判断</span></button>' +
+      '<span class="tool-rule" aria-hidden="true"></span>' +
+      '<span id="review-meta-size" class="meta-text">19 路</span><span class="meta-dot" aria-hidden="true">·</span><span id="review-meta-komi" class="meta-text">黑贴 7.5 目</span>' +
+      '</div>' +
+      '</div>' +
+      '<div id="review-analysis-panel" class="analysis-panel study-analysis-panel" role="region" aria-live="polite" hidden>' +
+      '<div class="analysis-head"><h3 id="review-analysis-title">形势判断</h3><button id="review-analysis-close" type="button" aria-label="关闭判断结果" title="关闭">×</button></div>' +
+      '<p id="review-analysis-body" class="analysis-body"></p>' +
+      '<p id="review-analysis-territory" class="analysis-territory" hidden></p>' +
+      '<p id="review-analysis-note" class="analysis-note"></p>' +
+      '</div>' +
+      '<div class="board-shell">' +
+      '<div class="board-frame study-board-frame">' +
+      '<span class="frame-inlay frame-inlay--tl" aria-hidden="true"></span><span class="frame-inlay frame-inlay--br" aria-hidden="true"></span>' +
       '<div id="review-board" class="review-board" data-size="19" role="grid" aria-label="19 路棋盘"></div>' +
       '</div>' +
       '</div>' +
-      '<section class="review-eval" aria-label="胜率">' +
+      '<div class="board-foot study-review-foot">' +
+      '<section class="review-eval study-review-eval" aria-label="胜率">' +
       '<div class="review-eval-row">' +
       '<span id="review-winrate-black" class="review-wr review-wr--black">黑 --%</span>' +
       '<span id="review-eval-status" class="review-eval-status" role="status" aria-live="polite">等待分析</span>' +
@@ -824,13 +1012,20 @@
       '<span id="review-eval-meta" class="review-eval-meta"></span>' +
       '</div>' +
       '</section>' +
-      '</section>' +
-      '<aside class="review-side" aria-label="复盘操作与候选点">' +
-      '<section class="review-panel">' +
-      '<div class="review-move-line">' +
-      '<strong id="review-move-info" class="review-move-info">第 0 / 0 手</strong>' +
-      '<span id="review-move-detail" class="review-move-detail">空棋盘</span>' +
       '</div>' +
+      '</section>' +
+      '<aside class="side-column study-side-column" aria-label="大肥鱼与看谱操作">' +
+      '<section class="character-stage study-character-stage" id="review-character-stage" data-emotion="welcome" role="button" tabindex="0" aria-label="大肥鱼">' +
+      '<div class="stage-top"><div class="stage-name"><span class="stage-seal" aria-hidden="true">鱼</span><strong>大肥鱼</strong></div></div>' +
+      '<div class="character-wrap"><div class="character-fallback" aria-hidden="true"><span>鱼</span><small>大肥鱼</small></div><img id="review-character-img" class="character-img" alt="大肥鱼" draggable="false"></div>' +
+      '<div id="review-speech-bubble" class="speech-bubble paper-slip study-speech-bubble" aria-live="polite" hidden><span class="speech-quote" aria-hidden="true">“</span><p id="review-speech-text">……</p></div>' +
+      '</section>' +
+      '<section class="review-side study-review-scroll" aria-label="看谱操作与候选点">' +
+      '<section class="review-panel study-review-filebar">' +
+      '<div class="study-review-title-row"><span id="review-record-name" class="review-record-name"></span><span id="review-save-state" class="review-save-state" role="status" aria-live="polite"></span></div>' +
+      '<button id="btn-review-save" class="st-btn st-btn--cinnabar study-review-save-btn" type="button">保存到我的棋谱</button>' +
+      '</section>' +
+      '<section class="review-panel">' +
       '<div class="review-nav-row">' +
       '<button id="btn-review-first" class="st-btn st-btn--paper st-btn--small" type="button">首手</button>' +
       '<button id="btn-review-prev" class="st-btn st-btn--paper st-btn--small" type="button">上一手</button>' +
@@ -859,6 +1054,7 @@
       '<div class="review-cand-head"><h2 class="review-panel-title">候选点</h2><span class="review-cand-persp">行棋方胜率</span></div>' +
       '<div class="review-cand-columns" aria-hidden="true"><span>序号</span><span>落点</span><span>胜率</span><span>访问</span></div>' +
       '<ol id="review-candidates" class="review-candidates"><li class="review-cand-empty">等待分析。</li></ol>' +
+      '</section>' +
       '</section>' +
       '</aside>' +
       '</main>' +
@@ -912,10 +1108,18 @@
     state.savedStamp = false;
     state.game = null;
     state.replayFailedAt = -1;
+    state.manualSeq++;
+    state.manualBusy = false;
+    state.manualType = null;
+    state.ownership = null;
+    state.charEmotion = 'welcome';
+    state.charLastLine = '';
     state.analysis = { status: 'idle', candidates: [], blackWinrate: null, blackLead: null, currentPlayer: null, error: '', visits: 0 };
 
     root.innerHTML = reviewHtml();
     bindBgImages();
+    applyReviewBackground();
+    applyReviewCharacterImage();
     bindReviewEvents();
     rebuildGame();
     updateReviewHeader();
@@ -924,6 +1128,7 @@
     renderReviewBoard();
     updateEvalUI();
     updateCandidatesUI();
+    updateReviewAnalysisButtons();
     scheduleAnalyze();
     if (!GoGameCtor) {
       setReviewStatus('规则引擎尚未就绪，暂时无法落子复盘。', 'error');
@@ -932,11 +1137,258 @@
     }
   }
 
+  // ------------------------------------------------------------------ 学棋：大肥鱼互动（同首页）
+  function clearReviewCharTimers() {
+    if (state.charBubbleTimer) { clearTimeout(state.charBubbleTimer); state.charBubbleTimer = null; }
+    if (state.charBubbleHideTimer) { clearTimeout(state.charBubbleHideTimer); state.charBubbleHideTimer = null; }
+    if (state.charBounceTimer) { clearTimeout(state.charBounceTimer); state.charBounceTimer = null; }
+  }
+  function hideReviewSpeech() {
+    clearReviewCharTimers();
+    var b = byId('review-speech-bubble');
+    if (b) { b.classList.remove('is-visible'); b.hidden = true; }
+    var img = byId('review-character-img');
+    if (img) img.classList.remove('is-pressed', 'is-bouncing');
+  }
+  function showReviewSpeech(line) {
+    var b = byId('review-speech-bubble');
+    if (!b) return;
+    if (state.charBubbleTimer) { clearTimeout(state.charBubbleTimer); state.charBubbleTimer = null; }
+    if (state.charBubbleHideTimer) { clearTimeout(state.charBubbleHideTimer); state.charBubbleHideTimer = null; }
+    var txt = byId('review-speech-text');
+    if (txt) txt.textContent = line;
+    b.hidden = false;
+    b.classList.remove('is-visible');
+    requestAnimationFrame(function () { if (b && !b.hidden) b.classList.add('is-visible'); });
+    state.charBubbleTimer = setTimeout(function () {
+      state.charBubbleTimer = null;
+      b.classList.remove('is-visible');
+      state.charBubbleHideTimer = setTimeout(function () {
+        state.charBubbleHideTimer = null;
+        b.hidden = true;
+      }, 260);
+    }, 3600);
+  }
+  function onReviewCharacterClick() {
+    if (!state.active || state.view !== 'review') return;
+    var img = byId('review-character-img');
+    var idx = Math.floor(Math.random() * TITLE_EMOTIONS.length);
+    var emotion = TITLE_EMOTIONS[idx] || 'happy';
+    if (emotion === state.charEmotion) emotion = TITLE_EMOTIONS[(idx + 1) % TITLE_EMOTIONS.length];
+    state.charEmotion = emotion;
+    applyReviewCharacterImage();
+    if (img) {
+      img.classList.remove('is-bouncing');
+      void img.offsetWidth;
+      img.classList.add('is-bouncing');
+      if (state.charBounceTimer) clearTimeout(state.charBounceTimer);
+      state.charBounceTimer = setTimeout(function () {
+        state.charBounceTimer = null;
+        img.classList.remove('is-bouncing');
+      }, 560);
+    }
+    var lineIdx = Math.floor(Math.random() * TITLE_LINES.length);
+    var line = TITLE_LINES[lineIdx] || TITLE_LINES[0];
+    if (line === state.charLastLine) line = TITLE_LINES[(lineIdx + 1) % TITLE_LINES.length];
+    state.charLastLine = line;
+    showReviewSpeech(line);
+    var effects = state.sounds && state.sounds.effects;
+    if (effects && effects.uiOption) playStudyAudio(effects.uiOption, false);
+    var voices = state.sounds && state.sounds.voices;
+    var vkey = emotion === 'welcome' ? 'greeting' : emotion;
+    var vlist = voices && voices[vkey];
+    if (Array.isArray(vlist) && vlist.length) playStudyAudio(vlist[Math.floor(Math.random() * vlist.length)], true);
+  }
+  function bindReviewCharacter() {
+    var stage = byId('review-character-stage');
+    var img = byId('review-character-img');
+    if (!stage) return;
+    stage.addEventListener('pointerdown', function (ev) {
+      if (ev.type === 'pointerdown' && ev.button !== 0) return;
+      if (img) img.classList.add('is-pressed');
+      try { if (stage.setPointerCapture && ev.pointerId !== undefined) stage.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    });
+    var release = function () { if (img) img.classList.remove('is-pressed'); };
+    stage.addEventListener('pointerup', release);
+    stage.addEventListener('pointercancel', release);
+    stage.addEventListener('pointerleave', release);
+    stage.addEventListener('click', function () { onReviewCharacterClick(); });
+    stage.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onReviewCharacterClick(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ 学棋：形势/局势判断小窗
+  function updateReviewAnalysisButtons() {
+    var busy = !!state.manualBusy;
+    var pos = byId('btn-review-position');
+    var sit = byId('btn-review-situation');
+    if (pos) pos.disabled = busy || !state.game;
+    if (sit) sit.disabled = busy || !state.game;
+    var posText = byId('btn-review-position-text');
+    if (posText) posText.textContent = busy && state.manualType === 'position' ? '判断中…' : '形势判断';
+    var sitText = byId('btn-review-situation-text');
+    if (sitText) sitText.textContent = busy && state.manualType === 'situation' ? '判断中…' : '局势判断';
+  }
+  function closeReviewAnalysis(renderBoard) {
+    state.manualSeq++;
+    state.manualBusy = false;
+    state.manualType = null;
+    state.ownership = null;
+    var panel = byId('review-analysis-panel');
+    if (panel) panel.hidden = true;
+    var terr = byId('review-analysis-territory');
+    if (terr) { terr.hidden = true; terr.textContent = ''; }
+    updateReviewAnalysisButtons();
+    if (renderBoard !== false && state.active && state.view === 'review') {
+      try { renderReviewBoard(); } catch (e) { /* ignore */ }
+    }
+  }
+  function ensureReviewAnalysisPlacement(force) {
+    var panel = byId('review-analysis-panel');
+    if (!panel) return;
+    if (!state.manualPos || force) {
+      var w = Math.min(306, window.innerWidth - 24);
+      state.manualPos = { left: Math.max(12, window.innerWidth - w - 20), top: 92 };
+    }
+    var pw = panel.offsetWidth || 306;
+    var ph = panel.offsetHeight || 150;
+    var pad = 8;
+    var topPad = 46;
+    var left = Math.max(pad, Math.min(Math.max(pad, window.innerWidth - pw - pad), state.manualPos.left));
+    var top = Math.max(topPad, Math.min(Math.max(topPad, window.innerHeight - ph - pad), state.manualPos.top));
+    state.manualPos = { left: Math.round(left), top: Math.round(top) };
+    panel.style.left = state.manualPos.left + 'px';
+    panel.style.top = state.manualPos.top + 'px';
+    panel.style.right = 'auto';
+  }
+  function bindReviewAnalysisDrag() {
+    var head = qs('#review-analysis-panel .analysis-head');
+    var panel = byId('review-analysis-panel');
+    if (!head || !panel) return;
+    var drag = null;
+    head.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 0) return;
+      if (ev.target && ev.target.closest && ev.target.closest('#review-analysis-close')) return;
+      var r = panel.getBoundingClientRect();
+      drag = { px: ev.clientX, py: ev.clientY, left: r.left, top: r.top };
+      try { head.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      ev.preventDefault();
+    });
+    head.addEventListener('pointermove', function (ev) {
+      if (!drag) return;
+      var pw = panel.offsetWidth || 306;
+      var ph = panel.offsetHeight || 150;
+      var pad = 8;
+      var left = Math.max(pad, Math.min(Math.max(pad, window.innerWidth - pw - pad), drag.left + (ev.clientX - drag.px)));
+      var top = Math.max(46, Math.min(Math.max(46, window.innerHeight - ph - pad), drag.top + (ev.clientY - drag.py)));
+      state.manualPos = { left: Math.round(left), top: Math.round(top) };
+      panel.style.left = state.manualPos.left + 'px';
+      panel.style.top = state.manualPos.top + 'px';
+      panel.style.right = 'auto';
+    });
+    var end = function () { drag = null; };
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+  }
+  function requestReviewAnalysis(type) {
+    if (!state.active || state.view !== 'review' || !state.game || state.manualBusy) return;
+    var g = state.game;
+    var seq = ++state.manualSeq;
+    var viewIndex = state.viewIndex;
+    state.manualBusy = true;
+    state.manualType = type;
+    state.ownership = null;
+    var panel = byId('review-analysis-panel');
+    if (panel) { panel.hidden = false; ensureReviewAnalysisPlacement(false); }
+    var title = byId('review-analysis-title');
+    if (title) title.textContent = type === 'position' ? '形势判断' : '局势判断';
+    var body = byId('review-analysis-body');
+    if (body) body.textContent = '正在判断…';
+    var terr = byId('review-analysis-territory');
+    if (terr) { terr.hidden = true; terr.textContent = ''; }
+    var note = byId('review-analysis-note');
+    if (note) note.textContent = 'KataGo 正在看这盘棋……';
+    updateReviewAnalysisButtons();
+    try { renderReviewBoard(); } catch (e) { /* ignore */ }
+    var analyze = bridgeFn('analyze');
+    if (!analyze) {
+      state.manualBusy = false;
+      if (body) body.textContent = '暂时判断不了：引擎没有回应';
+      if (note) note.textContent = '可以稍后再试一次。';
+      updateReviewAnalysisButtons();
+      return;
+    }
+    var req = {
+      boardSize: state.boardSize, moves: currentMovesForAnalyze(), komi: state.komi,
+      maxVisits: 120, includeOwnership: type === 'position'
+    };
+    var initGtp = currentInitialStonesGtp();
+    if (Array.isArray(initGtp) && initGtp.length) req.initialStones = initGtp;
+    Promise.resolve().then(function () { return analyze(req); }).then(function (res) {
+      if (!state.active || state.view !== 'review' || state.manualSeq !== seq || state.viewIndex !== viewIndex || state.game !== g) return;
+      state.manualBusy = false;
+      if (!res || res.ok !== true || !res.root) {
+        if (body) body.textContent = '暂时判断不了：' + ((res && res.error) || '引擎没有回应');
+        if (note) note.textContent = '可以稍后再试一次。';
+        updateReviewAnalysisButtons();
+        return;
+      }
+      var rootInfo = res.root;
+      var cp = rootInfo.currentPlayer === 'B' || rootInfo.currentPlayer === 'W' ? rootInfo.currentPlayer : ((g.turn === 'B' || g.turn === 'W') ? g.turn : 'B');
+      var wrRaw = normalizeWinrate(rootInfo.winrate);
+      if (wrRaw === null) wrRaw = 0.5;
+      var blackWinrate = cp === 'B' ? wrRaw : 1 - wrRaw;
+      var leadNum = Number(rootInfo.scoreLead);
+      var blackLead = Number.isFinite(leadNum) ? (cp === 'B' ? leadNum : -leadNum) : 0;
+      if (type === 'position') {
+        if (body) body.textContent = Math.abs(blackLead) < 0.05 ? '双方持平' : (blackLead > 0 ? '黑棋领先约 ' + blackLead.toFixed(1) + ' 目' : '白棋领先约 ' + (-blackLead).toFixed(1) + ' 目');
+        var ls = g.localScore() || { blackScore: 0, whiteScore: 0 };
+        var bScore = Number(ls.blackScore) || 0;
+        var wScore = Number(ls.whiteScore) || 0;
+        var baseDiff = bScore - wScore;
+        var delta = blackLead - baseDiff;
+        var blackScore = Math.round((bScore + delta / 2) * 10) / 10;
+        var whiteScore = Math.round((wScore - delta / 2) * 10) / 10;
+        if (terr) {
+          terr.hidden = false;
+          terr.textContent = '黑方约 ' + blackScore.toFixed(1) + ' 目 · 白方约 ' + whiteScore.toFixed(1) + ' 目（含贴目 ' + state.komi + ' 目）';
+        }
+        var own = Array.isArray(res.ownership) && res.ownership.length === state.boardSize * state.boardSize ? res.ownership : null;
+        state.ownership = own;
+        if (note) note.textContent = own
+          ? 'KataGo 形势判断 · ' + state.boardSize + ' 路 · 小点表示空点归属：越深越确定（估算，仅供参考）'
+          : 'KataGo 形势判断 · ' + state.boardSize + ' 路 · 已计贴目 ' + state.komi + ' 目（估算，仅供参考）';
+      } else {
+        var bp = Math.max(0, Math.min(100, Math.round(blackWinrate * 100)));
+        var wp = 100 - bp;
+        if (body) body.textContent = '黑棋胜率 ' + bp + '% · 白棋胜率 ' + wp + '%';
+        if (terr) { terr.hidden = true; terr.textContent = ''; }
+        state.ownership = null;
+        if (note) note.textContent = 'KataGo 胜率判断 · ' + state.boardSize + ' 路（估算，仅供参考）';
+      }
+      try { renderReviewBoard(); } catch (e2) { /* ignore */ }
+      ensureReviewAnalysisPlacement(false);
+      updateReviewAnalysisButtons();
+    }).catch(function (err) {
+      if (!state.active || state.view !== 'review' || state.manualSeq !== seq) return;
+      state.manualBusy = false;
+      if (body) body.textContent = '暂时判断不了：' + safeErr(err);
+      if (note) note.textContent = '可以稍后再试一次。';
+      updateReviewAnalysisButtons();
+    });
+  }
+
   function bindReviewEvents() {
     var back = byId('btn-review-back');
     if (back) back.addEventListener('click', onReviewBack);
     var saveBtn = byId('btn-review-save');
     if (saveBtn) saveBtn.addEventListener('click', openSaveModal);
+    bindClick('btn-review-position', function () { requestReviewAnalysis('position'); });
+    bindClick('btn-review-situation', function () { requestReviewAnalysis('situation'); });
+    bindClick('review-analysis-close', function () { closeReviewAnalysis(); });
+    bindReviewAnalysisDrag();
+    bindReviewCharacter();
     bindClick('btn-review-first', function () { navigateReview('first'); });
     bindClick('btn-review-prev', function () { navigateReview('prev'); });
     bindClick('btn-review-next', function () { navigateReview('next'); });
@@ -1085,6 +1537,10 @@
     }
     var savedEl = byId('review-save-state');
     if (savedEl) savedEl.textContent = state.savedStamp && !state.dirty ? '已保存' : '';
+    var sizeEl = byId('review-meta-size');
+    if (sizeEl) sizeEl.textContent = state.boardSize + ' 路';
+    var komiEl = byId('review-meta-komi');
+    if (komiEl) komiEl.textContent = '黑贴 ' + state.komi + ' 目';
   }
 
   function updateMoveInfo() {
@@ -1124,11 +1580,13 @@
   function afterReviewBoardChange() {
     state.dirty = true;
     state.savedStamp = false;
+    closeReviewAnalysis(false);
     rebuildGame();
     updateReviewHeader();
     updateMoveInfo();
     updateNavButtons();
     scheduleAnalyze();
+    updateReviewAnalysisButtons();
     if (state.replayFailedAt >= 0) {
       setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
     }
@@ -1178,12 +1636,14 @@
     if (next === state.viewIndex) return;
     state.viewIndex = next;
     state.savedStamp = false;
+    closeReviewAnalysis(false);
     setReviewStatus('');
     rebuildGame();
     updateReviewHeader();
     updateMoveInfo();
     updateNavButtons();
     scheduleAnalyze();
+    updateReviewAnalysisButtons();
     if (state.replayFailedAt >= 0) setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
   }
 
@@ -1330,12 +1790,22 @@
         var gtp = coordsToGtp(x, y, size);
         var key = x + ',' + y;
         var mark = candMap[key];
+        var ownVal = 0;
+        var ownCls = '';
+        if (!color && Array.isArray(state.ownership) && state.ownership.length === size * size) {
+          var ov = Number(state.ownership[y * size + x]);
+          if (isFinite(ov) && Math.abs(ov) >= 0.18) {
+            ownVal = ov;
+            ownCls = ov > 0 ? 'b' : 'w';
+          }
+        }
         var left = ((x + 1) * m * 100).toFixed(4);
         var top = ((y + 1) * m * 100).toFixed(4);
         var cls = 'review-point' + (color ? ' has-stone' : '') + (lastKey === key ? ' last-move' : '');
         var aria = gtp + '，' + (color === 'B' ? '黑子' : color === 'W' ? '白子' : '空位') + (mark ? '，候选第 ' + mark.rank + ' 点' : '');
         html += '<button type="button" class="' + cls + '" data-x="' + x + '" data-y="' + y + '" role="gridcell" style="left:' + left + '%;top:' + top + '%" aria-label="' + aria + '">';
         if (color) html += '<span class="review-stone review-stone--' + (color === 'B' ? 'b' : 'w') + '" aria-hidden="true"></span>';
+        if (ownCls) html += '<span class="review-own-dot review-own-dot--' + ownCls + '" aria-hidden="true" style="opacity:' + (0.28 + Math.min(1, Math.abs(ownVal)) * 0.68).toFixed(3) + '"></span>';
         if (mark) {
           var markAlpha = mark.alpha === null || mark.alpha === undefined ? candidateAlphaFor(mark.winrate, 0, 1) : mark.alpha;
           html += '<span class="review-candidate" aria-hidden="true" data-rank="' + mark.rank + '" data-move="' + esc(mark.move) + '" data-x="' + x + '" data-y="' + y + '" data-winrate="' + mark.winrate.toFixed(4) + '" style="background-color:' + candidateColor(markAlpha) + '" title="第 ' + mark.rank + ' 候选 ' + esc(mark.move) + ' · 胜率 ' + (mark.winrate * 100).toFixed(1) + '%">' + mark.rank + '</span>';

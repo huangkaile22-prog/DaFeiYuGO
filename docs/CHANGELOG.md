@@ -5,6 +5,36 @@
 
 ---
 
+## v0.5.1 — 2026-12-18（保存退出写入我的棋谱、首页设置/退出第四五行、学棋复盘沿用对局界面并保留形势/局势判断、学棋入口打开棋谱/新建棋谱）
+
+基于已打标签的 `v0.5.0`（提交 `305ee22`，标签 `v0.5.0`）新建分支 `v0.5.1-dev`，按用户 3 项修复要求实现，版本号 **0.5.1**。未改动主进程 `sgf.js` / `storage.js` / `main.js` / `preload.js` / `dialogue.js` 与 108 项单测，也未改动历史标签。
+
+### 主要改动（对应 3 条）
+1. **保存退出也把棋谱存入「我的棋谱」；首页设置/退出位于第四、第五行且字体统一**
+   - `app.js` 新增 `buildGameRecordObject(g)` / `persistGameRecord(g)`：`exitGameFromMenu(true)` 在已有落子或结果时先以 `{name:'对局 N 路 · MM-DD HH:mm', source:'game', boardSize, komi, initialStones, moves, result: state.result||g.result||null}` 调 `saveRecord`，再按原逻辑 `flushSave()` 保存“继续上局”存档；记录保存成功 toast 为“已保存并退出对局，棋谱已存入「我的棋谱」”。新增 `state.savedRecordId` 并在 `beginGame/continueGame` 清空，结果层「保存棋谱」与保存退出共用持久化逻辑，同一局再次保存按同 id 更新；0 手空局不写记录，写记录失败不阻止存档退出。保存退出产生的未终局记录 `result:null`。
+   - `index.html` 首页 `.landing-actions` 改为 5 行且每行 1 个按钮：`与大肥鱼对局`（第一行）、`和大肥鱼学棋`（第二行）、`我的棋谱`（第三行）、`设置`（第四行）、`退出`（第五行）。设置、退出改用与学棋/我的棋谱相同的 `landing-btn--row`（Ma Shan Zheng 字体、同一字号），不再使用旧的 `landing-btn--minor`。e2e 新增按钮顺序、5 行结构、字体/字号一致与设置/退出位于我的棋谱之下的断言。
+2. **学棋复盘页改为对局同款界面（背景/棋盘/大肥鱼），保留形势/局势判断，无聊天**
+   - `study.js` 的 `reviewHtml()` 重写为 `.study-view.study-review.study-game`：全屏对局背景 `.game-backdrop > #review-bg.game-bg + .game-veil + .game-grain`；`main#study-review-view.game-main` 内分 `.board-column` 与 `aside.side-column`。棋盘列含对局同款返回按钮（`.study-game-back`，沿用三横线菜单按钮尺寸）、手数/最后一手信息、棋盘工具（`#btn-review-position`/`#btn-review-situation`，`#review-meta-size/#review-meta-komi`）、固定悬浮的形势/局势判断窗 `#review-analysis-panel`（`#review-analysis-title/body/territory/note/#review-analysis-close`）、对局木框 `.board-shell > .board-frame.study-board-frame > #review-board`、棋盘下方胜率条。侧栏上方为对局同款无框大肥鱼 `.character-stage#review-character-stage`（读取设置中的 Q 版/成熟版形态立绘与情绪图片，加载失败回退）和 `#review-speech-bubble > #review-speech-text`；下方 `.review-side.study-review-scroll` 保留文件栏（`#review-record-name/#review-save-state/#btn-review-save`）、首手/上一手/下一手/末手、撤销/清空、9/13/19 路新棋盘、导入 SGF、状态提示、候选点列表与滚动。旧复盘顶栏 `.study-topbar--review`、`.review-layout`、`.review-main`、`.review-board-area` 等已从复盘模板移除，所有既有业务 id 保留。
+   - 复盘页内**没有** `.dialogue-panel`、`#chat-input`、`#composer`、`.chat-log`，不能与复盘页的大肥鱼对话；`#review-character-stage` 的 computed pointer-events 为 `auto`。点击角色按首页逻辑反应：`pointerdown` 加 `.is-pressed` 缩小（scale .94 + translateY 2px），松开移除并回弹（`.is-bouncing` 560ms `studyCharBounce` 动画），同时从 `TITLE_EMOTIONS` 随机切换一个不同于当前的表情、从 `TITLE_LINES` 随机取一句不同于上一句的短句、显示气泡（`showReviewSpeech()`：显示 3600ms、260ms 淡出后 `hidden=true`），并播放 `uiOption` 与对应语音（经 `getManifests()` + 设置里的 sound/voice 开关，可静音）；Enter/Space 等价点击。`hideReviewSpeech()`、`clearReviewCharTimers()` 挂入 `cleanupPending()`。
+   - 学棋的形势/局势判断新增 `requestReviewAnalysis(type)` / `closeReviewAnalysis(renderBoard)` / `ensureReviewAnalysisPlacement()` / `bindReviewAnalysisDrag()` / `updateReviewAnalysisButtons()`：调用 KataGo `analyze`（`maxVisits:120`，形势判断 `includeOwnership:true`，带复盘初始摆子）；形势判断用 `g.localScore()` + `blackLead` 折算双方目数，显示“黑方约 X 目 · 白方约 Y 目（含贴目 … 目）”，并把 `ownership` 存到 `state.ownership`，在 `renderReviewBoard()` 对空点追加 `.review-own-dot.review-own-dot--b|w`（|v|≥0.18，越确定越深）；局势判断显示黑/白胜率、隐藏目数并清除归属点。判断窗沿用全局 `.analysis-panel` 的 fixed 小窗（`state.manualPos` 会话内保留），标题栏可拖动、不挤压棋盘，Escape/× 可关闭并清点；棋盘/导航变化时清除旧判断并重绘。相关私有状态：`manualSeq/manualBusy/manualType/manualPos/ownership`。
+   - `study.css` 末尾新增 v0.5.1 覆盖段：`.study-view.study-review{padding-top:0}` 避免双重顶栏留白；`.study-review .game-main` 沿用对局两列（右侧 `clamp(390px,34vw,500px)`）；角色 stage `flex:0 0 44%`、`pointer-events:auto; cursor:pointer`；`.review-side` 独立滚动；`.review-eval` 压缩在棋盘下方；`#review-analysis-close` 独立关闭按钮样式；`.review-own-dot` 层级位于棋子与候选标记之下；`#review-speech-text`、`.study-speech-bubble` 动画与按压/回弹样式。
+3. **学棋入口直接提供「打开棋谱 / 新建棋谱」**
+   - `showMenu()` 只保留两个 `.study-menu-entry`：`#btn-study-open`「打开棋谱」、`#btn-study-new`「新建棋谱」，另有隐藏 `#study-open-input[type=file]`；旧 `#btn-study-sgf` 已删除。点“打开棋谱”即触发文件选择框，`change` 时同步 `readFileText` → `parseSgfText` → `nameFromSgf` → `enterReview(record,'menu')`，选中 `.sgf` 后立即进入复盘并写 `#review-status`/toast；解析失败留在菜单并提示原因。点“新建棋谱”直接进入 19 路空盘复盘（可在侧栏切换 9/13 路）。“我的棋谱”列表仍可点击记录进入复盘。
+
+### 验证
+- 开发版完整 Electron e2e：**161/161 通过**（`test-results/v051-dev-final-log.txt`，33 张截图 `test-results/v051-dev-final/`）。新增覆盖：首页 5 行顺序/结构/字体/位置；保存退出后 `listRecords()` 新增 `source:'game'`、`moves.length === savedMoveNumber`、`result===null`；学棋入口两项、打开棋谱直接进入 9 路复盘、新建棋谱直接进入 19 路；对局同款全屏背景、角色可点击无聊天控件、旧顶栏/旧布局不存在、胜率条在棋盘下方、侧栏滚动；角色按压态/点击换表情+气泡/约 4 秒自动消失；形势判断领先目数+双方目数+归属点、固定悬浮不挤棋盘、可拖动、关闭清点；局势判断只显示胜率且无归属点、Escape 关闭。旧流程全部保留；因保存退出新增一条记录，相关记录数量断言整体 +1（最终 4 条→导入 5 条→删除 4 条）。
+- 单测 `node --test test/unit`：**108/108 通过**；KataGo 冒烟 **PASS**；DeepSeek mock **PASS**；资产检查 `scripts/check-assets.py`：**134 项通过**。
+- 打包版核心 `DafeiyuGo-core.exe --smoke-test`：**161/161 通过**（`test-results/v051-pack-log.txt`，33 张截图 `test-results/v051-pack/`；核心文件版本 0.5.1.0）。
+- 启动器强制 `ELECTRON_RUN_AS_NODE=1`：`大肥鱼GO.exe --smoke-test` 成功拉起核心并完成 33 张流程截图（`test-results/v051-wrapper/`；启动器无控制台，未逐项捕获 stdout；进程退出码 0）。
+- 安装包 `DaFeiYuGO-0.5.1-setup.exe`：向导窗口可打开（标题“安装 大肥鱼GO”，文件版本 0.5.1.0）；静默安装到临时目录退出码 0，核心文件版本 0.5.1.0、桌面/开始菜单快捷方式与 HKCU 卸载项齐全；安装后的核心 e2e **161/161 通过**（`test-results/v051-installed-log.txt`，33 张截图 `test-results/v051-installed-shots/`）；静默卸载退出码 0，安装目录、桌面/开始菜单快捷方式与卸载注册表项全部清除。
+
+### 文件哈希与产物
+- `deliverables/DaFeiYuGO-0.5.1-win-x64/`：
+  - 启动器 `大肥鱼GO.exe` 131,072 B，sha256 `436DBC85A751EC2A14562BDDADF8D6165343E9249068CCC8EFDA61FEDB705A6D`
+  - 核心 `DafeiyuGo-core.exe` 186,416,128 B，sha256 `7E65F87B66C691C2540B91AFDAE300426A43BDD4A39C25E420DCAC510BEAB631`，文件版本 0.5.1.0、产品名“大肥鱼GO”
+- `deliverables/DaFeiYuGO-0.5.1-setup.exe`：183,609,884 B，sha256 `AD083967A6FDB32C44ED075648E90D9748F91AFA961775D68A8B5412DB9AD3B7`，文件版本 0.5.1.0（由 `scripts/build-installer.nsi` + 缓存 makensis 3.0.4.1 编译）。
+- 交付目录：新增 v0.5.1 免安装文件夹、安装包与 `DaFeiYuGO-0.5.1-交付说明.txt`；保留原有 v0.2.0 / v0.3.0 / v0.4.0 / v0.5.0 文件夹及 v0.5.0 安装包/说明（v0.5.0 的 `app.asar` 被运行中的用户实例/宿主进程占用，未移动或删除，避免部分移动损坏）。三个旧隐藏占位目录（`DaFeiYuGO-0.2.0-win-x64-fixed`、`DaFeiYuGO-0.4.0-win-x64-portable`、`DaFeiYuGo-1.0.0-win-x64`）仍为隐藏+系统属性，不属于交付版本。旧归档仍在 `test-results/_old-deliverables-20261218/`。
+
 ## v0.5.0 — 2026-12-18（可拖动判断窗与双方目数、交付整理与安装包、首页顶栏、字体回退、速度调整、认输/数子提议、确认认输修复、学棋复盘、我的棋谱）
 
 基于已打标签的 `v0.4.0`（提交 `ca63e3b`）新建分支 `v0.5-dev`，按用户本轮 9 条要求实现。说明：用户称本轮为“v0.4 版本更新”，但上一批 8 条已作为 `v0.4.0` 交付并打标签，因此本轮交付版本号定为 **v0.5.0**（未改动历史标签）。

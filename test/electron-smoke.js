@@ -1,6 +1,6 @@
 'use strict';
 
-// 大肥鱼GO v0.5 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
+// 大肥鱼GO v0.5.1 真实 Electron 窗口端到端冒烟（npm run test:e2e）。
 // 不访问真实 DeepSeek：台词走主进程本地兜底，KataGo 使用真实引擎；使用临时 userData。
 
 module.exports = async ({ app, win, run, wait, screenshot }) => {
@@ -72,7 +72,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v?0\.5/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.5 测试版本 and author QQ');
+  assert(/v0\.5\.1/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.5.1 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
@@ -86,6 +86,13 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     const img = q('#title-character-img');
     const r = img ? img.getBoundingClientRect() : null;
     const buttons = [...document.querySelectorAll('#title-landing .landing-btn')].map(b => (b.textContent || '').trim());
+    const rows = [...document.querySelectorAll('#title-landing .landing-row')].map((row) => ({
+      text: (row.innerText || '').trim(),
+      buttons: [...row.querySelectorAll('.landing-btn')].map((b) => {
+        const cs = getComputedStyle(b);
+        return { text: (b.textContent || '').trim(), id: b.id, font: cs.fontFamily, fontSize: cs.fontSize, top: b.getBoundingClientRect().top, bottom: b.getBoundingClientRect().bottom };
+      })
+    }));
     const foot = (q('.title-footer-v03')?.innerText || '').trim();
     const nameCs = q('.title-name') ? getComputedStyle(q('.title-name')) : null;
     const titlebar = q('#app-titlebar');
@@ -107,7 +114,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
       windowControls: [...document.querySelectorAll('#window-controls button')].map(b => b.id),
       landingVisible: vis('#title-landing'),
       setupHidden: q('#title-setup') ? q('#title-setup').hidden : true,
-      buttons, foot,
+      buttons, rows, foot,
       oldTopbar: !!q('.title-topbar') || !!q('.game-topbar'),
       oldHud: !!q('#engine-pill') || !!q('#api-pill') || !!q('#btn-form-toggle') || !!q('#btn-settings'),
       oldDecor: { eyebrow: !!q('.title-eyebrow'), sub: !!q('.title-sub'), brush: !!q('.title-brush'),
@@ -127,8 +134,11 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!landing.oldDecor.eyebrow && !landing.oldDecor.sub && !landing.oldDecor.brush && !landing.oldDecor.tabsFoot && !landing.oldDecor.hint, 'decorative taglines and brush watermark removed');
   assert(['win-min', 'win-max', 'win-close'].every((id) => landing.windowControls.includes(id)), 'custom title bar carries min/max/close controls');
   assert(landing.landingVisible && landing.setupHidden, 'landing page shown first, setup page hidden');
-  assert(landing.buttons.length === 5 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '设置' && landing.buttons[2] === '退出' && landing.buttons[3] === '和大肥鱼学棋' && landing.buttons[4] === '我的棋谱', 'landing shows 对局/设置/退出 plus second-row 和大肥鱼学棋 and third-row 我的棋谱', landing.buttons);
-  assert(landing.foot.includes('v0.5.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && landing.foot.includes('中国规则') && landing.foot.includes('禁自杀') && landing.foot.includes('禁全局同形再现') && landing.foot.includes('允许停一手'), 'footer shows version/author/rules at bottom');
+  assert(landing.buttons.length === 5 && landing.buttons[0] === '与大肥鱼对局' && landing.buttons[1] === '和大肥鱼学棋' && landing.buttons[2] === '我的棋谱' && landing.buttons[3] === '设置' && landing.buttons[4] === '退出', 'landing button order is 对局/学棋/我的棋谱/设置/退出', landing.buttons);
+  assert(landing.rows.length === 5 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '和大肥鱼学棋' && landing.rows[2].buttons[0].text === '我的棋谱' && landing.rows[3].buttons[0].text === '设置' && landing.rows[4].buttons[0].text === '退出', 'landing is laid out as five rows: 对局 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
+  const rowButtons = landing.rows.slice(1).map(r => r.buttons[0]);
+  assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top, '设置 and 退出 use the same font as 学棋/我的棋谱 and sit below 我的棋谱 on rows four and five', rowButtons);
+  assert(landing.foot.includes('v0.5.1') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && landing.foot.includes('中国规则') && landing.foot.includes('禁自杀') && landing.foot.includes('禁全局同形再现') && landing.foot.includes('允许停一手'), 'footer shows version/author/rules at bottom');
   assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
   assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
   assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
@@ -470,6 +480,8 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   const savedAfterExit = await run('window.dafeiyu.loadGame()');
   log('saved after exit:', JSON.stringify({ history: savedAfterExit && savedAfterExit.game && savedAfterExit.game.history.length, difficulty: savedAfterExit && savedAfterExit.difficulty }));
   assert(savedAfterExit && savedAfterExit.game && savedAfterExit.game.history.length === savedMoveNumber && savedAfterExit.difficulty === 'friendly', '保存退出 saves game and difficulty');
+  const recsAfterSaveExit = await run("window.dafeiyu.listRecords()");
+  assert(Array.isArray(recsAfterSaveExit) && recsAfterSaveExit.length === 1 && recsAfterSaveExit[0].source === 'game' && recsAfterSaveExit[0].boardSize === 9 && Array.isArray(recsAfterSaveExit[0].moves) && recsAfterSaveExit[0].moves.length === savedMoveNumber && recsAfterSaveExit[0].result === null, '保存退出 also saves the current game into 我的棋谱', { count: recsAfterSaveExit && recsAfterSaveExit.length, first: recsAfterSaveExit && recsAfterSaveExit[0] && { name: recsAfterSaveExit[0].name, source: recsAfterSaveExit[0].source, moves: recsAfterSaveExit[0].moves && recsAfterSaveExit[0].moves.length } });
   await click('#btn-landing-play');
   await waitFor(visible('#title-setup'), 3000, 'setup view for continue');
   const continueEnabled = await run("(() => { const b = document.querySelector('#btn-continue'); return !!b && !b.disabled; })()");
@@ -546,7 +558,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await click('#btn-save-record');
   await waitFor(`(() => { const s = ${stateExpr}; const b = document.querySelector('#btn-save-record'); return s && s.recordSaved === true && b && b.disabled && /已保存/.test(b.textContent || ''); })()`, 5000, 'saved game record');
   const recordsAfterGame = await run("window.dafeiyu.listRecords()");
-  assert(Array.isArray(recordsAfterGame) && recordsAfterGame.length === 1 && recordsAfterGame[0].source === 'game' && recordsAfterGame[0].boardSize === 9 && Array.isArray(recordsAfterGame[0].moves) && recordsAfterGame[0].result && recordsAfterGame[0].result.reason === 'count', 'saved game record is listed in 我的棋谱 data with source=game and result', { count: recordsAfterGame && recordsAfterGame.length, first: recordsAfterGame && recordsAfterGame[0] && { name: recordsAfterGame[0].name, source: recordsAfterGame[0].source, reason: recordsAfterGame[0].result && recordsAfterGame[0].result.reason } });
+  assert(Array.isArray(recordsAfterGame) && recordsAfterGame.length === 2 && recordsAfterGame[0].source === 'game' && recordsAfterGame[0].boardSize === 9 && Array.isArray(recordsAfterGame[0].moves) && recordsAfterGame[0].result && recordsAfterGame[0].result.reason === 'count', 'saved game record is listed in 我的棋谱 data with source=game and result', { count: recordsAfterGame && recordsAfterGame.length, first: recordsAfterGame && recordsAfterGame[0] && { name: recordsAfterGame[0].name, source: recordsAfterGame[0].source, reason: recordsAfterGame[0].result && recordsAfterGame[0].result.reason } });
   await screenshot('result-count-saved');
 
   // 15c. 再来一盘（猜先）→ 三横线菜单→认输→点击“确认认输”真的生效 → 保存棋谱 → 回首页
@@ -569,13 +581,13 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await click('#btn-save-record');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.recordSaved === true; })()`, 5000, 'saved resign record');
   const recordsAfterResign = await run("window.dafeiyu.listRecords()");
-  assert(Array.isArray(recordsAfterResign) && recordsAfterResign.length === 2 && recordsAfterResign[0].source === 'game' && recordsAfterResign[0].result && recordsAfterResign[0].result.reason === 'resign', 'saved resign game record is added to 我的棋谱 data', { count: recordsAfterResign && recordsAfterResign.length });
+  assert(Array.isArray(recordsAfterResign) && recordsAfterResign.length === 3 && recordsAfterResign[0].source === 'game' && recordsAfterResign[0].result && recordsAfterResign[0].result.reason === 'resign', 'saved resign game record is added to 我的棋谱 data', { count: recordsAfterResign && recordsAfterResign.length });
   await screenshot('result-resign-saved');
   await click('#btn-result-home');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#screen-title')}) && (${visible('#title-landing')}); })()`, 5000, 'result home returns to landing');
   assert(true, 'result overlay 回到棋室 returns to landing');
 
-  // 16. 和大肥鱼学棋：教学菜单只有棋谱 → 复盘可自下子/导入 SGF/分析候选点（深浅随胜率）/实时胜率/保存
+  // 16. 和大肥鱼学棋：入口直接给出 打开棋谱/新建棋谱 → 复盘沿用对局界面/大肥鱼/形势·局势判断，并可自下子/导入 SGF/实时胜率/保存
   await click('#btn-landing-study');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && (${visible('#study-root')}) && (${visible('#study-menu-view')}); })()`, 5000, 'study menu opens from landing');
   const studyMenu = await run(`(() => ({
@@ -586,12 +598,121 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     text: (document.querySelector('#study-root')?.innerText || '')
   }))()`);
   log('study menu:', JSON.stringify({ title: studyMenu.title, entries: studyMenu.entries, brandHidden: studyMenu.brandHidden }));
-  assert(studyMenu.title === '与大肥鱼学棋' && studyMenu.entries.length === 1 && studyMenu.entries[0] === '棋谱', '学棋 menu has only the 棋谱 entry', studyMenu.entries);
+  assert(studyMenu.title === '与大肥鱼学棋' && studyMenu.entries.length === 2 && studyMenu.entries[0] === '打开棋谱' && studyMenu.entries[1] === '新建棋谱', '学棋 entry offers 打开棋谱 and 新建棋谱 directly', studyMenu.entries);
   assert(studyMenu.backVisible && studyMenu.brandHidden, '学棋 page has a back button and the top bar brand is hidden on home/study screens');
   await screenshot('study-menu');
 
-  await click('#btn-study-sgf');
+  await importSgf('#study-open-input', '打开棋谱测试.sgf', '(;GM[1]FF[4]SZ[9]GN[打开棋谱测试]KM[7.5];B[ee];W[fd])');
+  await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && b && b.dataset.size === '9' && document.querySelectorAll('#review-board .review-point').length === 81 && (document.querySelector('#review-move-info')?.textContent || '') === '第 2 / 2 手' && (document.querySelector('#review-record-name')?.textContent || '').includes('打开棋谱测试'); })()`, 10000, '打开棋谱 loads SGF straight into review');
+  const openedDirect = await run("({ name: document.querySelector('#review-record-name')?.textContent || '', move: document.querySelector('#review-move-info')?.textContent || '', size: document.querySelector('#review-board')?.dataset.size || '', menuVisible: !!document.querySelector('#study-menu-view') && document.querySelector('#study-menu-view').getClientRects().length > 0 })");
+  assert(openedDirect.size === '9' && openedDirect.move === '第 2 / 2 手' && openedDirect.name.includes('打开棋谱测试') && !openedDirect.menuVisible, '打开棋谱 directly enters review without an extra submenu', openedDirect);
+  await screenshot('study-open-direct');
+  await click('#btn-review-back');
+  await waitFor(visible('#study-menu-view'), 5000, 'study menu returns after opened SGF');
+  await click('#btn-study-new');
   await waitFor(`(() => { const b = document.querySelector('#review-board'); const st = document.querySelector('#review-eval-status'); const wr = document.querySelector('#review-winrate-black'); return (${visible('#study-review-view')}) && b && b.dataset.size === '19' && document.querySelectorAll('#review-board .review-point').length === 361 && st && st.textContent === '分析完成' && wr && /%/.test(wr.textContent) && !/--/.test(wr.textContent) && document.querySelectorAll('#review-board .review-candidate').length >= 2; })()`, 45000, '19x19 review board ready with real analysis');
+
+  // 16a. 学棋复盘沿用对局同款界面：背景 / 大肥鱼 / 无对话 / 形势判断与局势判断
+  const studyUi = await run(`(() => {
+    const q = (s) => document.querySelector(s);
+    const rect = (s) => { const el = q(s); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; };
+    const bg = q('.study-review .game-backdrop .game-bg');
+    const bgCs = bg ? getComputedStyle(bg) : null;
+    const ch = q('#review-character-img');
+    const stage = q('#review-character-stage');
+    const r = q('#review-board');
+    const stageR = stage ? stage.getBoundingClientRect() : null;
+    const ev = q('.study-review .review-eval');
+    return {
+      backdrop: !!bg && bg.complete && bg.naturalWidth > 0 && bg.getClientRects().length > 0,
+      bgCover: !!bgCs && bgCs.objectFit === 'cover' && Math.round(bg.getBoundingClientRect().width) >= innerWidth - 1 && Math.round(bg.getBoundingClientRect().height) >= innerHeight - 1,
+      bgSrc: bg ? bg.getAttribute('src') : '',
+      char: ch ? { complete: ch.complete, nw: ch.naturalWidth, h: Math.round(ch.getBoundingClientRect().height), src: ch.getAttribute('src'), opacity: getComputedStyle(ch).opacity } : null,
+      stage: stage ? { visible: stage.getClientRects().length > 0, pe: getComputedStyle(stage).pointerEvents, h: Math.round(stageR.height), tab: stage.getAttribute('tabindex') } : null,
+      chat: !!q('#study-root #chat-input') || !!q('#study-root .dialogue-panel') || !!q('#study-root #composer') || !!q('#study-root .chat-log'),
+      analysisHidden: !!q('#review-analysis-panel') && q('#review-analysis-panel').hidden,
+      posBtn: (q('#btn-review-position')?.textContent || '').trim(),
+      sitBtn: (q('#btn-review-situation')?.textContent || '').trim(),
+      posVisible: (() => { const b = q('#btn-review-position'); return !!b && b.getClientRects().length > 0; })(),
+      sitVisible: (() => { const b = q('#btn-review-situation'); return !!b && b.getClientRects().length > 0; })(),
+      board: rect('#review-board'), boardFrame: rect('.study-board-frame'), side: rect('.study-side-column'), reviewSide: rect('.study-review-scroll'),
+      metaSize: q('#review-meta-size')?.textContent || '',
+      oldTopbar: !!q('#study-root .study-topbar--review') || !!q('#study-root .review-layout'),
+      bubbleHidden: q('#review-speech-bubble')?.hidden === true,
+      evalBelowBoard: !!ev && !!r && ev.getBoundingClientRect().top >= r.getBoundingClientRect().bottom - 1,
+      sideScroll: q('.study-review-scroll') ? { sh: q('.study-review-scroll').scrollHeight, ch: q('.study-review-scroll').clientHeight, overflowY: getComputedStyle(q('.study-review-scroll')).overflowY } : null
+    };
+  })()`);
+  log('study ui:', JSON.stringify({ backdrop: studyUi.backdrop, bgCover: studyUi.bgCover, char: studyUi.char, board: studyUi.board, side: studyUi.side, oldTopbar: studyUi.oldTopbar }));
+  assert(studyUi.backdrop && studyUi.bgCover && /(golden-bay|morning-sails|rainy-bay|moon-lighthouse|quiet-dojo|lotus-garden|snow-fireplace|cloud-cafe)\.png/.test(studyUi.bgSrc), 'study review reuses the full-screen game background', { backdrop: studyUi.backdrop, bgCover: studyUi.bgCover, src: studyUi.bgSrc });
+  assert(studyUi.char && studyUi.char.complete && studyUi.char.nw > 0 && studyUi.char.h >= 150 && parseFloat(studyUi.char.opacity) > 0.9 && /(02_Q版|03_成熟版)/.test(studyUi.char.src) && studyUi.stage && studyUi.stage.visible && studyUi.stage.pe !== 'none', 'study review shows the large 大肥鱼 character beside the board and she is clickable', studyUi.char);
+  assert(!studyUi.chat, 'study review has no chat input, dialogue panel or composer (cannot chat with 大肥鱼 there)');
+  assert(studyUi.posVisible && studyUi.sitVisible && studyUi.posBtn.includes('形势判断') && studyUi.sitBtn.includes('局势判断') && studyUi.analysisHidden && studyUi.metaSize.includes('19'), 'study review keeps 形势判断/局势判断 buttons, 19路 meta and hidden analysis window', { pos: studyUi.posBtn, sit: studyUi.sitBtn, meta: studyUi.metaSize });
+  assert(!studyUi.oldTopbar && studyUi.board && studyUi.board.w > 400 && Math.abs(studyUi.board.w - studyUi.board.h) <= 2 && studyUi.side && studyUi.side.h > 400, 'study review uses the game board-column + side-column layout without the old study topbar', { oldTopbar: studyUi.oldTopbar, board: studyUi.board, side: studyUi.side });
+  assert(studyUi.bubbleHidden && studyUi.evalBelowBoard && studyUi.reviewSide && /auto|scroll/.test(studyUi.sideScroll?.overflowY || ''), 'study big-fish bubble starts hidden, winrate stays below the board and side controls scroll', { bubbleHidden: studyUi.bubbleHidden, evalBelowBoard: studyUi.evalBelowBoard, sideScroll: studyUi.sideScroll });
+  await screenshot('review-game-ui');
+
+  // 16b. 学棋里的大肥鱼：点击缩小/松开回弹、换表情、随机台词、几秒后自动消失（与首页一致，不可对话）
+  const charBefore = await run("document.querySelector('#review-character-img')?.getAttribute('src') || ''");
+  await run(`(() => {
+    const st = document.querySelector('#review-character-stage'); const img = document.querySelector('#review-character-img'); if (!st || !img) throw new Error('missing character'); const r = st.getBoundingClientRect();
+    const opts = (x, y) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 11, pointerType: 'mouse' });
+    st.dispatchEvent(new PointerEvent('pointerdown', opts(r.left + r.width / 2, r.top + r.height / 2)));
+    return img.className;
+  })()`);
+  await wait(140);
+  assert(await run("document.querySelector('#review-character-img')?.classList.contains('is-pressed') === true"), 'holding 大肥鱼 in study shrinks her like on the home page');
+  await run(`(() => {
+    const st = document.querySelector('#review-character-stage'); const r = st.getBoundingClientRect();
+    const opts = (x, y) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 11, pointerType: 'mouse' });
+    st.dispatchEvent(new PointerEvent('pointerup', opts(r.left + r.width / 2, r.top + r.height / 2)));
+    st.click();
+    return true;
+  })()`);
+  await waitFor(`(() => { const img = document.querySelector('#review-character-img'); const b = document.querySelector('#review-speech-bubble'); const t = document.querySelector('#review-speech-text'); return img && b && t && !b.hidden && b.classList.contains('is-visible') && (t.textContent || '').trim().length > 3 && img.getAttribute('src') !== ${jsString(charBefore)}; })()`, 3000, 'study 大肥鱼 reacts like home');
+  const charReact = await run("({ src: document.querySelector('#review-character-img')?.getAttribute('src') || '', cls: document.querySelector('#review-character-img')?.className || '', bubbleHidden: document.querySelector('#review-speech-bubble')?.hidden, bubbleCls: document.querySelector('#review-speech-bubble')?.className || '', text: (document.querySelector('#review-speech-text')?.textContent || '').trim() })");
+  assert(charReact.src !== charBefore && charReact.bubbleHidden === false && /is-visible/.test(charReact.bubbleCls) && charReact.text.length > 3, 'clicking 大肥鱼 in study changes expression and shows a random line like home', charReact);
+  await screenshot('review-character');
+  await waitFor("(() => { const b = document.querySelector('#review-speech-bubble'); return !!b && b.hidden === true && !b.classList.contains('is-visible'); })()", 6000, 'study speech bubble auto-hides');
+  assert(true, 'study character speech bubble disappears by itself after a few seconds');
+
+  // 16c. 形势判断 / 局势判断：可拖动小窗、不挤压棋盘、形式判断显示目数与归属小点
+  const boardBeforeAnalysis = await run("(() => { const r = document.querySelector('#review-board').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()");
+  await click('#btn-review-position');
+  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && /领先|持平/.test(b.textContent || '') && !/正在判断/.test(b.textContent || ''); })()`, 45000, 'study position analysis completes');
+  await waitFor("document.querySelectorAll('#review-board .review-own-dot').length > 0", 30000, 'study position ownership dots rendered');
+  const studyPosInfo = await run(`(() => {
+    const p = document.querySelector('#review-analysis-panel'); const t = document.querySelector('#review-analysis-territory'); const b = document.querySelector('#review-board');
+    const r = b.getBoundingClientRect(); const cs = p ? getComputedStyle(p) : null;
+    return { body: (document.querySelector('#review-analysis-body')?.textContent || '').trim(), territory: (t?.textContent || '').trim(), territoryHidden: t ? t.hidden : null, dots: document.querySelectorAll('#review-board .review-own-dot').length, board: { w: Math.round(r.width), h: Math.round(r.height) }, panelHidden: p ? p.hidden : null, panelPosition: cs ? cs.position : '' };
+  })()`);
+  assert(/领先|持平/.test(studyPosInfo.body) && /黑方约\s*\d/.test(studyPosInfo.territory) && /白方约\s*\d/.test(studyPosInfo.territory) && /含贴目/.test(studyPosInfo.territory) && studyPosInfo.territoryHidden === false && studyPosInfo.dots > 0 && studyPosInfo.panelHidden === false, 'study 形势判断 shows the lead, both sides territory counts and ownership dots', { body: studyPosInfo.body, territory: studyPosInfo.territory, dots: studyPosInfo.dots });
+  assert(studyPosInfo.panelPosition === 'fixed' && studyPosInfo.board.w === boardBeforeAnalysis.w && studyPosInfo.board.h === boardBeforeAnalysis.h && Math.abs(studyPosInfo.board.w - studyPosInfo.board.h) <= 2, 'study 形势判断 is a floating window that does not squeeze the board', { position: studyPosInfo.panelPosition, before: boardBeforeAnalysis, after: studyPosInfo.board });
+  const studyDragInfo = await run(`(() => {
+    const panel = document.querySelector('#review-analysis-panel'); const head = panel.querySelector('.analysis-head');
+    const before = panel.getBoundingClientRect(); const r = head.getBoundingClientRect();
+    const opts = (x, y) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 12, pointerType: 'mouse' });
+    head.dispatchEvent(new PointerEvent('pointerdown', opts(r.left + 20, r.top + 10)));
+    head.dispatchEvent(new PointerEvent('pointermove', opts(r.left + 40, r.top + 60)));
+    head.dispatchEvent(new PointerEvent('pointerup', opts(r.left + 40, r.top + 60)));
+    const after = panel.getBoundingClientRect();
+    return { dx: Math.round(after.left - before.left), dy: Math.round(after.top - before.top) };
+  })()`);
+  assert(studyDragInfo.dx !== 0 || studyDragInfo.dy !== 0, 'study analysis window can be dragged like the game analysis window', studyDragInfo);
+  await screenshot('review-position');
+  await click('#review-analysis-close');
+  await waitFor("(() => { const p = document.querySelector('#review-analysis-panel'); const t = document.querySelector('#review-analysis-territory'); return !!p && p.hidden && !!t && t.hidden && document.querySelectorAll('#review-board .review-own-dot').length === 0; })()", 4000, 'study analysis window closes');
+  const posClosed = await run("({ hidden: document.querySelector('#review-analysis-panel')?.hidden, dots: document.querySelectorAll('#review-board .review-own-dot').length, territoryHidden: document.querySelector('#review-analysis-territory')?.hidden })");
+  assert(posClosed.hidden === true && posClosed.dots === 0 && posClosed.territoryHidden === true, 'closing 形势判断 hides the window and clears ownership dots', posClosed);
+  await click('#btn-review-situation');
+  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); const t = document.querySelector('#review-analysis-territory'); return !!p && !p.hidden && !!b && /黑棋胜率\\s*\\d+%/.test(b.textContent || '') && /白棋胜率\\s*\\d+%/.test(b.textContent || '') && !/正在判断/.test(b.textContent || '') && !!t && t.hidden; })()`, 45000, 'study situation analysis completes');
+  const studySitInfo = await run("({ body: (document.querySelector('#review-analysis-body')?.textContent || '').trim(), territoryHidden: document.querySelector('#review-analysis-territory')?.hidden, dots: document.querySelectorAll('#review-board .review-own-dot').length, panelHidden: document.querySelector('#review-analysis-panel')?.hidden, title: (document.querySelector('#review-analysis-title')?.textContent || '').trim() })");
+  assert(studySitInfo.panelHidden === false && /黑棋胜率\s*\d+%/.test(studySitInfo.body) && /白棋胜率\s*\d+%/.test(studySitInfo.body) && studySitInfo.territoryHidden === true && studySitInfo.dots === 0 && studySitInfo.title === '局势判断', 'study 局势判断 shows both winrates without territory or ownership dots', studySitInfo);
+  await screenshot('review-situation');
+  await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+  await waitFor("document.querySelector('#review-analysis-panel').hidden === true", 3000, 'Escape closes study analysis');
+  assert(true, 'Escape closes the study analysis window');
+
   const review0 = await run(`(() => {
     const markers = [...document.querySelectorAll('#review-board .review-candidate')].map(el => ({ rank: el.dataset.rank, move: el.dataset.move, winrate: el.dataset.winrate, bg: getComputedStyle(el).backgroundColor, x: el.dataset.x, y: el.dataset.y }));
     const rows = [...document.querySelectorAll('#review-candidates .review-candidate-row')].map(el => ({ rank: el.dataset.rank, move: el.dataset.move, text: (el.innerText || '').replace(/\\s+/g, ' ').trim(), rankBg: getComputedStyle(el.querySelector('.review-cand-rank')).backgroundColor }));
@@ -653,7 +774,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await click('#btn-review-save-confirm');
   await waitFor(`(() => { const m = document.querySelector('#review-save-modal'); const st = document.querySelector('#review-save-state'); return m && m.hidden && st && (st.textContent || '').includes('已保存'); })()`, 5000, 'review record saved');
   let recs = await run("window.dafeiyu.listRecords()");
-  assert(Array.isArray(recs) && recs.length === 3 && recs[0].name === '复盘测试棋谱' && recs[0].source === 'import' && recs[0].boardSize === 13 && Array.isArray(recs[0].initialStones) && recs[0].initialStones.length === 2 && Array.isArray(recs[0].moves) && recs[0].moves.length === 2, '复盘 saved record stores name, source, size, initial stones and moves', { count: recs && recs.length, first: recs && recs[0] && { name: recs[0].name, source: recs[0].source, size: recs[0].boardSize, moves: recs[0].moves && recs[0].moves.length } });
+  assert(Array.isArray(recs) && recs.length === 4 && recs[0].name === '复盘测试棋谱' && recs[0].source === 'import' && recs[0].boardSize === 13 && Array.isArray(recs[0].initialStones) && recs[0].initialStones.length === 2 && Array.isArray(recs[0].moves) && recs[0].moves.length === 2, '复盘 saved record stores name, source, size, initial stones and moves', { count: recs && recs.length, first: recs && recs[0] && { name: recs[0].name, source: recs[0].source, size: recs[0].boardSize, moves: recs[0].moves && recs[0].moves.length } });
   await screenshot('review-import-saved');
   await click('#btn-review-back');
   await waitFor(visible('#study-menu-view'), 3000, 'review back returns to study menu');
@@ -672,7 +793,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   }))()`);
   log('records view:', JSON.stringify({ title: recordsView.title, items: recordsView.items.map(i => ({ name: i.name, tag: i.tag })) }));
   assert(recordsView.title === '我的棋谱' && recordsView.back && recordsView.importVisible, '我的棋谱 page shows title, back and 导入外部棋谱');
-  assert(recordsView.items.length === 3 && recordsView.items[0].name === '复盘测试棋谱' && recordsView.items[0].tag === '导入' && recordsView.items.some(i => i.tag === '对局'), '我的棋谱 lists game records and saved review/import records with source tags', recordsView.items);
+  assert(recordsView.items.length === 4 && recordsView.items[0].name === '复盘测试棋谱' && recordsView.items[0].tag === '导入' && recordsView.items.some(i => i.tag === '对局'), '我的棋谱 lists game records and saved review/import records with source tags', recordsView.items);
   await screenshot('records-list');
 
   await click('#records-list .record-item');
@@ -680,22 +801,22 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(true, 'clicking a saved record opens the review page with its moves');
   await screenshot('review-from-records');
   await click('#btn-review-back');
-  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && (${visible('#study-records-view')}) && document.querySelectorAll('#records-list .record-item').length === 3; })()`, 5000, 'review back from records returns to records list');
+  await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'study' && (${visible('#study-records-view')}) && document.querySelectorAll('#records-list .record-item').length === 4; })()`, 5000, 'review back from records returns to records list');
   assert(true, 'review opened from 我的棋谱 returns to the list');
 
   const sgfExternal = '(;GM[1]FF[4]CA[UTF-8]SZ[9]KM[7.5]GN[外部导入测试];B[ee];W[cc];B[gg])';
   await importSgf('#records-sgf-input', 'external-test.sgf', sgfExternal);
-  await waitFor(`(() => { const st = document.querySelector('#records-status'); return document.querySelectorAll('#records-list .record-item').length === 4 && st && (st.textContent || '').includes('已导入'); })()`, 7000, 'external SGF imported from records page');
+  await waitFor(`(() => { const st = document.querySelector('#records-status'); return document.querySelectorAll('#records-list .record-item').length === 5 && st && (st.textContent || '').includes('已导入'); })()`, 7000, 'external SGF imported from records page');
   recs = await run("window.dafeiyu.listRecords()");
-  assert(recs.length === 4 && recs[0].name.includes('外部导入测试') && recs[0].source === 'import' && recs[0].boardSize === 9 && recs[0].moves.length === 3, 'records page import stores the external SGF into 我的棋谱', { count: recs.length, first: recs[0] && { name: recs[0].name, size: recs[0].boardSize } });
+  assert(recs.length === 5 && recs[0].name.includes('外部导入测试') && recs[0].source === 'import' && recs[0].boardSize === 9 && recs[0].moves.length === 3, 'records page import stores the external SGF into 我的棋谱', { count: recs.length, first: recs[0] && { name: recs[0].name, size: recs[0].boardSize } });
   const firstRecordAfterImport = await run("({ name: (document.querySelector('#records-list .record-item .record-name')?.textContent || '').trim(), tag: (document.querySelector('#records-list .record-item .record-tag')?.textContent || '').trim() })");
   assert(firstRecordAfterImport.name.includes('外部导入测试') && firstRecordAfterImport.tag === '导入', 'newly imported record appears at the top of the list', firstRecordAfterImport);
   await click('#records-list .record-item .record-delete');
   await waitFor("(() => (document.querySelector('#records-list .record-item .record-delete')?.textContent || '') === '确认删除')()", 3000, 'record delete asks for a second click');
   await click('#records-list .record-item .record-delete');
-  await waitFor(`(() => { const items = document.querySelectorAll('#records-list .record-item').length; const st = document.querySelector('#records-status'); return items === 3 && st && /已删除/.test(st.textContent || ''); })()`, 7000, 'record deleted after confirmation');
+  await waitFor(`(() => { const items = document.querySelectorAll('#records-list .record-item').length; const st = document.querySelector('#records-status'); return items === 4 && st && /已删除/.test(st.textContent || ''); })()`, 7000, 'record deleted after confirmation');
   recs = await run("window.dafeiyu.listRecords()");
-  assert(recs.length === 3 && !recs.some(r => String(r.name).includes('外部导入测试')), 'deleting a record removes it from 我的棋谱');
+  assert(recs.length === 4 && !recs.some(r => String(r.name).includes('外部导入测试')), 'deleting a record removes it from 我的棋谱');
   await click('#btn-records-back');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'records back returns to landing');
   assert(true, '我的棋谱 back returns home');
