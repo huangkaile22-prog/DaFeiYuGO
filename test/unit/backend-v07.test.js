@@ -138,8 +138,8 @@ test('v0.7 storage：收藏星标持久化、更新不丢收藏、可取消收�
   }
 });
 
-test('v0.7 storage：默认全屏、坐标类型与吃子模式校验，旧窗口设置只迁移一次', () => {
-  assert.equal(pkg.version, '0.7.1');
+test('v0.7.2 storage：默认全屏、无边框迁移窗口、坐标固定字母数字、吃子模式校验', () => {
+  assert.equal(pkg.version, '0.7.2');
   assert.equal(DEFAULT_SETTINGS.windowMode, 'fullscreen');
   assert.equal(DEFAULT_SETTINGS.coordinateStyle, 'letter');
   assert.equal(DEFAULT_SETTINGS.captureMode, 'normal');
@@ -148,17 +148,19 @@ test('v0.7 storage：默认全屏、坐标类型与吃子模式校验，旧窗�
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ version: 1, windowMode: 'window', coordinateStyle: 'numeric' }), 'utf8');
     const old = new Store({ dir }).getSettings();
     assert.equal(old.windowMode, 'fullscreen', '旧默认 window 只迁移一次到 fullscreen');
-    assert.equal(old.coordinateStyle, 'numeric', '旧文件如已有合法坐标类型则保留');
+    assert.equal(old.coordinateStyle, 'letter', 'v0.7.2 起旧 numeric 坐标设置统一归一为 letter');
     const saved = new Store({ dir });
     const setWindow = saved.saveSettings({ windowMode: 'window', coordinateStyle: 'hanzi', captureMode: 'capture5' });
     assert.equal(setWindow.windowMode, 'window');
-    assert.equal(setWindow.coordinateStyle, 'hanzi');
+    assert.equal(setWindow.coordinateStyle, 'letter', '坐标类型不再可切换，一律 letter');
     assert.equal(setWindow.captureMode, 'capture5');
     assert.equal(new Store({ dir }).getSettings().windowMode, 'window', '新 schema 下用户主动选择窗口应保留');
     const s = saved.saveSettings({ coordinateStyle: 'bad', captureMode: 'capture9' });
-    assert.equal(s.coordinateStyle, 'hanzi');
+    assert.equal(s.coordinateStyle, 'letter');
     assert.equal(s.captureMode, 'capture5');
     assert.equal(saved.saveSettings({ coordinateStyle: 'numeric', captureMode: 'normal' }).captureMode, 'normal');
+    assert.equal(saved.saveSettings({ windowMode: 'frameless' }).windowMode, 'window', 'frameless 旧值/非法新选择迁移为 window');
+    assert.equal(saved.saveSettings({ windowMode: 'fullscreen' }).windowMode, 'fullscreen');
   } finally {
     removeDir(dir);
   }

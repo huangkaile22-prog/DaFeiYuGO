@@ -1,45 +1,38 @@
 {
+  "version": "0.7.2",
   "effects": {
     "stoneBlack": "stone-black.wav",
     "stoneWhite": "stone-white.wav",
     "capture": "capture.wav",
-    "uiClick": "ui-click.wav",
-    "uiOption": "ui-option.wav",
-    "uiOpen": "ui-open.wav",
-    "undo": "undo.wav",
-    "notify": "notify.wav",
+    "uiClick": "button-ui-click.mp3",
+    "uiOption": "button-crisp-tap.mp3",
+    "uiOpen": "button-toggle-on.mp3",
+    "undo": "button-toggle-off.mp3",
+    "notify": "button-deep-press.mp3",
+    "thinkingCue": "cue-thinking-soft.mp3",
+    "wrong": "voice-q-sigh.mp3",
+    "wrongMature": "voice-m-sigh.mp3",
     "win": "win.wav",
     "lose": "lose.wav"
   },
   "voices": {
-    "greeting": [
-      "voice-happy-giggle.wav"
-    ],
-    "happy": [
-      "voice-happy-laugh.wav",
-      "voice-happy-giggle.wav"
-    ],
-    "smirk": [
-      "voice-happy-giggle.wav",
-      "voice-happy-laugh.wav"
-    ],
-    "coquettish": [
-      "voice-surprised-soft.wav",
-      "voice-sad-choke.wav"
-    ],
-    "surprised": [
-      "voice-surprised-short.wav",
-      "voice-surprised-soft.wav"
-    ],
-    "pout": [
-      "voice-sad-sob.wav",
-      "voice-sad-choke.wav"
-    ],
-    "thinking": [
-      "voice-surprised-soft.wav"
-    ],
-    "holding": [
-      "voice-happy-giggle.wav"
-    ]
+    "greeting": ["voice-q-soft-giggle.mp3"],
+    "happy": ["voice-q-giggle.mp3", "voice-q-wow.mp3", "voice-q-soft-giggle.mp3"],
+    "smirk": ["voice-q-giggle.mp3", "voice-q-okay.mp3", "voice-q-soft-giggle.mp3"],
+    "coquettish": ["voice-q-nya.mp3", "voice-q-mmm.mp3", "voice-q-okay.mp3"],
+    "surprised": ["voice-q-woah.mp3", "voice-q-oh.mp3", "voice-q-ooh.mp3"],
+    "pout": ["voice-q-sigh.mp3", "voice-q-ah.mp3", "voice-q-hmm.mp3"],
+    "thinking": ["cue-thinking-soft.mp3"],
+    "holding": ["voice-q-mmm.mp3", "voice-q-okay.mp3", "voice-q-soft-giggle.mp3"]
+  },
+  "voicesMature": {
+    "greeting": ["voice-m-uhha.mp3"],
+    "happy": ["voice-m-uhha.mp3", "voice-q-ooh.mp3"],
+    "smirk": ["voice-m-uhha.mp3", "voice-q-ooh.mp3"],
+    "coquettish": ["voice-m-uhm.mp3", "voice-q-ooh.mp3"],
+    "surprised": ["voice-m-seriously.mp3", "voice-q-ooh.mp3"],
+    "pout": ["voice-m-sigh.mp3", "voice-m-seriously.mp3"],
+    "thinking": ["cue-thinking-soft.mp3"],
+    "holding": ["voice-m-uhha.mp3", "voice-q-ooh.mp3"]
   }
 }

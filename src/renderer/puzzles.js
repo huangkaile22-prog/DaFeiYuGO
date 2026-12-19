@@ -1,5 +1,5 @@
 /*!
- * 大肥鱼GO v0.7.1 · 死活题（本地题库，完整变化树 / 多手解题）
+ * 大肥鱼GO v0.7.2 · 死活题（本地题库，完整变化树 / 多手解题）
  * 数据：assets/tsumego/catalog.json（schema v2；由 scripts/import-tsumego.js 生成，主进程通过 IPC 读取）
  * 判题：只依据 SGF 变化树与标注（Correct / TR），不对无答案题调用 KataGo。
  * 对外：window.DafeiyuPuzzles.open({ onExit }) / close()
@@ -25,16 +25,40 @@
     'reference-mainline': '参考主线 · 唯一一条非正解',
     'none': '无答案 · 仅题面预览'
   };
+  // 书架：每本书对应题库里的一个分类（书封上的题本名）。
+  var BOOK_META = {
+    'qjzm': { cover: '棋经众妙', sub: '题面' },
+    'qjzm-a': { cover: '棋经众妙', sub: '答案与错解' },
+    'gzp1': { cover: '官子谱', sub: '卷一' },
+    'gzp2': { cover: '官子谱', sub: '卷二' },
+    'gzp3': { cover: '官子谱', sub: '卷三' },
+    'xuanlan': { cover: '玄览', sub: '古谱参考' },
+    'xxqj': { cover: '玄玄棋经', sub: 'u-go' },
+    'ggg-easy': { cover: 'GoGameGuru', sub: '分级·简单', latin: true },
+    'ggg-intermediate': { cover: 'GoGameGuru', sub: '分级·中级', latin: true },
+    'ggg-hard': { cover: 'GoGameGuru', sub: '分级·困难', latin: true },
+    'ggg-other': { cover: 'GoGameGuru', sub: '其他专题', latin: true },
+    'col-cho1': { cover: '赵治勋死活百科', sub: '初级篇' },
+    'col-cho2': { cover: '赵治勋死活百科', sub: '中级篇' },
+    'col-cho3': { cover: '赵治勋死活百科', sub: '高级篇' },
+    'col-gokyo': { cover: '棋经众妙', sub: '经典合集' },
+    'col-igo': { cover: '发阳论', sub: '经典合集' },
+    'col-lee': { cover: '李昌镐死活精选', sub: '六卷' },
+    'col-xuanxuan': { cover: '玄玄棋经', sub: '经典合集' },
+    'sdk': { cover: 'SDK 基础死活', sub: '题面' }
+  };
 
   var root = null;
   var boardEl = null;
   var state = {
     active: false, session: 0, onExit: null,
     catalog: null, loading: true, error: '',
+    view: 'books',
     groups: [], categoriesById: {}, puzzlesByCategory: {}, categoryId: '', currentId: '',
     query: '', page: 0,
     current: null,
     themes: [], manifestBackgrounds: [], themeId: 'classic', backgroundId: 'golden-bay', form: 'q', coordinateStyle: 'letter',
+    sound: true, voice: true, sounds: null,
     solved: new Set(), roundSolved: false, reveal: false, hintStage: 0, wrong: null,
     path: [], autoPick: null, busy: false, autoTimer: null, roundToken: 0,
     speech: '这题交给我吧。我先在旁边看着，你慢慢想。', emotion: 'welcome', message: '', messageTone: '',
@@ -122,13 +146,35 @@
       state.themeId = typeof settings.theme === 'string' && settings.theme ? settings.theme : 'classic';
       state.backgroundId = typeof settings.background === 'string' && settings.background ? settings.background : 'golden-bay';
       state.form = settings.form === 'mature' ? 'mature' : 'q';
+      state.sound = settings.sound !== false;
+      state.voice = settings.voice !== false;
       state.coordinateStyle = ['numeric', 'letter', 'hanzi'].indexOf(settings.coordinateStyle) >= 0 ? settings.coordinateStyle : 'letter';
       state.themes = manifests.themes && Array.isArray(manifests.themes.themes) ? manifests.themes.themes : [];
       state.manifestBackgrounds = manifests.backgrounds && Array.isArray(manifests.backgrounds.backgrounds) ? manifests.backgrounds.backgrounds : [];
+      state.sounds = manifests.sounds || state.sounds || null;
+      if (state.sounds && window.DafeiyuAudio && typeof window.DafeiyuAudio.preloadManifest === 'function') {
+        try { window.DafeiyuAudio.preloadManifest(state.sounds); } catch (e) { /* ignore */ }
+      }
       applyBackground();
       renderStage();
       logEvent('open', { theme: state.themeId, coordinateStyle: state.coordinateStyle });
     } catch (e) { /* 使用默认外观 */ }
+  }
+
+  // v0.7.2 修订：死活题也接入统一音频引擎——落子声、对手应手声，以及错着/禁着提示音。
+  function playPuzzleEffect(key, isVoice) {
+    if (!state.sound || (isVoice && !state.voice)) return;
+    var file = state.sounds && state.sounds.effects && state.sounds.effects[key];
+    if (!file) return;
+    if (window.DafeiyuAudio && typeof window.DafeiyuAudio.play === 'function') {
+      try { window.DafeiyuAudio.play(file, { voice: !!isVoice, volume: isVoice ? 0.55 : 0.5 }); } catch (e) { /* ignore */ }
+    }
+  }
+  function playPuzzleStone(color) {
+    playPuzzleEffect(color === 'B' ? 'stoneBlack' : 'stoneWhite');
+  }
+  function playPuzzleWrong() {
+    playPuzzleEffect(state.form === 'mature' ? 'wrongMature' : 'wrong');
   }
 
   function themeById(id) {
@@ -159,20 +205,36 @@
       '<div class="puzzle-veil" aria-hidden="true"></div>' +
       '<header class="puzzle-topbar">' +
       '<button id="btn-puzzles-back" class="study-back-btn" type="button" title="返回与大肥鱼学棋">' + BACK_ICON + '<span>返回</span></button>' +
-      '<h1 class="puzzle-hero">死活题</h1>' +
+      '<div class="puzzle-topbar-title"><h1 class="puzzle-hero">死活题</h1><span id="puzzle-topbar-sub" class="puzzle-topbar-sub">题本书架</span></div>' +
       '<div class="puzzle-top-stats"><span>已解</span><strong id="puzzle-solved-total">0</strong><span>/</span><span id="puzzle-total-total">—</span></div>' +
       '</header>' +
+      '<section id="puzzle-bookshelf" class="puzzle-bookshelf" aria-label="死活题书架">' +
+      '<div class="puzzle-bookshelf-head">' +
+      '<div><p class="puzzle-bookshelf-kicker">死活题书架</p><h2 class="puzzle-bookshelf-title">今天翻哪一本？</h2><p class="puzzle-bookshelf-desc">点一本书进入题集，再选题目开始。没有答案标注的题本会明确标出，只作题面预览。</p></div>' +
+      '<button id="btn-puzzle-random" class="puzzle-random-btn" type="button" title="从有答案 / 参考变化的题本中随机抽一题"><span class="puzzle-random-star" aria-hidden="true">✦</span><span>随机一题</span><small>从可判题的题本中抽</small></button>' +
+      '</div>' +
+      '<div id="puzzle-bookshelf-groups" class="puzzle-bookshelf-groups"></div>' +
+      '<p class="puzzle-bookshelf-foot">书封上的题名就是题本名 · 点开一整本，只看这一册的题目 · 「仅题面」合集没有答案标注，不会调用引擎判题。</p>' +
+      '</section>' +
       '<main class="puzzle-main">' +
-      '<aside class="puzzle-cats" aria-label="题库分类">' +
-      '<div class="puzzle-cats-head">题库分类</div>' +
-      '<div id="puzzle-category-list" class="puzzle-category-list"></div>' +
-      '</aside>' +
-      '<section class="puzzle-browser" aria-label="题目列表">' +
-      '<div class="puzzle-browser-head"><h2 id="puzzle-category-title">题目</h2><p id="puzzle-category-desc"></p></div>' +
-      '<label class="puzzle-search" for="puzzle-search"><span aria-hidden="true">⌕</span><input id="puzzle-search" type="search" maxlength="50" autocomplete="off" spellcheck="false" placeholder="在当前分类搜索编号 / 标题"></label>' +
+      '<aside class="puzzle-book-rail" aria-label="本册目录">' +
+      '<div class="puzzle-book-summary">' +
+      '<div class="puzzle-book-mini-cover" aria-hidden="true"><span class="puzzle-book-mini-seal">死活</span><span class="puzzle-book-mini-title" id="puzzle-book-mini-title"></span></div>' +
+      '<div class="puzzle-book-summary-text">' +
+      '<p class="puzzle-book-eyebrow">正在练习 · <span id="puzzle-book-kind-label">可判题</span></p>' +
+      '<h2 id="puzzle-category-title">题目</h2>' +
+      '<p id="puzzle-category-desc"></p>' +
+      '<div class="puzzle-book-progress"><div class="puzzle-book-progress-track"><span id="puzzle-book-progress-fill"></span></div><span id="puzzle-book-progress-text">已解 0 / 0</span></div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="puzzle-rail-tools">' +
+      '<label class="puzzle-search" for="puzzle-search"><span aria-hidden="true">⌕</span><input id="puzzle-search" type="search" maxlength="50" autocomplete="off" spellcheck="false" placeholder="在本册搜索题号 / 标题"></label>' +
+      '<div class="puzzle-list-head"><span>本册题目</span><span id="puzzle-list-count"></span></div>' +
+      '</div>' +
       '<div id="puzzle-list" class="puzzle-list"></div>' +
       '<div class="puzzle-pager"><button id="btn-puzzle-page-prev" type="button">‹ 上一页</button><span id="puzzle-page-info">1 / 1</span><button id="btn-puzzle-page-next" type="button">下一页 ›</button></div>' +
-      '</section>' +
+      '<p class="puzzle-rail-hint">这里只列出当前这一册的题目。想换书，点左上角「书架」。</p>' +
+      '</aside>' +
       '<section class="puzzle-stage" aria-label="答题区">' +
       '<div class="puzzle-stage-head"><div><p id="puzzle-cat-path" class="puzzle-cat-path"></p><h2 id="puzzle-title">选择一道题开始</h2></div><span id="puzzle-answer-badge" class="puzzle-answer-badge"></span></div>' +
       '<div class="puzzle-board-row">' +
@@ -202,29 +264,70 @@
     );
   }
 
-  function renderSidebar() {
-    var host = byId('puzzle-category-list');
-    if (!host) return;
-    var solvedTotal = 0;
-    var html = '';
-    state.groups.forEach(function (group) {
-      html += '<div class="puzzle-group"><div class="puzzle-group-title">' + esc(group.title || group.id) + '</div>';
-      (group.categories || []).forEach(function (c) {
-        var arr = state.puzzlesByCategory[c.id] || [];
-        var solved = 0;
-        for (var i = 0; i < arr.length; i++) if (state.solved.has(arr[i].id)) solved++;
-        solvedTotal += solved;
-        html += '<button type="button" class="puzzle-cat-btn' + (c.id === state.categoryId ? ' is-active' : '') + '" data-category-id="' + esc(c.id) + '" title="' + esc(c.description || c.title) + '">' +
-          '<span class="puzzle-cat-name">' + esc(c.title || c.id) + '</span>' +
-          '<small><span>' + arr.length + ' 题</span>' + (solved ? '<em>✓ ' + solved + '</em>' : '') + '</small></button>';
-      });
-      html += '</div>';
-    });
-    host.innerHTML = html;
+  // ------------------------------------------------------------------ 书架（v0.7.2）
+  function updateTopStats() {
     var solvedEl = byId('puzzle-solved-total');
     var totalEl = byId('puzzle-total-total');
-    if (solvedEl) solvedEl.textContent = String(solvedTotal);
+    if (solvedEl) {
+      var solved = 0;
+      if (state.catalog && Array.isArray(state.catalog.puzzles)) {
+        for (var i = 0; i < state.catalog.puzzles.length; i++) if (state.solved.has(state.catalog.puzzles[i].id)) solved++;
+      }
+      solvedEl.textContent = String(solved);
+    }
     if (totalEl && state.catalog) totalEl.textContent = String(state.catalog.total || (state.catalog.puzzles || []).length);
+  }
+
+  function renderBookshelf() {
+    var host = byId('puzzle-bookshelf-groups');
+    var shelf = byId('puzzle-bookshelf');
+    if (shelf) shelf.hidden = false;
+    if (!host) return;
+    if (state.loading) {
+      host.innerHTML = '<div class="puzzle-empty">正在翻开书架，把题本摆好…</div>';
+      updateTopStats();
+      return;
+    }
+    if (state.error) {
+      host.innerHTML = '<div class="puzzle-empty">' + esc(state.error) + '<span>点左上角返回学棋，再重新进入试试。</span></div>';
+      updateTopStats();
+      return;
+    }
+    var html = '';
+    state.groups.forEach(function (group) {
+      var groupSolved = 0, groupTotal = 0, groupAnswerable = 0, cards = '';
+      (group.categories || []).forEach(function (c) {
+        var arr = state.puzzlesByCategory[c.id] || [];
+        var solved = 0, answerable = 0;
+        for (var i = 0; i < arr.length; i++) {
+          if (state.solved.has(arr[i].id)) solved++;
+          if (isSolvable(arr[i])) answerable++;
+        }
+        groupSolved += solved; groupTotal += arr.length; groupAnswerable += answerable;
+        var meta = BOOK_META[c.id] || { cover: c.title || c.id, sub: '' };
+        var mark = answerable === 0 ? '仅题面' : (answerable < arr.length ? '含题面' : '可判题');
+        var kindCls = answerable === 0 ? 'is-preview' : (answerable < arr.length ? 'is-mixed' : 'is-solvable');
+        cards +=
+          '<button type="button" class="puzzle-book-card' + (meta.latin ? ' is-latin' : '') + '" data-book-id="' + esc(c.id) + '" title="打开《' + esc(c.title || c.id) + '》" aria-label="打开题本：' + esc(c.title || c.id) + '，' + arr.length + ' 题">' +
+          '<span class="puzzle-book-cover">' +
+          '<span class="puzzle-book-frame" aria-hidden="true"></span>' +
+          '<span class="puzzle-book-label"><strong>' + esc(meta.cover) + '</strong>' + (meta.sub ? '<em>' + esc(meta.sub) + '</em>' : '') + '</span>' +
+          '<span class="puzzle-book-seal" aria-hidden="true">死活</span>' +
+          '<span class="puzzle-book-count">' + arr.length + ' 题</span>' +
+          '<span class="puzzle-book-kind ' + kindCls + '">' + mark + '</span>' +
+          (solved ? '<span class="puzzle-book-solved">✓ 已解 ' + solved + '</span>' : '') +
+          '</span>' +
+          '</button>';
+      });
+      html +=
+        '<section class="puzzle-book-group" aria-label="' + esc(group.title || group.id) + '">' +
+        '<div class="puzzle-book-group-head"><h3>' + esc(group.title || group.id) + '</h3><span>' + groupTotal + ' 题' + (groupSolved ? ' · 已解 ' + groupSolved : '') + '</span>' +
+        (groupAnswerable === 0 ? '<em>仅题面</em>' : '') + '</div>' +
+        '<div class="puzzle-book-grid">' + cards + '</div>' +
+        '</section>';
+    });
+    host.innerHTML = html || '<div class="puzzle-empty">书架暂时是空的。</div>';
+    updateTopStats();
   }
 
   function categoryPuzzles(categoryId) {
@@ -235,12 +338,33 @@
     });
   }
 
+  // 题目完整标题里已经带书名；书内列表/标题只显示去掉书名后的短题名，避免满屏重复书名。
+  function puzzleShortLabel(p, cat) {
+    var full = String((p && p.title) || '').trim();
+    var prefix = cat && cat.title ? String(cat.title).trim() : '';
+    var s = full;
+    if (prefix && s.indexOf(prefix) === 0) s = s.slice(prefix.length);
+    s = s.replace(/^[\s·・\-—:：]+/, '').trim();
+    if (!s) {
+      var parts = full.split(/[·・]/);
+      s = parts.length > 1 ? parts[parts.length - 1].trim() : full;
+    }
+    if (!s) s = p && p.id ? String(p.id) : '未命名';
+    return s;
+  }
+
   function renderList() {
     var list = byId('puzzle-list');
     if (!list) return;
     var cat = state.categoriesById[state.categoryId];
     if (!cat) { list.innerHTML = '<div class="puzzle-empty">请选择一个分类。</div>'; return; }
+    var allArr = state.puzzlesByCategory[state.categoryId] || [];
     var arr = categoryPuzzles(state.categoryId);
+    var solvedCount = 0;
+    for (var si = 0; si < allArr.length; si++) if (state.solved.has(allArr[si].id)) solvedCount++;
+    var answerable = 0;
+    for (var ai = 0; ai < allArr.length; ai++) if (isSolvable(allArr[ai])) answerable++;
+    var mark = answerable === 0 ? '仅题面' : (answerable < allArr.length ? '含题面' : '可判题');
     var pages = Math.max(1, Math.ceil(arr.length / PAGE_SIZE));
     if (state.page >= pages) state.page = pages - 1;
     if (state.page < 0) state.page = 0;
@@ -249,16 +373,28 @@
     var title = byId('puzzle-category-title');
     var desc = byId('puzzle-category-desc');
     if (title) title.textContent = cat.title || '题目';
-    if (desc) desc.textContent = (cat.description || '') + (arr.length ? ' · ' + arr.length + ' 题' : '');
+    if (desc) desc.textContent = cat.description || '';
+    var kindEl = byId('puzzle-book-kind-label'); if (kindEl) kindEl.textContent = mark;
+    var listCount = byId('puzzle-list-count');
+    if (listCount) listCount.textContent = state.query ? ('筛出 ' + arr.length + ' 题') : ('共 ' + allArr.length + ' 题 · 已解 ' + solvedCount);
+    var progressFill = byId('puzzle-book-progress-fill');
+    if (progressFill) progressFill.style.width = (allArr.length ? Math.round(solvedCount / allArr.length * 100) : 0) + '%';
+    var progressText = byId('puzzle-book-progress-text');
+    if (progressText) progressText.textContent = '已解 ' + solvedCount + ' / ' + allArr.length;
+    var miniCover = root ? root.querySelector('.puzzle-book-mini-cover') : null;
+    var miniTitle = byId('puzzle-book-mini-title');
+    var meta = BOOK_META[cat.id] || { cover: cat.title || cat.id, sub: '' };
+    if (miniCover) miniCover.classList.toggle('is-latin', !!meta.latin);
+    if (miniTitle) miniTitle.textContent = (meta.cover || '') + (meta.sub ? ' · ' + meta.sub : '');
     if (!slice.length) {
-      list.innerHTML = '<div class="puzzle-empty">没有匹配的题目。<span>换个搜索词，或在左侧换一个分类。</span></div>';
+      list.innerHTML = '<div class="puzzle-empty">本册里没有匹配的题目。<span>换个搜索词，或回书架换一本。</span></div>';
     } else {
       list.innerHTML = slice.map(function (p, index) {
         var done = state.solved.has(p.id);
-        return '<button type="button" class="puzzle-item' + (p.id === state.currentId ? ' is-active' : '') + (done ? ' is-solved' : '') + '" data-puzzle-id="' + esc(p.id) + '">' +
-          '<span class="puzzle-item-no">' + String(start + index + 1).padStart(3, '0') + '</span>' +
-          '<span class="puzzle-item-name">' + esc(p.title || '未命名死活题') + '</span>' +
-          '<span class="puzzle-item-state" aria-label="' + (done ? '已解' : '未解') + '">' + (done ? '✓' : '·') + '</span></button>';
+        return '<button type="button" class="puzzle-item' + (p.id === state.currentId ? ' is-active' : '') + (done ? ' is-solved' : '') + '" data-puzzle-id="' + esc(p.id) + '" title="' + esc(p.title || '') + '">' +
+          '<span class="puzzle-item-no">' + String(start + index + 1).padStart(2, '0') + '</span>' +
+          '<span class="puzzle-item-name">' + esc(puzzleShortLabel(p, cat)) + '</span>' +
+          '<span class="puzzle-item-state" aria-label="' + (done ? '已解' : '未解') + '">' + (done ? '✓' : '') + '</span></button>';
       }).join('');
     }
     var info = byId('puzzle-page-info');
@@ -418,8 +554,9 @@
     }
     var cat = state.categoriesById[p.categoryId];
     var solvable = isSolvable(p);
-    if (title) title.textContent = p.title || '未命名死活题';
-    if (catPath) catPath.textContent = cat ? (cat.title + (p.sourceIndex !== undefined ? ' · 第 ' + (p.sourceIndex + 1) + ' 题' : '')) : '';
+    var stageIdx = categoryPuzzleIndex(p);
+    if (title) { title.textContent = puzzleShortLabel(p, cat) || '未命名死活题'; title.title = p.title || ''; }
+    if (catPath) catPath.textContent = cat ? ('本册第 ' + (stageIdx >= 0 ? (stageIdx + 1) : '—') + ' 题 · ' + cat.title) : '';
     if (badge) { badge.textContent = answerTypeLabel(p); badge.dataset.type = p.answerType || 'none'; }
     if (turnEl) turnEl.textContent = (p.turn === 'W' ? '白先' : '黑先') + ' · ' + p.boardSize + ' 路';
     if (progressEl) {
@@ -576,9 +713,53 @@
   }
 
   function renderAll() {
-    renderSidebar();
+    var books = state.view === 'books';
+    var shelf = byId('puzzle-bookshelf');
+    var main = root ? root.querySelector('.puzzle-main') : null;
+    updateTopStats();
+    if (shelf) shelf.hidden = !books;
+    if (main) main.hidden = books;
+    var back = byId('btn-puzzles-back');
+    if (back) {
+      back.title = books ? '返回与大肥鱼学棋' : '返回书架';
+      var backLabel = back.querySelector('span');
+      if (backLabel) backLabel.textContent = books ? '返回' : '书架';
+    }
+    var sub = byId('puzzle-topbar-sub');
+    if (books) {
+      if (sub) sub.textContent = '题本书架';
+      renderBookshelf(); return;
+    }
+    var currentCat = state.categoriesById[state.categoryId];
+    if (sub) sub.textContent = currentCat ? ('当前题本 · ' + (currentCat.title || '')) : '当前题本';
     renderList();
     renderStage();
+  }
+
+  function showBookshelf() {
+    state.view = 'books';
+    state.query = '';
+    state.roundToken++;
+    resetRoundRuntime();
+    state.currentId = '';
+    state.current = null;
+    state.game = null;
+    state.message = '';
+    state.messageTone = '';
+    state.speech = '从书架上挑一本喜欢的死活题集吧。';
+    state.emotion = 'welcome';
+    renderAll();
+  }
+
+  function openBook(id) {
+    if (!state.categoriesById[id]) return;
+    state.view = 'book';
+    state.categoryId = id;
+    state.query = '';
+    state.page = 0;
+    var arr = categoryPuzzles(id);
+    if (arr.length) selectPuzzle(arr[0].id);
+    else { state.currentId = ''; state.current = null; renderAll(); }
   }
 
   // ------------------------------------------------------------------ 选题目 / 判题
@@ -632,17 +813,22 @@
     return count;
   }
 
-  function selectCategory(id) {
-    if (!state.categoriesById[id]) return;
-    state.categoryId = id;
+  function randomPuzzle() {
+    if (!state.catalog || !Array.isArray(state.catalog.puzzles)) return;
+    var pool = state.catalog.puzzles.filter(function (p) { return isSolvable(p); });
+    if (!pool.length) { notify('暂时没有带答案或参考变化的题目。'); return; }
+    var p = pool[Math.floor(Math.random() * pool.length)];
+    state.view = 'book';
+    state.categoryId = p.categoryId;
     state.query = '';
     state.page = 0;
-    var arr = categoryPuzzles(id);
-    if (arr.length) selectPuzzle(arr[0].id);
-    else { state.currentId = ''; state.current = null; renderAll(); }
+    logEvent('random', { id: p.id, categoryId: p.categoryId });
+    selectPuzzle(p.id);
+    notify('随机抽到：' + (p.title || p.id));
   }
 
   function markWrong(x, y, p, node) {
+    playPuzzleWrong();
     var message = '不是这里。再想想气、断点和眼位，或者让大肥鱼提醒你。';
     var speech = '哎呀，这手不对哦。再仔细看看，我还在旁边陪着你。';
     var emotion = 'pout';
@@ -713,6 +899,7 @@
     }
     state.path = nextPath;
     state.game = g;
+    if (!node.pass) playPuzzleStone(node.c);
     state.wrong = null;
     state.reveal = false;
     state.hintStage = 0;
@@ -751,6 +938,7 @@
     }
     state.game = chosenGame;
     state.path.push(opts[chosen]);
+    if (!opts[chosen].pass) playPuzzleStone(opts[chosen].c);
     state.wrong = null;
     state.reveal = false;
     state.hintStage = 0;
@@ -807,11 +995,13 @@
     if (state.game) {
       var occupied = state.game.board && state.game.board[y] && state.game.board[y][x] !== 0;
       if (occupied) {
+        playPuzzleWrong();
         state.message = '这里已经有棋子啦，换一个空点。'; state.messageTone = '';
         setSpeech('这里已经有棋子了哦，换个地方看看。', 'thinking'); renderStage(); return;
       }
       var why = state.game.whyIllegal ? state.game.whyIllegal(x, y) : null;
       if (why) {
+        playPuzzleWrong();
         state.message = '这里不能落子：' + why; state.messageTone = 'error';
         setSpeech('这里下不进去呀，规则不允许。换一手吧。', 'thinking'); renderStage(); return;
       }
@@ -853,6 +1043,7 @@
     if (chosen < 0) return;
     state.path = parentPath.concat([ap.siblings[chosen]]);
     state.game = chosenGame;
+    if (!ap.siblings[chosen].pass) playPuzzleStone(ap.siblings[chosen].c);
     state.wrong = null;
     state.reveal = false;
     state.hintStage = 0;
@@ -978,15 +1169,22 @@
     if (!state.active) return;
     if (ev.key === 'Escape') {
       ev.preventDefault();
-      handleExit();
+      handleBack();
     }
   }
+  function handleBack() {
+    if (!state.active) return;
+    if (state.view === 'book') { showBookshelf(); return; }
+    handleExit();
+  }
   function bindEvents() {
-    var back = byId('btn-puzzles-back'); if (back) back.addEventListener('click', handleExit);
-    var cats = byId('puzzle-category-list');
-    if (cats) cats.addEventListener('click', function (ev) {
-      var btn = ev.target && ev.target.closest ? ev.target.closest('[data-category-id]') : null;
-      if (btn) selectCategory(btn.getAttribute('data-category-id'));
+    var back = byId('btn-puzzles-back'); if (back) back.addEventListener('click', handleBack);
+    var shelf = byId('puzzle-bookshelf');
+    if (shelf) shelf.addEventListener('click', function (ev) {
+      var book = ev.target && ev.target.closest ? ev.target.closest('[data-book-id]') : null;
+      if (book) { openBook(book.getAttribute('data-book-id')); return; }
+      var rnd = ev.target && ev.target.closest ? ev.target.closest('#btn-puzzle-random') : null;
+      if (rnd) randomPuzzle();
     });
     var list = byId('puzzle-list');
     if (list) list.addEventListener('click', function (ev) {
@@ -1023,6 +1221,11 @@
       state.loading = false;
       state.error = '';
       prepareCatalog(res);
+      if (state.view === 'books') {
+        renderAll();
+        logEvent('catalog.loaded', { total: res.total || res.puzzles.length, categories: Object.keys(state.categoriesById).length });
+        return;
+      }
       var firstId = state.categoryId && state.categoriesById[state.categoryId] ? state.categoryId : '';
       if (!firstId && state.groups.length && state.groups[0].categories && state.groups[0].categories.length) firstId = state.groups[0].categories[0].id;
       if (firstId) {
@@ -1051,6 +1254,7 @@
     state.active = true;
     state.session++;
     state.onExit = typeof opts.onExit === 'function' ? opts.onExit : null;
+    state.view = 'books';
     state.categoryId = '';
     state.currentId = '';
     state.current = null;
@@ -1074,11 +1278,7 @@
     if (state.catalog) {
       state.loading = false;
       prepareCatalog(state.catalog);
-      var first = state.groups.length && state.groups[0].categories && state.groups[0].categories.length ? state.groups[0].categories[0].id : '';
-      if (first) state.categoryId = first;
       renderAll();
-      var arr = categoryPuzzles(state.categoryId);
-      if (arr.length) selectPuzzle(arr[0].id);
     } else {
       state.loading = true;
       state.error = '';

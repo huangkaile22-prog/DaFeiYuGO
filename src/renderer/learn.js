@@ -195,6 +195,17 @@
     }
   }
 
+  // v0.7.2：ESC 返回。捕获阶段处理「与大肥鱼学棋」自己的界面：
+  // 教程列表 → 返回学棋首页；学棋首页 → 返回标题页。教程对局开始后 learn-root 会隐藏，
+  // 此时不拦截 ESC，仍由对局界面处理（返回教程列表）。
+  function onDocKeydown(ev) {
+    if (!state.active || !root || root.hidden || ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    if (state.view === 'lessons') show('hub');
+    else handleExit();
+  }
+
   function open(opts) {
     opts = opts || {};
     close();
@@ -205,6 +216,7 @@
     state.onExit = typeof opts.onExit === 'function' ? opts.onExit : null;
     state.onStartLesson = typeof opts.onStartLesson === 'function' ? opts.onStartLesson : null;
     state.onOpenPuzzles = typeof opts.onOpenPuzzles === 'function' ? opts.onOpenPuzzles : null;
+    try { document.addEventListener('keydown', onDocKeydown, true); } catch (e) { /* ignore */ }
     if (!root.hidden) root.hidden = false;
     root.hidden = false;
     root.removeAttribute('hidden');
@@ -215,6 +227,7 @@
   function close() {
     state.active = false;
     state.session++;
+    try { document.removeEventListener('keydown', onDocKeydown, true); } catch (e) { /* ignore */ }
     if (state.toastTimer) { clearTimeout(state.toastTimer); state.toastTimer = null; }
     state.onExit = null;
     state.onStartLesson = null;

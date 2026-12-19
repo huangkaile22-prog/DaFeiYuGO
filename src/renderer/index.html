@@ -44,7 +44,7 @@
       <button id="btn-splash-retry" class="btn splash-retry" type="button" hidden>重新连接</button>
       <p class="splash-skip" aria-hidden="true">轻点任意处跳过</p>
     </div>
-      <p id="splash-version" class="splash-version">v0.7.1 · 测试版本 · 作者QQ：2985039856</p>
+      <p id="splash-version" class="splash-version">v0.7.2 · 测试版本 · 作者QQ：2985039856</p>
   </section>
 
   <!-- ============================== 标题页 ============================== -->
@@ -194,7 +194,7 @@
     </main>
 
     <footer class="title-footer-v03">
-        <span id="title-version">v0.7.1 · 测试版本</span>
+        <span id="title-version">v0.7.2 · 测试版本</span>
       <span class="foot-sep" aria-hidden="true">/</span>
       <span>作者QQ：2985039856</span>
     </footer>
@@ -523,15 +523,6 @@
               <p class="field-hint">显示在复盘页胜率条的黑白方括号里，也会写进新保存的棋谱。</p>
             </div>
 
-            <div class="field">
-              <span class="field-label" id="label-coordinate-style">教程坐标类型</span>
-              <div id="opt-coordinate-style" class="seg seg--three" role="group" aria-labelledby="label-coordinate-style">
-                <button type="button" class="seg-btn" data-coordinate-style="numeric" aria-pressed="false"><span>数字-数字</span><small>3-3 / 4-4</small></button>
-                <button type="button" class="seg-btn" data-coordinate-style="letter" aria-pressed="false"><span>字母-数字</span><small>C3 / D4</small></button>
-                <button type="button" class="seg-btn" data-coordinate-style="hanzi" aria-pressed="false"><span>汉字数字</span><small>三-三 / 四-四</small></button>
-              </div>
-              <p class="field-hint">教程、提示和大肥鱼的固定讲解都会跟着切换；棋盘上的落点不变。默认「字母-数字」。</p>
-            </div>
           </section>
 
           <!-- 图像 -->
@@ -550,15 +541,14 @@
 
             <header class="panel-head panel-head--sub">
               <h3>窗口</h3>
-              <p>窗口与无边框模式都使用应用自绘标题栏，不再显示 Windows 原生顶栏；切换全屏与分辨率立即生效。</p>
+              <p>窗口模式使用应用自绘标题栏，不再显示 Windows 原生顶栏；切换全屏与分辨率立即生效。</p>
             </header>
             <div class="window-settings">
               <div class="field">
                 <span class="field-label" id="label-window-mode">窗口模式</span>
-                <div id="opt-window-mode" class="seg seg--three" role="group" aria-labelledby="label-window-mode">
+                <div id="opt-window-mode" class="seg seg--two" role="group" aria-labelledby="label-window-mode">
                   <button type="button" class="seg-btn seg-btn--slim" data-mode="window" aria-pressed="false"><span>窗口</span><small>自绘标题栏</small></button>
                   <button type="button" class="seg-btn seg-btn--slim" data-mode="fullscreen" aria-pressed="false"><span>全屏</span><small>沉浸对弈</small></button>
-                  <button type="button" class="seg-btn seg-btn--slim" data-mode="frameless" aria-pressed="false"><span>无边框</span><small>自绘标题栏</small></button>
                 </div>
               </div>
               <div class="field field--resolution">
@@ -569,7 +559,7 @@
                   <option value="1600x900">1600 × 900</option>
                   <option value="1920x1080">1920 × 1080</option>
                 </select>
-                <p class="field-hint">全屏模式下由屏幕决定；窗口与无边框模式按此尺寸打开。</p>
+                <p class="field-hint">全屏模式下由屏幕决定；窗口模式按此尺寸打开。</p>
               </div>
             </div>
           </section>
@@ -623,7 +613,7 @@
 
             <div id="update-panel" class="update-panel">
               <div class="update-copy">
-          <strong>应用更新 <small id="update-version-label">v0.7.1</small></strong>
+          <strong>应用更新 <small id="update-version-label">v0.7.2</small></strong>
                 <p>从本项目的 GitHub Releases 检查最新正式版；下载后校验 SHA-256，再退出应用并静默安装。存档、棋谱与设置都会保留。</p>
                 <p id="update-status" class="update-status" role="status" aria-live="polite">点击「检查更新」查看是否有新版本。</p>
                 <p id="update-notes" class="update-notes" hidden></p>
@@ -636,7 +626,7 @@
             </div>
 
             <dl class="about-list">
-          <div><dt>版本</dt><dd id="about-version">v0.7.1 · 测试版本</dd></div>
+          <div><dt>版本</dt><dd id="about-version">v0.7.2 · 测试版本</dd></div>
               <div><dt>作者</dt><dd>测试版本 · 作者QQ：2985039856</dd></div>
               <div><dt>棋力引擎</dt><dd>KataGo（中国规则，黑贴 7.5 目 / 让子贴 0.5 目）</dd></div>
               <div><dt>主题与素材</dt><dd>木与石、卡通（geovens）；素木（Fohristiwhirl）；转播棋盘、欢乐玻璃子（upsided）——来自 Sabaki 社区，遵循各主题许可并署名作者。角色与场景素材为项目原创。</dd></div>
@@ -715,11 +705,31 @@
   <!-- 死活题：题面预览、分类与本地答题（puzzles.js 渲染） -->
   <div id="puzzle-root" hidden></div>
 
+  <!-- 启动自动检查更新：右下角提醒（v0.7.2） -->
+  <aside id="update-popup" class="update-popup" role="region" aria-live="polite" aria-labelledby="update-popup-title" hidden>
+    <button id="btn-update-popup-close" class="update-popup-close" type="button" aria-label="关闭（之后还会提醒）" title="关闭（之后还会提醒）">×</button>
+    <div class="update-popup-eyebrow"><span class="update-popup-dot" aria-hidden="true"></span>发现新版本</div>
+    <h3 id="update-popup-title" class="update-popup-title">大肥鱼GO <span id="update-popup-version"></span></h3>
+    <p id="update-popup-notes" class="update-popup-notes"></p>
+    <div id="update-popup-progress" class="update-popup-progress" hidden>
+      <div class="update-popup-progress-track"><span id="update-popup-progress-fill"></span></div>
+      <span id="update-popup-progress-text">0%</span>
+    </div>
+    <p id="update-popup-error" class="update-popup-error" role="alert" hidden></p>
+    <div class="update-popup-actions">
+      <button id="btn-update-popup-ignore" class="update-popup-btn update-popup-btn--quiet" type="button">不再显示</button>
+      <button id="btn-update-popup-action" class="update-popup-btn update-popup-btn--primary" type="button">一键更新</button>
+    </div>
+    <p id="update-popup-hint" class="update-popup-hint">关闭后下次启动还会提醒；「不再显示」只跳过当前版本。</p>
+  </aside>
+
   <div id="toast" class="toast" role="status" aria-live="assertive"></div>
 
   <script src="../main/go-engine.js"></script>
   <script src="../main/sgf.js"></script>
   <script src="../main/lessons.js"></script>
+  <script src="audio.js"></script>
+  <script src="go-estimate.js"></script>
   <script src="study.js"></script>
  <script src="learn.js"></script>
  <script src="puzzles.js"></script>

@@ -177,6 +177,7 @@ test('KataGoEngine.analyze：默认值、maxVisits 夹取、字段映射、owner
   assert.deepEqual(res.ownershipStdev, [0.01, 0.02, 0.03]);
   assert.equal(queries[0].maxVisits, 20);
   assert.equal(queries[0].includeOwnership, true);
+  assert.equal(queries[0].includeOwnershipStdev, true, 'v0.7.2 起形势判断同时请求 ownershipStdev 用于置信度过滤');
   assert.deepEqual(queries[0].moves, [
     ['B', 'D4'],
     ['W', 'pass']
@@ -193,6 +194,7 @@ test('KataGoEngine.analyze：默认值、maxVisits 夹取、字段映射、owner
     [60, 1, 500]
   );
   assert.equal(q2[0].includeOwnership, undefined);
+  assert.equal(q2[0].includeOwnershipStdev, undefined, '不请求形势判断时不附加 stdev 字段');
   assert.equal(Object.prototype.hasOwnProperty.call(q2[0], 'initialStones'), false);
   assert.deepEqual(q2[1].initialStones, [
     ['B', 'G7'],

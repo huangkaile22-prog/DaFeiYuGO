@@ -205,7 +205,7 @@ def read_wav(p):
 
 
 def check_sounds():
-    print("\n== 声音 assets/sounds（v0.3）==")
+    print("\n== 声音 assets/sounds（v0.7.2：CC0 语音/按键音替换，落子声保留）==")
     mp = SOUNDS / "manifest.json"
     if not check(mp.is_file(), f"manifest.json 存在 ({mp.stat().st_size if mp.is_file() else 0:,} bytes)", "缺少 manifest.json"):
         return
@@ -216,20 +216,37 @@ def check_sounds():
         return
     effects = man.get("effects", {})
     voices = man.get("voices", {})
-    need_eff = {"stoneBlack": "stone-black.wav", "stoneWhite": "stone-white.wav", "capture": "capture.wav",
-                "uiClick": "ui-click.wav", "uiOption": "ui-option.wav", "uiOpen": "ui-open.wav",
-                "undo": "undo.wav", "notify": "notify.wav", "win": "win.wav", "lose": "lose.wav"}
-    check(effects == need_eff, f"effects 键与文件名符合 v0.3（{len(effects)} 项，含 uiOption）", f"effects 与 v0.3 不一致: {effects}")
+    voices_mature = man.get("voicesMature", {})
+    need_eff = {
+        "stoneBlack": "stone-black.wav", "stoneWhite": "stone-white.wav", "capture": "capture.wav",
+        "uiClick": "button-ui-click.mp3", "uiOption": "button-crisp-tap.mp3", "uiOpen": "button-toggle-on.mp3",
+        "undo": "button-toggle-off.mp3", "notify": "button-deep-press.mp3",
+        "thinkingCue": "cue-thinking-soft.mp3", "wrong": "voice-q-sigh.mp3", "wrongMature": "voice-m-sigh.mp3",
+        "win": "win.wav", "lose": "lose.wav",
+    }
+    check(effects == need_eff, f"effects 键与文件名符合 v0.7.2 审核修订（{len(effects)} 项，含 thinkingCue/wrong/wrongMature）", f"effects 与 v0.7.2 审核修订不一致: {effects}")
+    check(man.get("version") == "0.7.2", "manifest.version 为 0.7.2", f"manifest.version 不是 0.7.2: {man.get('version')}")
     need_voice_keys = ["greeting", "happy", "smirk", "coquettish", "surprised", "pout", "thinking", "holding"]
-    check(set(voices.keys()) == set(need_voice_keys), f"voices 8 个情绪键齐全", f"voices 键不匹配: {list(voices.keys())}")
+    check(set(voices.keys()) == set(need_voice_keys), "voices（Q 版）8 个情绪键齐全", f"voices 键不匹配: {list(voices.keys())}")
+    check(set(voices_mature.keys()) == set(need_voice_keys), "voicesMature（成熟版）8 个情绪键齐全", f"voicesMature 键不匹配: {list(voices_mature.keys())}")
+
+    def mp3_ok(p):
+        b = p.read_bytes()
+        return len(b) > 800 and (b[:3] == b"ID3" or (len(b) > 2 and b[0] == 0xFF and (b[1] & 0xE0) == 0xE0))
 
     referenced = set()
     eff_total = 0.0
+    mp3_effects = 0
     for key, fname in effects.items():
         p = SOUNDS / fname
         referenced.add(fname)
         if not p.is_file():
             bad(f"effect {key} 文件缺失: {fname}")
+            continue
+        if fname.endswith(".mp3"):
+            good = mp3_ok(p)
+            mp3_effects += 1
+            check(good, f"{fname} MP3 存在（{p.stat().st_size:,} bytes；CC0 按钮音）", f"effect {fname} 不是有效 MP3")
             continue
         head = p.read_bytes()[:12]
         riff_ok = head[:4] == b"RIFF" and head[8:12] == b"WAVE"
@@ -247,65 +264,66 @@ def check_sounds():
               f"effect {fname} 不合规: riff={riff_ok} {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={peak:.4f} rms={rms:.5f}")
 
     voice_files = 0
-    voice_total = 0.0
     vmin, vmax = 9.0, 0.0
-    for key in need_voice_keys:
-        lst = voices.get(key, [])
-        check(1 <= len(lst) <= 3, f"voices[{key}] 有 {len(lst)} 个变体", f"voices[{key}] 变体数量不在 1–3: {lst}")
-        for fname in lst:
-            p = SOUNDS / fname
-            referenced.add(fname)
-            if not p.is_file():
-                bad(f"voice {key} 文件缺失: {fname}")
-                continue
-            head = p.read_bytes()[:12]
-            riff_ok = head[:4] == b"RIFF" and head[8:12] == b"WAVE"
-            try:
-                ch, sw, sr, n, comp, x = read_wav(p)
-            except Exception as exc:  # noqa: BLE001
-                bad(f"voice {fname} WAV 读取失败: {exc!r}")
-                continue
-            dur = n / sr
-            peak = float(np.abs(x).max()) if len(x) else 0.0
-            rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
-            voice_files += 1
-            voice_total += dur
-            vmin, vmax = min(vmin, dur), max(vmax, dur)
-            good = riff_ok and comp == "NONE" and ch == 1 and sw == 2 and sr in (16000, 22050, 44100) and 0.2 <= dur <= 3.5 and peak > 0.05 and rms > 0.003
-            check(good, f"{fname} RIFF/WAVE PCM {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={20*np.log10(peak+1e-12):.1f}dB rms={20*np.log10(rms+1e-12):.1f}dB",
-                  f"voice {fname} 不合规: riff={riff_ok} {sr}Hz {sw*8}bit {ch}ch {dur:.3f}s peak={peak:.4f} rms={rms:.5f}")
+    for label, table in (("voices", voices), ("voicesMature", voices_mature)):
+        for key in need_voice_keys:
+            lst = table.get(key, [])
+            extra_note = "（Q 版）" if label == "voices" else "（成熟版）"
+            check(1 <= len(lst) <= 3, f"{label}[{key}] 有 {len(lst)} 个变体{extra_note}", f"{label}[{key}] 变体数量不在 1–3: {lst}")
+            for fname in lst:
+                p = SOUNDS / fname
+                referenced.add(fname)
+                if not p.is_file():
+                    bad(f"{label}[{key}] 文件缺失: {fname}")
+                    continue
+                dur_ok = mp3_ok(p)
+                thinking_cue = (key == "thinking" and fname == "cue-thinking-soft.mp3")
+                voice_name = fname.startswith(("voice-q-", "voice-m-")) or thinking_cue
+                good = fname.endswith(".mp3") and dur_ok and voice_name
+                if good:
+                    voice_files += 1
+                check(good, f"{fname} MP3 存在（{p.stat().st_size:,} bytes；{label}[{key}]）", f"{label}[{key}] 文件不合规: {fname}")
 
-    wavs_on_disk = {p.name for p in SOUNDS.glob("*.wav")}
-    known_extras = {"stone-source.wav", "voice-fear-scream.wav", "voice-fear-strong.wav"}
-    extra = sorted(wavs_on_disk - referenced - known_extras)
-    missing = sorted(referenced - wavs_on_disk)
-    check(not missing, "manifest 引用的 WAV 全部存在", f"manifest 引用了不存在的文件: {missing}")
-    check(not extra, f"目录中无未声明的多余 WAV（共 {len(wavs_on_disk)} 个 WAV；备用 {len(known_extras)} 个已在 README 声明）", f"存在未声明且未被 manifest 引用的 WAV: {extra}")
-    check(known_extras <= wavs_on_disk, f"备用文件存在: {sorted(known_extras)}", f"缺少备用文件: {sorted(known_extras - wavs_on_disk)}")
-    # 旧 SAPI 合成语音必须已移除
-    old_keys = ["greeting", "happy", "smirk", "coquettish", "surprised", "pout", "thinking", "holding"]
-    old_sapi = [f"voice-{k}-{i}.wav" for k in old_keys for i in (1, 2)]
-    leftover = [n for n in old_sapi if (SOUNDS / n).exists()]
-    check(not leftover, "旧 SAPI 合成语音（16 个 voice-<key>-<n>.wav）已全部移除", f"仍存在旧 SAPI 合成语音: {leftover}")
-    manifest_voice_files = {v for lst in voices.values() for v in lst}
-    check(not (manifest_voice_files & set(old_sapi)), "manifest.voices 不再引用旧 SAPI 合成语音", "manifest.voices 仍引用旧 SAPI 合成语音")
-    check(manifest_voice_files <= {f"voice-{n}.wav" for n in ("surprised-short", "surprised-soft", "happy-laugh", "happy-giggle", "sad-sob", "sad-choke", "fear-scream", "fear-strong")},
-          "manifest.voices 只引用用户提供的 8 个反应语音", f"manifest.voices 含未知语音: {sorted(manifest_voice_files)}")
+    audio_on_disk = {p.name for p in SOUNDS.iterdir() if p.is_file() and p.suffix.lower() in (".wav", ".mp3")}
+    known_extras = {"stone-source.wav"}
+    extra = sorted(audio_on_disk - referenced - known_extras)
+    missing = sorted(referenced - audio_on_disk)
+    check(not missing, "manifest 引用的音频全部存在", f"manifest 引用了不存在的文件: {missing}")
+    check(not extra, f"目录中只有 manifest 引用音频与声明备用文件（共 {len(audio_on_disk)} 个音频；备用 {len(known_extras)} 个）", f"存在未声明且未被 manifest 引用的音频: {extra}")
+    check(known_extras <= audio_on_disk, f"备用文件存在: {sorted(known_extras)}", f"缺少备用文件: {sorted(known_extras - audio_on_disk)}")
+    old_voice = sorted(p.name for p in SOUNDS.glob("voice-*.wav"))
+    check(not old_voice, "旧 v0.3 女性语音（voice-*.wav，含备用 fear）已全部移除", f"仍存在旧女性语音: {old_voice}")
+    old_ui = [n for n in ("ui-click.wav", "ui-option.wav", "ui-open.wav", "undo.wav", "notify.wav") if (SOUNDS / n).exists()]
+    check(not old_ui, "旧合成按键/流程音 WAV 已移除并替换为 CC0 按钮音", f"仍存在旧合成按键音: {old_ui}")
+    check((SOUNDS / "cue-thinking-soft.mp3").is_file(), "审核修订：思考提示 cue-thinking-soft.mp3 存在（25 按钮・玻璃悬停）", "缺少 cue-thinking-soft.mp3")
+    check(not (SOUNDS / "voice-m-hmm.mp3").exists(), "审核修订：未再引用的 voice-m-hmm.mp3 已移除", "仍存在未引用的 voice-m-hmm.mp3")
+    check((SOUNDS / "stone-black.wav").is_file() and (SOUNDS / "stone-white.wav").is_file(), "落子声 stone-black/white.wav 保留", "落子声缺失")
+    voice_set = {v for table in (voices, voices_mature) for lst in table.values() for v in lst}
+    allowed_voice = {n for n in voice_set if n.endswith(".mp3") and (n.startswith(("voice-q-", "voice-m-")) or n == "cue-thinking-soft.mp3")}
+    check(allowed_voice == voice_set, "voices/voicesMature 只引用新 CC0 语音与审核修订思考提示", f"语音清单含非预期文件: {sorted(voice_set - allowed_voice)}")
+    check(voices.get("thinking") == ["cue-thinking-soft.mp3"] and voices_mature.get("thinking") == ["cue-thinking-soft.mp3"], "Q/成熟两套 thinking 均改用 cue-thinking-soft.mp3（不再用 Hmm/Oh/Ah 人声）", f"thinking 映射未替换: Q={voices.get('thinking')} M={voices_mature.get('thinking')}")
+    check(effects.get("wrong") == "voice-q-sigh.mp3" and effects.get("wrongMature") == "voice-m-sigh.mp3", "死活题错着提示音：Q 版/成熟版分别复用叹气语音", f"wrong 映射异常: {effects.get('wrong')} / {effects.get('wrongMature')}")
     zero = [p.name for p in SOUNDS.iterdir() if p.is_file() and p.stat().st_size == 0]
     check(not zero, "assets/sounds 无 0 字节文件", f"0 字节文件: {zero}")
-    print(f"  [统计] 音效 {len(effects)} 个，总时长 {eff_total:.2f}s；语音 {voice_files} 个，总时长 {voice_total:.2f}s（{vmin:.3f}–{vmax:.3f}s）")
+    print(f"  [统计] 音效 {len(effects)} 个（保留 WAV {len(effects) - mp3_effects} 个 / 新 MP3 {mp3_effects} 个，保留 WAV 总时长 {eff_total:.2f}s）；语音 {voice_files} 个（Q 版 + 成熟版），均为新 CC0 MP3")
+
     rp = SOUNDS / "README.md"
     check(rp.is_file() and rp.stat().st_size > 500, f"assets/sounds/README.md 存在 ({rp.stat().st_size if rp.is_file() else 0:,} bytes)", "缺少 assets/sounds/README.md")
     if rp.is_file():
         rt = rp.read_text(encoding="utf-8", errors="replace")
-        check("v0.3" in rt and "ATTRIBUTION-v0.3.md" in rt, "README.md 注明 v0.3 与 ATTRIBUTION-v0.3.md", "README.md 缺少 v0.3/ATTRIBUTION-v0.3.md 说明")
-    ap = SOUNDS / "ATTRIBUTION-v0.3.md"
-    if check(ap.is_file() and ap.stat().st_size > 300, f"ATTRIBUTION-v0.3.md 存在 ({ap.stat().st_size if ap.is_file() else 0:,} bytes)", "缺少 ATTRIBUTION-v0.3.md"):
-        at = ap.read_text(encoding="utf-8", errors="replace")
-        for kw in ("効果音ラボ", "soundeffect-lab.info/sound/voice/line-girl1.html", "soundeffect-lab.info/agreement/",
-                   "Pocket Sound", "pocket-se.info/archives/1664/", "pocket-se.info/rules/", "ポケットサウンド"):
-            check(kw in at, f"ATTRIBUTION-v0.3.md 含 {kw}", f"ATTRIBUTION-v0.3.md 缺少 {kw}")
-        check("单独再分发" in at and "仅随本项目" in at, "ATTRIBUTION-v0.3.md 声明不可单独再分发、仅随本项目使用", "ATTRIBUTION-v0.3.md 缺少使用范围声明")
+        for kw in ("v0.7.2", "ATTRIBUTION-v0.7.2.md", "CC0 1.0", "落子声", "voicesMature"):
+            check(kw in rt, f"README.md 含 {kw}", f"README.md 缺少 {kw} 说明")
+    ap2 = SOUNDS / "ATTRIBUTION-v0.7.2.md"
+    if check(ap2.is_file() and ap2.stat().st_size > 300, f"ATTRIBUTION-v0.7.2.md 存在 ({ap2.stat().st_size if ap2.is_file() else 0:,} bytes)", "缺少 ATTRIBUTION-v0.7.2.md"):
+        at2 = ap2.read_text(encoding="utf-8", errors="replace")
+        for kw in ("Freesound", "Creative Commons 0", "CC0 1.0", "s/862451", "s/878236", "s/878244", "s/878243", "s/878235"):
+            check(kw in at2, f"ATTRIBUTION-v0.7.2.md 含 {kw}", f"ATTRIBUTION-v0.7.2.md 缺少 {kw}")
+    ap3 = SOUNDS / "ATTRIBUTION-v0.3.md"
+    if check(ap3.is_file() and ap3.stat().st_size > 300, f"ATTRIBUTION-v0.3.md 历史文件存在 ({ap3.stat().st_size if ap3.is_file() else 0:,} bytes)", "缺少 ATTRIBUTION-v0.3.md"):
+        at3 = ap3.read_text(encoding="utf-8", errors="replace")
+        for kw in ("Pocket Sound", "pocket-se.info/archives/1664/", "ポケットサウンド", "单独再分发", "仅随本项目"):
+            check(kw in at3, f"ATTRIBUTION-v0.3.md 含 {kw}", f"ATTRIBUTION-v0.3.md 缺少 {kw}")
+        check("v0.7.2" in at3 and "移除" in at3, "ATTRIBUTION-v0.3.md 已注明 v0.7.2 移除旧语音/按键音", "ATTRIBUTION-v0.3.md 缺少 v0.7.2 历史说明")
 
 
 # --------------------------------------------------------------------------- #

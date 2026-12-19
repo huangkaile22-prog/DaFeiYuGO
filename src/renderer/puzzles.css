@@ -24,6 +24,272 @@
   padding-top: var(--titlebar-h, 38px);
   isolation: isolate;
 }
+
+/* ---------- v0.7.2：死活题书架（先选书本，再进书内题目） ---------- */
+.puzzle-main[hidden], .puzzle-bookshelf[hidden] { display: none !important; }
+.puzzle-bookshelf {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1660px;
+  margin: 0 auto;
+  padding: 8px clamp(20px, 3.1vw, 48px) 44px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(220, 190, 140, 0.38) transparent;
+}
+.puzzle-bookshelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 8px 4px 18px;
+}
+.puzzle-bookshelf-kicker {
+  margin: 0 0 4px;
+  color: #d7b47e;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+}
+.puzzle-bookshelf-title {
+  margin: 0 0 6px;
+  color: #f8ecd6;
+  font-family: var(--font-title, "Ma Shan Zheng", "STKaiti", serif);
+  font-size: clamp(30px, 2.9vw, 44px);
+  font-weight: 400;
+  letter-spacing: 0.07em;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+.puzzle-bookshelf-desc {
+  margin: 0;
+  max-width: 670px;
+  color: rgba(239, 228, 209, 0.62);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.puzzle-random-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 10px 20px;
+  border: 1px solid rgba(238, 196, 126, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(158, 56, 42, 0.95), rgba(111, 36, 28, 0.95));
+  color: #fff3dd;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 232, 184, 0.22);
+  font-family: var(--font-title, "STKaiti", "KaiTi", serif);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+.puzzle-random-btn small {
+  color: rgba(255, 232, 198, 0.68);
+  font-family: "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+.puzzle-random-btn:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45); }
+.puzzle-random-btn:active { transform: translateY(0); }
+.puzzle-random-star { color: #f2cd88; font-size: 17px; }
+.puzzle-book-group { margin-bottom: 20px; }
+.puzzle-book-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 11px;
+  margin: 0 4px 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(225, 195, 145, 0.19);
+}
+.puzzle-book-group-head h3 {
+  margin: 0;
+  color: #efdfc2;
+  font-family: var(--font-title, "STKaiti", "KaiTi", serif);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.puzzle-book-group-head span { color: rgba(239, 228, 209, 0.5); font-size: 11.5px; }
+.puzzle-book-group-head em {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid rgba(206, 178, 133, 0.3);
+  border-radius: 999px;
+  color: rgba(226, 202, 160, 0.68);
+  font-size: 10.5px;
+  font-style: normal;
+}
+.puzzle-book-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 18px;
+  padding: 2px 4px 4px;
+}
+.puzzle-book-card {
+  flex: 0 0 158px;
+  width: 158px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f2e5cd;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.puzzle-book-cover {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 242px;
+  overflow: hidden;
+  border: 1px solid rgba(225, 196, 147, 0.42);
+  border-radius: 5px 10px 10px 5px;
+  background-color: #101827;
+  background-image:
+    linear-gradient(180deg, rgba(10, 17, 29, 0.34) 0%, rgba(10, 17, 29, 0.16) 36%, rgba(8, 12, 20, 0.66) 100%),
+    url("../../assets/tsumego/book-cover.png");
+  background-size: cover, 100% 100%;
+  background-position: center, center 44%;
+  background-repeat: no-repeat;
+  box-shadow: 0 14px 26px rgba(0, 0, 0, 0.46), 3px 0 0 rgba(13, 19, 30, 0.9), 4px 0 0 rgba(199, 170, 120, 0.38), 5px 0 0 rgba(233, 222, 201, 0.82);
+  transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.puzzle-book-card:nth-child(even) .puzzle-book-cover { background-position: center, center 54%; }
+.puzzle-book-card:hover .puzzle-book-cover, .puzzle-book-card:focus-visible .puzzle-book-cover {
+  transform: translateY(-6px) rotate(-0.7deg);
+  border-color: rgba(244, 211, 156, 0.8);
+  box-shadow: 0 22px 36px rgba(0, 0, 0, 0.56), 3px 0 0 rgba(13, 19, 30, 0.9), 4px 0 0 rgba(199, 170, 120, 0.5), 5px 0 0 rgba(233, 222, 201, 0.9);
+}
+.puzzle-book-card:focus-visible { outline: none; }
+.puzzle-book-frame {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(233, 199, 138, 0.56);
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: inset 0 0 0 3px rgba(10, 16, 28, 0.48), inset 0 0 0 4px rgba(233, 199, 138, 0.22);
+  pointer-events: none;
+}
+.puzzle-book-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(4, 8, 14, 0.44) 0%, transparent 15%, transparent 82%, rgba(255, 240, 210, 0.08) 100%);
+  pointer-events: none;
+}
+.puzzle-book-label {
+  position: absolute;
+  z-index: 1;
+  top: 25px;
+  left: 20px;
+  right: 18px;
+  bottom: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  pointer-events: none;
+}
+.puzzle-book-label strong {
+  max-height: 158px;
+  color: #f8e7c4;
+  font-family: var(--font-title, "STKaiti", "KaiTi", serif);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.16;
+  letter-spacing: 0.08em;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+.puzzle-book-label em {
+  color: #d9b884;
+  font-family: var(--font-body, "STKaiti", "KaiTi", serif);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.2;
+  letter-spacing: 0.17em;
+  writing-mode: vertical-rl;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+.puzzle-book-card.is-latin .puzzle-book-label { top: 34px; left: 16px; right: 16px; gap: 7px; }
+.puzzle-book-card.is-latin .puzzle-book-label strong {
+  max-height: none;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  letter-spacing: 0.01em;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  text-align: center;
+  line-height: 1.2;
+}
+.puzzle-book-card.is-latin .puzzle-book-label em {
+  padding-top: 6px;
+  border-top: 1px solid rgba(226, 195, 140, 0.4);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  writing-mode: horizontal-tb;
+  text-align: center;
+}
+.puzzle-book-seal {
+  position: absolute;
+  z-index: 2;
+  top: 13px;
+  right: 13px;
+  padding: 4px 3px;
+  border: 1px solid rgba(255, 222, 185, 0.46);
+  border-radius: 2px;
+  background: rgba(145, 43, 32, 0.92);
+  color: #ffe7c4;
+  font-family: var(--font-title, "STKaiti", serif);
+  font-size: 10px;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  writing-mode: vertical-rl;
+}
+.puzzle-book-solved {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  bottom: 11px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(25, 70, 48, 0.9);
+  color: #d8f1c8;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+.puzzle-book-caption { display: flex; flex-direction: column; gap: 3px; padding: 0 2px; }
+.puzzle-book-caption strong {
+  color: #f2e6d1;
+  font-family: var(--font-body, "STKaiti", "KaiTi", serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.puzzle-book-caption small { color: rgba(235, 220, 194, 0.5); font-size: 10.5px; line-height: 1.5; }
+.puzzle-bookshelf-foot { margin: 12px 4px 0; color: rgba(235, 220, 194, 0.35); font-size: 10.5px; line-height: 1.6; }
+@media (max-width: 1180px) {
+  .puzzle-book-grid { gap: 16px 14px; }
+  .puzzle-book-card { flex-basis: 146px; width: 146px; }
+  .puzzle-book-cover { height: 226px; }
+  .puzzle-book-label strong { font-size: 18px; max-height: 148px; }
+  .puzzle-bookshelf-head { align-items: flex-start; flex-direction: column; gap: 12px; }
+}
 .puzzle-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(1.1px) saturate(0.82) brightness(0.61); z-index: -2; pointer-events: none; }
 .puzzle-veil { position: absolute; inset: 0; z-index: -1; background: radial-gradient(125% 95% at 50% 20%, rgba(17, 12, 9, 0.34), rgba(7, 6, 5, 0.8) 76%), linear-gradient(180deg, rgba(7, 6, 5, 0.45), rgba(7, 6, 5, 0.74)); pointer-events: none; }
 .puzzle-topbar { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; min-height: 55px; padding: 5px clamp(18px, 2.2vw, 30px) 7px; }
@@ -140,4 +406,329 @@
   .puzzle-feedback { min-height: 30px; padding: 5px 9px; font-size: 12px; }
   .puzzle-companion { gap: 4px; }
   .puzzle-speech { padding: 7px 9px 8px; }
+}
+
+/* =====================================================================
+ * v0.7.2 修订 · 死活题 UI 重做
+ * - 书架：书封即题名，不再在书封下面重复一行书名；题数/类型/已解以角标压在封面上。
+ * - 书内：只显示点开的那一册——去掉全部分类侧栏，改为「本册书桌」双栏：
+ *   左边是本册书封、简介、进度、搜索与本册题目目录；右边是答题区。
+ * ===================================================================== */
+.puzzle-topbar-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.puzzle-topbar-sub {
+  padding-left: 12px;
+  border-left: 1px solid rgba(225, 195, 145, 0.22);
+  color: rgba(242, 226, 200, 0.55);
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46vw;
+}
+
+/* ---------- 书架：去掉重复标题行，题本信息收进书封角标 ---------- */
+.puzzle-book-card { display: block; flex: 0 0 158px; width: 158px; padding: 0; }
+.puzzle-book-cover { height: 236px; }
+.puzzle-book-count, .puzzle-book-kind, .puzzle-book-solved {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.puzzle-book-count {
+  top: 11px;
+  left: 11px;
+  color: #f2d8a9;
+  background: rgba(8, 12, 17, 0.72);
+  border: 1px solid rgba(232, 207, 163, 0.28);
+}
+.puzzle-book-kind {
+  right: 10px;
+  bottom: 10px;
+  color: #dceccd;
+  background: rgba(18, 46, 30, 0.82);
+  border: 1px solid rgba(157, 208, 152, 0.42);
+}
+.puzzle-book-kind.is-mixed {
+  color: #f6e3bd;
+  background: rgba(86, 61, 26, 0.82);
+  border-color: rgba(232, 194, 126, 0.42);
+}
+.puzzle-book-kind.is-preview {
+  color: rgba(240, 226, 202, 0.82);
+  background: rgba(38, 33, 27, 0.84);
+  border-color: rgba(222, 198, 158, 0.28);
+}
+.puzzle-book-card .puzzle-book-solved {
+  left: 10px;
+  right: auto;
+  bottom: 10px;
+  color: #e4f1d6;
+  background: rgba(24, 62, 40, 0.9);
+  border: 1px solid rgba(160, 208, 154, 0.44);
+}
+.puzzle-book-card .puzzle-book-label { bottom: 42px; }
+.puzzle-book-card.is-latin .puzzle-book-label { bottom: 44px; }
+.puzzle-bookshelf-head { position: relative; }
+
+/* ---------- 书内「本册书桌」：两栏，只呈现当前这一册 ---------- */
+.puzzle-main {
+  max-width: 1780px;
+  grid-template-columns: 332px minmax(0, 1fr);
+  gap: 16px;
+  padding: 4px clamp(18px, 2.2vw, 34px) 16px;
+}
+.puzzle-book-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 12px 10px;
+  overflow: hidden;
+  border: 1px solid rgba(235, 214, 172, 0.2);
+  border-radius: 10px;
+  background: linear-gradient(168deg, rgba(28, 22, 16, 0.86) 0%, rgba(14, 11, 8, 0.9) 100%);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 246, 222, 0.06);
+  -webkit-backdrop-filter: blur(11px);
+  backdrop-filter: blur(11px);
+}
+.puzzle-book-summary {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 2px 4px 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(225, 195, 145, 0.15);
+}
+.puzzle-book-mini-cover {
+  position: relative;
+  flex: 0 0 58px;
+  width: 58px;
+  height: 112px;
+  overflow: hidden;
+  border: 1px solid rgba(225, 196, 147, 0.42);
+  border-radius: 3px 7px 7px 3px;
+  background-color: #101827;
+  background-image:
+    linear-gradient(180deg, rgba(8, 13, 22, 0.38) 0%, rgba(8, 12, 20, 0.22) 42%, rgba(8, 12, 20, 0.72) 100%),
+    url("../../assets/tsumego/book-cover.png");
+  background-size: cover, 100% 100%;
+  background-position: center, center 44%;
+  background-repeat: no-repeat;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.48), 2px 0 0 rgba(13, 19, 30, 0.9), 3px 0 0 rgba(216, 190, 148, 0.5);
+}
+.puzzle-book-mini-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(4, 8, 14, 0.5) 0%, transparent 20%, transparent 84%, rgba(255, 240, 210, 0.08) 100%);
+  pointer-events: none;
+}
+.puzzle-book-mini-seal {
+  position: absolute;
+  z-index: 2;
+  top: 7px;
+  right: 6px;
+  padding: 2px;
+  border: 1px solid rgba(255, 222, 185, 0.42);
+  border-radius: 1px;
+  background: rgba(145, 43, 32, 0.9);
+  color: #ffe7c4;
+  font-family: var(--font-title, "STKaiti", serif);
+  font-size: 7.5px;
+  line-height: 1.1;
+  writing-mode: vertical-rl;
+}
+.puzzle-book-mini-title {
+  position: absolute;
+  z-index: 1;
+  inset: 21px 11px 14px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: #f8e7c4;
+  font-family: var(--font-title, "STKaiti", "KaiTi", serif);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: 0.05em;
+  text-align: center;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+.puzzle-book-mini-cover.is-latin .puzzle-book-mini-title {
+  inset: 20px 6px 26px 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 7.8px;
+  letter-spacing: 0;
+  line-height: 1.25;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  word-break: break-word;
+}
+.puzzle-book-summary-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.puzzle-book-eyebrow {
+  margin: 0;
+  color: #d8b47e;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+}
+#puzzle-book-kind-label { color: #b9d9ad; letter-spacing: 0.03em; }
+#puzzle-category-title {
+  margin: 0;
+  color: #f8ecd6;
+  font-family: var(--font-title, "Ma Shan Zheng", "STKaiti", serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  word-break: break-word;
+}
+#puzzle-category-desc {
+  margin: 0;
+  color: rgba(239, 228, 209, 0.52);
+  font-size: 11px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.puzzle-book-progress { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 3px; }
+.puzzle-book-progress-track {
+  flex: 1 1 auto;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 244, 222, 0.09);
+}
+#puzzle-book-progress-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b34736 0%, #e3b06c 100%);
+  transition: width 0.28s ease;
+}
+#puzzle-book-progress-text {
+  flex: 0 0 auto;
+  color: rgba(242, 230, 209, 0.55);
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.puzzle-rail-tools { padding: 0 1px; }
+.puzzle-book-rail .puzzle-search {
+  height: 36px;
+  margin: 0 0 9px;
+  padding: 0 12px;
+  border-color: rgba(235, 214, 172, 0.17);
+  border-radius: 999px;
+  background: rgba(8, 7, 5, 0.56);
+}
+.puzzle-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 5px 6px;
+  color: rgba(242, 230, 209, 0.48);
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+}
+.puzzle-list-head span:first-child { color: #e8c88b; font-weight: 600; letter-spacing: 0.14em; }
+.puzzle-book-rail .puzzle-list { padding: 0 1px 4px; }
+.puzzle-book-rail .puzzle-item {
+  position: relative;
+  min-height: 43px;
+  margin-bottom: 3px;
+  padding: 7px 9px 7px 11px;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: rgba(239, 228, 209, 0.8);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.puzzle-book-rail .puzzle-item:hover { background: rgba(246, 235, 213, 0.065); border-color: rgba(235, 214, 172, 0.13); }
+.puzzle-book-rail .puzzle-item.is-active {
+  border-color: rgba(218, 119, 92, 0.62);
+  background: linear-gradient(92deg, rgba(168, 55, 42, 0.38) 0%, rgba(168, 55, 42, 0.12) 100%);
+  box-shadow: inset 3px 0 0 #edbf7c, 0 4px 14px rgba(0, 0, 0, 0.18);
+  color: #fff7e7;
+}
+.puzzle-book-rail .puzzle-item-no {
+  flex: 0 0 25px;
+  color: rgba(239, 228, 209, 0.32);
+  font-family: "Consolas", "Segoe UI", monospace;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+.puzzle-book-rail .puzzle-item.is-active .puzzle-item-no { color: #f1cd8e; }
+.puzzle-book-rail .puzzle-item-name { font-size: 13.5px; line-height: 1.45; }
+.puzzle-book-rail .puzzle-item-state {
+  width: 19px;
+  height: 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(239, 228, 209, 0.11);
+  border-radius: 50%;
+  font-size: 10px;
+  color: transparent;
+}
+.puzzle-book-rail .puzzle-item.is-solved .puzzle-item-state {
+  border-color: rgba(157, 207, 144, 0.5);
+  background: rgba(42, 98, 62, 0.58);
+  color: #c5e8b6;
+  font-weight: 700;
+}
+.puzzle-book-rail .puzzle-pager { margin-top: 7px; padding: 8px 1px 2px; border-top-color: rgba(225, 195, 145, 0.12); }
+.puzzle-book-rail .puzzle-pager button { border-radius: 999px; padding: 0 10px; border-color: rgba(235, 214, 172, 0.18); }
+.puzzle-book-rail .puzzle-pager button:hover:not(:disabled) { background: rgba(246, 235, 213, 0.1); color: #fff5df; }
+.puzzle-rail-hint { margin: 7px 5px 0; color: rgba(239, 228, 209, 0.33); font-size: 10px; line-height: 1.55; }
+
+.puzzle-stage {
+  border-radius: 10px;
+  background: linear-gradient(168deg, rgba(26, 20, 15, 0.78) 0%, rgba(13, 10, 8, 0.86) 100%);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 246, 222, 0.055);
+}
+.puzzle-stage-head { padding: 2px 3px 4px; }
+.puzzle-cat-path { color: rgba(239, 228, 209, 0.44); font-size: 11px; }
+.puzzle-stage-head h2 { font-size: clamp(22px, 1.8vw, 31px); color: #fbf0dc; }
+.puzzle-board-row { padding-top: 6px; }
+.puzzle-board-frame { width: min(100%, calc(100vh - 292px), 640px); }
+
+@media (max-width: 1320px) {
+  .puzzle-main { grid-template-columns: 288px minmax(0, 1fr); gap: 10px; }
+  .puzzle-book-summary { gap: 9px; }
+  .puzzle-book-mini-cover { flex-basis: 48px; width: 48px; height: 94px; }
+  .puzzle-book-mini-title { inset: 17px 9px 11px 5px; font-size: 9.5px; }
+  .puzzle-book-card { flex-basis: 146px; width: 146px; }
+  .puzzle-book-cover { height: 220px; }
+  .puzzle-topbar-sub { display: none; }
+}
+@media (max-height: 780px) {
+  .puzzle-board-frame { width: min(100%, calc(100vh - 258px), 560px); }
+  .puzzle-book-mini-cover { flex-basis: 46px; width: 46px; height: 88px; }
+  .puzzle-book-cover { height: 214px; }
+  .puzzle-book-summary { padding-bottom: 8px; margin-bottom: 7px; }
 }

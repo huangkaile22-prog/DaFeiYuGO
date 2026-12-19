@@ -752,21 +752,26 @@ body.is-fullscreen .study-view {
   position: absolute;
   left: 50%;
   top: 50%;
-  z-index: 3;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 76%;
-  height: 76%;
+  /* 审核修订：候选点保持圆形；圆内直接显示该点胜率百分比（不再用序号/优先级）。 */
+  width: clamp(26px, 3.1vmin, 40px);
+  height: clamp(26px, 3.1vmin, 40px);
+  aspect-ratio: 1 / 1;
+  padding: 0;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(8, 40, 60, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(8, 40, 60, 0.22);
   color: #fff;
-  font-family: var(--font-body, "KaiTi", serif);
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
   font-weight: 700;
-  font-size: var(--review-mark-font);
+  font-size: clamp(9px, 1.12vmin, 12px);
+  letter-spacing: 0;
   line-height: 1;
+  white-space: nowrap;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
   pointer-events: none;
   user-select: none;
@@ -1011,7 +1016,7 @@ body.is-fullscreen .study-view {
 .review-cand-columns,
 .review-candidate-row {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 62px 56px;
+  grid-template-columns: 12px minmax(0, 1fr) 62px 74px;
   gap: 6px;
   align-items: center;
 }
@@ -1047,19 +1052,15 @@ body.is-fullscreen .study-view {
   border-bottom: none;
 }
 
-.review-cand-rank {
+.review-cand-dot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 19px;
-  height: 19px;
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: 50%;
-  color: #fff;
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .review-cand-move {
@@ -1733,28 +1734,26 @@ body.is-fullscreen .study-review .game-main {
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* 形势判断：空点归属小点 */
-.review-own-dot {
+/* 形势判断（审核修订 5）：LizzieYzy Next 风格实心方块（半格），盖在棋子上层、候选标记下层 */
+.review-estimate-square {
   position: absolute;
   left: 50%;
   top: 50%;
-  z-index: 1;
+  z-index: 3;
   display: block;
-  width: 30%;
-  height: 30%;
-  border-radius: 50%;
+  width: 50%;
+  height: 50%;
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
-.review-own-dot--b {
-  background: radial-gradient(circle at 34% 28%, #3c3730 0%, #0b0907 72%);
-  box-shadow: 0 0 0 1px rgba(252, 244, 228, 0.32), 0 1px 3px rgba(0, 0, 0, 0.4);
+.review-estimate-square--b {
+  background: #0b0907;
 }
 
-.review-own-dot--w {
-  background: radial-gradient(circle at 34% 28%, #fffdf6 0%, #d8cfbd 82%);
-  box-shadow: 0 0 0 1px rgba(40, 28, 16, 0.52), 0 1px 3px rgba(0, 0, 0, 0.3);
+.review-estimate-square--w {
+  background: #fffdf7;
+  box-shadow: 0 0 0 1px rgba(40, 28, 16, 0.25);
 }
 
 /* 学棋入口的两个选项排得紧凑一些 */

@@ -71,7 +71,7 @@
 
   const state = {
     api: null,
-    info: { version: '0.7.1' },
+    info: { version: '0.7.2' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
@@ -90,12 +90,14 @@
     chatLog: [], recentLines: [], speech: '……', emotion: 'welcome', lastGreeting: '',
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
     result: null, resultLine: '', resultEngine: false,
-    analysis: null, analysisBusy: false, analysisPos: null, lastEval: null, preEval: null, moveEvalBefore: null,
-    ownership: null, gameMenuOpen: false,
+    analysis: null, analysisBusy: false, analysisType: null, analysisSeq: 0, analysisStale: false, analysisPos: null, lastEval: null, preEval: null, moveEvalBefore: null,
+    ownership: null, ownershipStdev: null, gameMenuOpen: false,
+    estimateResult: null,
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
     exportingLogs: false,
     update: { status: 'idle', currentVersion: '', info: null, progress: null, downloaded: null, error: null },
+    updatePopupInfo: null, updatePopupShownVersion: '', updatePopupClosedVersion: '', updateOneClick: false,
     aiMoveSeq: 0, chatSeq: 0, reactionSeq: 0, aiDelayPlannedMs: 0,
     lesson: null, lessonTimer: null, lessonToken: 0, lessonLastCourse: '', lessonQuizPos: null,
   };
@@ -230,6 +232,11 @@
   function playAudio(file, isVoice) {
     if (!state.sound) return;
     if (isVoice && !state.voice) return;
+    // v0.7.2 修订：统一走预加载/池化音频引擎，避免连续落子时每次 new Audio 的读盘延迟与丢声。
+    if (window.DafeiyuAudio && typeof window.DafeiyuAudio.play === 'function') {
+      window.DafeiyuAudio.play(file, { voice: !!isVoice, volume: isVoice ? 0.55 : 0.5 });
+      return;
+    }
     try {
       const a = new Audio(file);
       a.volume = isVoice ? 0.55 : 0.5;
@@ -243,7 +250,10 @@
   function playVoice(emotion, opts) {
     if (!state.sound || !state.voice) return;
     const key = emotion === 'welcome' ? 'greeting' : emotion;
-    const list = state.sounds && state.sounds.voices && state.sounds.voices[key];
+    // v0.7.2：Q 版与成熟版各自一套 CC0 语音（manifest.voices / manifest.voicesMature）。
+    const sets = state.sounds || {};
+    const set = state.form === 'mature' ? (sets.voicesMature || sets.voices) : (sets.voices || sets.voicesMature);
+    const list = set && set[key];
     if (!list || !list.length) return;
     const isLaugh = ['happy', 'smirk', 'greeting', 'holding'].includes(key);
     if (isLaugh) {
@@ -291,13 +301,14 @@
     state.handicapCount = [2, 3, 4, 5].includes(Number(s.handicapCount)) ? Number(s.handicapCount) : 2;
     state.theme = typeof s.theme === 'string' ? s.theme : 'classic';
     state.background = typeof s.background === 'string' ? s.background : 'golden-bay';
-    state.windowMode = ['window', 'fullscreen', 'frameless'].includes(s.windowMode) ? s.windowMode : 'fullscreen';
+    state.windowMode = (s.windowMode === 'window' || s.windowMode === 'frameless') ? 'window' : 'fullscreen';
     state.resolution = ['1360x860', '1280x720', '1600x900', '1920x1080'].includes(s.resolution) ? s.resolution : '1360x860';
     state.sound = s.sound !== false;
     state.voice = s.voice !== false;
     state.playerNickname = typeof s.playerNickname === 'string' && s.playerNickname.trim() ? s.playerNickname.trim().slice(0, 12) : '你';
     state.aiNickname = typeof s.aiNickname === 'string' && s.aiNickname.trim() ? s.aiNickname.trim().slice(0, 12) : '大肥鱼';
-    state.coordinateStyle = ['numeric', 'letter', 'hanzi'].includes(s.coordinateStyle) ? s.coordinateStyle : 'letter';
+    // v0.7.2：坐标一律「字母 + 数字」，不再提供坐标类型设置；旧的 numeric/hanzi 设置直接归一到 letter。
+    state.coordinateStyle = 'letter';
     state.captureMode = ['normal', 'capture3', 'capture5'].includes(s.captureMode) ? s.captureMode : 'normal';
     state.provider = s.provider === 'custom' ? 'custom' : 'deepseek';
     state.apiBase = typeof s.apiBase === 'string' && s.apiBase ? s.apiBase : 'https://api.deepseek.com';
@@ -1288,8 +1299,12 @@
     }
     if (resignBtn) resignBtn.disabled = !g || !!g.result || state.aiThinking || state.counting;
     const pos = $('btn-position'); const sit = $('btn-situation');
-    const aDisabled = !g || !!g.result || state.aiThinking || state.analysisBusy || state.counting || !!state.proposal || state.proposalBusy || state.countRequestBusy;
+    // v0.7.2：大肥鱼思考时也允许打开/关闭/切换判断；判断中再次点击同一按钮可以关闭（不必等结果）。
+    const aDisabled = !g || !!g.result || state.counting || !!state.proposal || state.proposalBusy || state.countRequestBusy;
     if (pos) pos.disabled = aDisabled; if (sit) sit.disabled = aDisabled;
+    const analysisOpen = !!($('analysis-panel') && !$('analysis-panel').hidden);
+    if (pos) { pos.classList.toggle('is-active', analysisOpen && state.analysisType === 'position'); pos.setAttribute('aria-pressed', analysisOpen && state.analysisType === 'position' ? 'true' : 'false'); }
+    if (sit) { sit.classList.toggle('is-active', analysisOpen && state.analysisType === 'situation'); sit.setAttribute('aria-pressed', analysisOpen && state.analysisType === 'situation' ? 'true' : 'false'); }
     setText($('btn-position-text'), state.analysisBusy && state.analysisType === 'position' ? '判断中…' : '形势判断');
     setText($('btn-situation-text'), state.analysisBusy && state.analysisType === 'situation' ? '判断中…' : '局势判断');
     renderProposalBar();
@@ -1537,13 +1552,14 @@
     if (state.game !== g || state.gameId !== gid || g.turn !== state.playerColor || !canPlayerAct()) { updateBoard(); return; }
     const res = g.play(x, y);
     if (!res.ok) { showToast(res.message || '这里不能落子', 'warn'); updateBoard(); return; }
-    state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis();
+    state.pending = null; invalidateGameAnalysisForMove();
     state.moveEvalBefore = before ? { winrate: before.winrate, lead: before.lead } : null; state.preEval = null;
     playStoneSound(res.color, res.captured.length);
     pushChatSystemIfPendingIgnored(false);
     rendererLog('info', 'move.applied', { actor: 'player', gameId: gid, historyLength: g.history.length, color: res.color, captured: res.captured.length, captureGoal: g.captureGoal || 0, elapsedMs: Math.round(performance.now() - moveStartedAt), gameOver: !!g.result });
     renderAllGame(); scheduleSave();
     if (g.result) { await finishGame(); return; }
+    refreshOpenAnalysis();
     await scheduleAIMove();
   }
   function pushChatSystemIfPendingIgnored() { /* 悔棋请求被直接落子忽略，不额外刷屏 */ }
@@ -1588,7 +1604,8 @@
     const delayMs = pickAiDelayMs();
     const aiStartedAt = performance.now();
     state.aiDelayPlannedMs = delayMs;
-    state.aiThinking = true; state.pending = null; state.analysis = null; hideAnalysis();
+    // v0.7.2：大肥鱼开始思考时保留已打开的判断小窗；落子后再自动重算。
+    state.aiThinking = true; state.pending = null;
     renderAllGame();
     if (delayMs > 0) {
       const waited = await waitAiDelay(delayMs);
@@ -1631,12 +1648,13 @@
       if (applied.ok) { aiQuality = 'normal'; playerQuality = 'normal'; showToast('引擎返回的着法无法落盘，已由大肥鱼随手补了一手。', 'warn'); }
       if (!applied.ok) { renderAllGame(); showToast('这一手没能落盘，请点左上菜单里的「重新对局」重开。', 'error'); scheduleSave(); return; }
     }
-    state.pending = null; state.analysis = null; hideAnalysis();
+    state.pending = null; invalidateGameAnalysisForMove();
     playStoneSound(state.aiColor, applied.captured ? applied.captured.length : 0);
     const afterLen = g.history.length;
     rendererLog('info', 'move.applied', { actor: 'ai', gameId: gid, historyLength: afterLen, color: state.aiColor, captured: applied.captured ? applied.captured.length : 0, captureGoal: g.captureGoal || 0, apiElapsedMs: Math.round(performance.now() - aiRequestStarted), totalMs: Math.round(performance.now() - aiStartedAt), gameOver: !!g.result });
     renderAllGame(); scheduleSave();
     if (g.result) { await finishGame(); return; }
+    refreshOpenAnalysis();
     schedulePreEval();
     if (aiQuality === 'blunder' || aiQuality === 'mistake' || aiQuality === 'good') {
       const lastAI = g.history[g.history.length - 1]; const undoKey = afterLen + ':' + (lastAI ? lastAI.move : 'pass');
@@ -1718,7 +1736,8 @@
     if (!line) { const fb = localReactionFallback(choice.event); line = fb.line; emo = fb.emotion; }
     state.apiSource = source;
     pushChatEntry('ai', line); state.speech = line; state.emotion = emo;
-    playVoice(emo, { routine: true }); // 对局中的常规反应不再每手都放笑声
+    // 对局中的常规反应不再每手都放笑声；idle_nudge 的思考提示已在 scheduleIdleReminder 里播放，不再叠加人声。
+    if (choice.event !== 'idle_nudge') playVoice(emo, { routine: true });
     if (choice.event === 'ai_blunder' && res && res.wantsUndo === true && payload.allowUndoRequest === true) {
       const historyLen = ctx && typeof ctx.historyLen === 'number' ? ctx.historyLen : g.history.length;
       const unchanged = state.game === g && state.gameId === gid && g.history.length === historyLen && !state.aiThinking && !g.result && !state.result && state.pending === null && g.turn === state.playerColor;
@@ -1944,11 +1963,12 @@
   async function handlePass() {
     const g = state.game; if (!canPlayerAct()) return;
     const gid = state.gameId;
-    g.pass(); state.pending = null; state.analysis = null; state.analysisBusy = false; hideAnalysis(); state.preEval = null;
+    g.pass(); state.pending = null; invalidateGameAnalysisForMove(); state.preEval = null;
     rendererLog('info', 'move.pass', { actor: 'player', gameId: gid, historyLength: g.history.length, gameOver: !!g.result });
     renderAllGame(); scheduleSave();
     fireReaction({ event: 'player_pass', allowUndoRequest: false }, { historyLen: g.history.length });
     if (g.result) { await finishGame(); return; }
+    refreshOpenAnalysis();
     if (g.turn === state.aiColor) await scheduleAIMove();
     else schedulePreEval();
   }
@@ -2188,43 +2208,109 @@
     idleTimer = setTimeout(() => {
       idleTimer = null;
       if (!idleAllowed() || state.game !== g || state.gameId !== gid || g.history.length !== len) return;
-      playEffect('notify');
+      // v0.7.2 修订：思考提醒不再用深按提示音 / Hmm 人声，改为轻柔的玻璃悬停提示。
+      playEffect('thinkingCue');
       fireReaction({ event: 'idle_nudge', allowUndoRequest: false }, { historyLen: len });
     }, IDLE_NUDGE_MS);
   }
 
   // ------------------------------------------------------------------ 形势/局势判断
-  function clearOwnership() {
-    state.ownership = null;
-    const box = $('board-ownership'); if (box) box.innerHTML = '';
+  function boardHasStones(g) {
+    if (!g || !Array.isArray(g.board)) return false;
+    for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size; x++) if (g.board[y][x] !== 0) return true;
+    return false;
   }
-  function renderOwnership(ownership, g) {
+  // v0.7.2 审核修订 6：按用户要求“只改形势判断的效果、恢复之前的界面”——
+  // 保留原来宣纸色可拖动小窗/标题栏/×/正文两行/小字说明（不再用橄榄绿大窗、表格、额外按钮）；
+  // “效果”仍为 LizzieYzy Next 经典形势判断：阈值0.4/四邻/死子 + 棋盘实心方块归属图。
+  function renderEstimateOverlay(render, g) {
     const box = $('board-ownership'); if (!box) return;
     box.innerHTML = '';
-    if (!Array.isArray(ownership) || !g || ownership.length !== g.size * g.size) return;
+    if (!Array.isArray(render) || !g || render.length !== g.size * g.size) return;
     const size = g.size;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        if (g.board[y][x] !== 0) continue; // 只在空交叉点标出归属范围，避免盖住棋子
-        const v = Number(ownership[y * size + x]);
-        if (!Number.isFinite(v) || Math.abs(v) < 0.18) continue;
-        const dot = document.createElement('span');
-        dot.className = 'ownership-dot ' + (v > 0 ? 'ownership-dot--b' : 'ownership-dot--w');
-        dot.style.left = ((x + 1) / (size + 1) * 100) + '%';
-        dot.style.top = ((y + 1) / (size + 1) * 100) + '%';
-        const strength = Math.min(1, Math.abs(v));
-        dot.style.opacity = String(Math.round((0.26 + strength * 0.68) * 100) / 100);
-        dot.style.setProperty('--own-scale', String(0.7 + strength * 0.45));
-        box.appendChild(dot);
+        const v = Number(render[y * size + x]);
+        if (!v) continue;
+        // 与 LizzieYzy Next 的 drawEstimateImage 相同：不透明实心方块（边长约半格），
+        // 画在棋子上层；只有被判定为归属地/对方死子的点才出现。
+        const sq = document.createElement('span');
+        sq.className = 'ownership-square ' + (v > 0 ? 'ownership-square--b' : 'ownership-square--w');
+        sq.style.left = ((x + 1) / (size + 1) * 100) + '%';
+        sq.style.top = ((y + 1) / (size + 1) * 100) + '%';
+        sq.dataset.x = String(x); sq.dataset.y = String(y);
+        sq.dataset.side = v > 0 ? 'b' : 'w';
+        box.appendChild(sq);
       }
     }
   }
+  function clearOwnership() {
+    state.ownership = null;
+    state.ownershipStdev = null;
+    state.estimateResult = null;
+    const box = $('board-ownership'); if (box) box.innerHTML = '';
+  }
+  function applyEstimatePanel(result, g, cp) {
+    setText($('analysis-title'), '形势判断');
+    setText($('analysis-body'), window.DafeiyuEstimate.leadText(result));
+    const terr = $('analysis-territory'); if (terr) { terr.hidden = false; terr.innerHTML = window.DafeiyuEstimate.rowsHtml(result); }
+    const turnName = cp === 'W' ? '白棋' : '黑棋';
+    setText($('analysis-note'), 'LizzieYzy Next 同款形势判断（阈值 0.4 · 四邻过滤 · 死子归对方）· ' + g.size + ' 路 · 当前轮到' + turnName + ' · 盘面领先不含贴目；实心方块=归属地/对方死子（实时估算，仅供参考）');
+    state.estimateResult = result;
+    ensureAnalysisPlacement(false);
+  }
+  function setEstimateLoading() {
+    setText($('analysis-title'), '形势判断');
+    setText($('analysis-body'), '正在判断…');
+    const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
+    setText($('analysis-note'), 'KataGo 正在看这盘棋……');
+  }
+  function setEstimateError(message) {
+    setText($('analysis-title'), '形势判断');
+    setText($('analysis-body'), '暂时判断不了：' + (message || '引擎没有回应'));
+    const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
+    setText($('analysis-note'), '可以稍后再试一次。');
+  }
+  function estimateSummary(r) {
+    if (!r) return null;
+    return {
+      area: r.area, threshold: r.threshold, leadSide: r.leadSide, leadValue: r.leadValue, leadSub: r.leadSub, leadPts: r.leadPts,
+      leadText: window.DafeiyuEstimate.leadText(r),
+      blackPoints: r.blackPoints, whitePoints: r.whitePoints,
+      blackAlive: r.blackAlive, whiteAlive: r.whiteAlive,
+      blackCaptured: r.blackCaptured, whiteCaptured: r.whiteCaptured,
+      blackPrisoner: r.blackPrisoner, whitePrisoner: r.whitePrisoner,
+      blackEat: r.blackEat, whiteEat: r.whiteEat,
+      allBlackCounts: r.allBlackCounts, allWhiteCounts: r.allWhiteCounts,
+      allBlackAreas: r.allBlackAreas, allWhiteAreas: r.allWhiteAreas,
+      rows: r.rows, squares: r.squares
+    };
+  }
+  function runEstimate(g, rawOwnership, cp) {
+    const E = window.DafeiyuEstimate;
+    if (!E) return null;
+    const result = E.evaluate({
+      board: g.board, size: g.size, ownership: rawOwnership || [],
+      currentPlayer: cp || g.turn, captures: g.captures || {}, area: false
+    });
+    state.ownership = rawOwnership || null;
+    renderEstimateOverlay(result.render, g);
+    applyEstimatePanel(result, g, cp || g.turn);
+    state.analysis = { type: 'position', estimate: estimateSummary(result), currentPlayer: cp || g.turn, area: result.area, direct: true };
+    return result;
+  }
   function hideAnalysis() {
+    state.analysisSeq = (state.analysisSeq || 0) + 1;
+    state.analysisBusy = false;
+    state.analysisType = null;
+    state.analysisStale = false;
     const p = $('analysis-panel'); if (p) p.hidden = true;
     const t = $('analysis-territory'); if (t) { t.hidden = true; t.textContent = ''; }
+    const b = $('analysis-body'); if (b) b.innerHTML = '';
+    const n = $('analysis-note'); if (n) n.innerHTML = '';
     clearOwnership();
   }
-  function clearAnalysisPanel() { hideAnalysis(); state.analysis = null; state.analysisBusy = false; state.analysisType = null; renderGameChrome(); }
+  function clearAnalysisPanel() { hideAnalysis(); state.analysis = null; renderGameChrome(); }
   function clampAnalysisPos(left, top) {
     const p = $('analysis-panel'); if (!p) return { left: left, top: top };
     const w = p.offsetWidth || 306; const h = p.offsetHeight || 150;
@@ -2266,60 +2352,98 @@
       if (state.analysisPos && $('analysis-panel') && !$('analysis-panel').hidden) ensureAnalysisPlacement(false);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.screen === 'game' && state.analysis && !state.gameMenuOpen && !state.settingsOpen) hideAnalysis();
+      if (e.key === 'Escape' && state.screen === 'game' && (state.analysis || state.analysisType) && !state.gameMenuOpen && !state.settingsOpen) { hideAnalysis(); state.analysis = null; renderGameChrome(); }
     });
   }
-  async function requestAnalysis(type) {
-    const g = state.game; if (!g || g.result || state.aiThinking || state.analysisBusy || state.counting || !state.api) return;
-    const gid = state.gameId; const len = g.history.length;
-    state.analysisBusy = true; state.analysisType = type;
+  // 盘面变化后让旧结果失效，但保留小窗与当前判断类型；随后由 refreshOpenAnalysis 自动刷新。
+  // 按 LizzieYzy Next 的「自动判断」语义：单次判断模式下盘面变了就收起，自动判断开着才持续刷新。
+  function invalidateGameAnalysisForMove() {
+    const panel = $('analysis-panel');
+    if (!panel || panel.hidden || !state.analysisType) return;
+    state.analysisSeq = (state.analysisSeq || 0) + 1;
+    state.analysisBusy = false;
+    state.analysisStale = true;
+    state.analysis = null;
     clearOwnership();
-    const panel = $('analysis-panel'); if (panel) { panel.hidden = false; ensureAnalysisPlacement(); }
-    setText($('analysis-title'), type === 'position' ? '形势判断' : '局势判断');
-    setText($('analysis-body'), '正在判断…'); setText($('analysis-note'), 'KataGo 正在看这盘棋……');
+    // 恢复之前的界面/行为：小窗开着时落子就自动重算（不新增“停止/自动判断”按钮）。
+    setText($('analysis-body'), '盘面已变化，正在重新判断…');
+    setText($('analysis-note'), '落子后会自动刷新；也可以再点上方按钮关闭或切换。');
     const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
     renderGameChrome();
+  }
+  function refreshOpenAnalysis() {
+    const panel = $('analysis-panel');
+    if (panel && !panel.hidden && state.analysisType && state.game && !state.game.result) requestAnalysis(state.analysisType, { auto: true });
+  }
+  // 形势/局势判断：
+  // - 再次点击已打开的同类型按钮 = 关闭；点另一类型 = 切换；
+  // - 大肥鱼思考期间也可用；每次落子后若小窗开着会自动重算。
+  async function requestAnalysis(type, opts) {
+    const auto = !!(opts && opts.auto);
+    const g = state.game;
+    if (!g || g.result || state.counting || !!state.proposal || state.proposalBusy || state.countRequestBusy || !state.api) return;
+    const panel = $('analysis-panel');
+    const isOpen = !!(panel && !panel.hidden);
+    if (!auto && isOpen && state.analysisType === type) {
+      hideAnalysis(); state.analysis = null; renderGameChrome();
+      return;
+    }
+    const gid = state.gameId; const len = g.history.length;
+    const seq = (state.analysisSeq || 0) + 1;
+    state.analysisSeq = seq;
+    state.analysisBusy = true; state.analysisType = type; state.analysisStale = false; state.analysis = null;
+    clearOwnership();
+    if (panel) { panel.hidden = false; ensureAnalysisPlacement(); }
+    const terr = $('analysis-territory');
+    setText($('analysis-title'), type === 'position' ? '形势判断' : '局势判断');
+    setText($('analysis-body'), '正在判断…'); setText($('analysis-note'), 'KataGo 正在看这盘棋……');
+    if (terr) { terr.hidden = true; terr.textContent = ''; }
+    if (type === 'position' && !boardHasStones(g)) {
+      state.analysisBusy = false;
+      // LizzieYzy Next 的空盘形势判断：无归属点 → 全 0（黑 盘面领先:0目，0/0/0），不画方块。
+      runEstimate(g, [], g.turn);
+      ensureAnalysisPlacement(false); renderGameChrome();
+      return;
+    }
+    renderGameChrome();
     let res = null;
-    try { res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
-    if (state.game !== g || state.gameId !== gid || g.history.length !== len || g.result) return;
+    // 形势判断仍用 260 visits 取 ownership（规则与原版 LizzieYzy Next 一致：阈值 0.4/四邻/死子）；
+    // 局势判断保留 120。
+    try { res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: type === 'position' ? 260 : 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
+    // 过期/已关闭/已切换/盘面变化：不覆盖新请求或已关闭的小窗。
+    if (state.game !== g || state.gameId !== gid || state.analysisSeq !== seq || state.analysisType !== type || state.analysisBusy !== true || g.result) return;
     state.analysisBusy = false;
     if (!res || !res.ok || !res.root) {
-      setText($('analysis-body'), '暂时判断不了：' + ((res && res.error) || '引擎没有回应'));
-      setText($('analysis-note'), '可以稍后再试一次。'); state.analysis = null; renderGameChrome(); return;
+      if (type === 'position') setEstimateError((res && res.error) || '引擎没有回应');
+      else {
+        setText($('analysis-body'), '暂时判断不了：' + ((res && res.error) || '引擎没有回应'));
+        setText($('analysis-note'), '可以稍后再试一次。');
+      }
+      state.analysis = { type: type, error: (res && res.error) || '引擎没有回应' };
+      renderGameChrome(); return;
     }
     const cp = res.root.currentPlayer || g.turn;
     const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
     const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
     state.lastEval = { blackWinrate: blackWinrate, blackLead: blackLead };
     if (type === 'position') {
-      const leadText = blackLead >= 0 ? ('黑棋领先约 ' + fmt(blackLead) + ' 目') : ('白棋领先约 ' + fmt(-blackLead) + ' 目');
-      setText($('analysis-title'), '形势判断');
-      setText($('analysis-body'), leadText);
-      const ls = g.localScore(); const baseDiff = ls.blackScore - ls.whiteScore; const delta = blackLead - baseDiff;
-      const blackScore = Math.round((ls.blackScore + delta / 2) * 10) / 10;
-      const whiteScore = Math.round((ls.whiteScore - delta / 2) * 10) / 10;
-      if (terr) {
-        terr.hidden = false;
-        terr.textContent = '黑方约 ' + fmt(blackScore) + ' 目 · 白方约 ' + fmt(whiteScore) + ' 目（含贴目 ' + fmt(g.komi) + ' 目）';
+      const ownRaw = Array.isArray(res.ownership) && res.ownership.length === g.size * g.size ? res.ownership : null;
+      if (!ownRaw) {
+        setEstimateError('引擎没有返回归属图');
+        state.analysis = { type: 'position', error: '引擎没有返回归属图' };
+        renderGameChrome(); return;
       }
-      const own = Array.isArray(res.ownership) ? res.ownership.slice() : null;
-      if (own) {
-        state.ownership = own;
-        renderOwnership(own, g);
-        setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 小点表示空点归属：越深越确定（估算，仅供参考）');
-      } else {
-        setText($('analysis-note'), 'KataGo 形势判断 · ' + g.size + ' 路 · 已计贴目 ' + g.komi + ' 目（估算，仅供参考）');
-      }
-      state.analysis = { type: 'position', blackLead: Math.round(blackLead * 10) / 10, blackScore: blackScore, whiteScore: whiteScore, ownership: !!own };
+      runEstimate(g, ownRaw, cp);
     } else {
       const b = pct(blackWinrate); const w = 100 - b; const aiW = state.aiColor === 'B' ? b : w;
       setText($('analysis-title'), '局势判断');
       setText($('analysis-body'), '黑棋胜率 ' + b + '% · 白棋胜率 ' + w + '%（大肥鱼 ' + aiW + '%）');
       setText($('analysis-note'), 'KataGo 胜率判断 · ' + g.size + ' 路（估算，仅供参考）');
-      state.analysis = { type: 'situation', blackWinrate: Math.round(blackWinrate * 1000) / 1000 };
+      const terr2 = $('analysis-territory'); if (terr2) { terr2.hidden = true; terr2.textContent = ''; }
+      state.analysis = { type: 'situation', blackWinrate: Math.round(blackWinrate * 1000) / 1000, currentPlayer: cp };
     }
     ensureAnalysisPlacement(false);
-    playEffect('uiClick');
+    if (!auto) playEffect('uiClick');
     renderGameChrome();
   }
 
@@ -2646,7 +2770,7 @@
       windowMode: d.windowMode || state.windowMode, resolution: resolution, sound: sound, voice: voice,
       form: d.form || state.form, aiDelay: d.aiDelay || state.aiDelay,
       playerNickname: playerNickname, aiNickname: aiNickname,
-      coordinateStyle: d.coordinateStyle || state.coordinateStyle,
+      coordinateStyle: 'letter',
     };
     if (keyVal) patch.apiKey = keyVal;
     const btn = $('btn-save-settings'); if (btn) btn.disabled = true;
@@ -2720,7 +2844,7 @@
     const u = state.update || {};
     const info = u.info || null;
     const status = u.status || 'idle';
-    const cur = state.info.version || u.currentVersion || '0.7.1';
+    const cur = state.info.version || u.currentVersion || '0.7.2';
     const statusEl = $('update-status'); const notesEl = $('update-notes');
     const checkBtn = $('btn-check-update'); const dlBtn = $('btn-download-update'); const installBtn = $('btn-install-update');
     const verLabel = $('update-version-label'); if (verLabel) verLabel.textContent = 'v' + cur;
@@ -2760,7 +2884,75 @@
       status: u.status || 'idle', currentVersion: u.currentVersion || state.info.version,
       info: u.info || null, progress: u.progress || null, downloaded: u.downloaded || null, error: u.error || null,
     };
+    if (u.info && u.info.available) state.updatePopupInfo = u.info;
+    if (['available', 'up-to-date', 'checking', 'idle', 'ignored'].includes(state.update.status)) state.updateOneClick = false;
     renderUpdateUI();
+    syncUpdatePopup();
+  }
+  // v0.7.2：启动自动检查新版本 + 右下角提醒。
+  // - 关闭只隐藏本次会话，下次启动自动检查仍会提醒；
+  // - 「不再显示」把当前版本记到 localStorage，只跳过该版本，以后出现更新版本仍会提醒；
+  // - 「一键更新」下载→校验→下载完成后自动退出并安装。
+  const UPDATE_IGNORE_KEY = 'dafeiyu.update.ignoredVersion';
+  function getIgnoredUpdateVersion() {
+    try { return localStorage.getItem(UPDATE_IGNORE_KEY) || ''; } catch (e) { return ''; }
+  }
+  function setIgnoredUpdateVersion(ver) {
+    try { localStorage.setItem(UPDATE_IGNORE_KEY, String(ver || '')); } catch (e) { /* ignore */ }
+  }
+  function updatePopupVersion() {
+    const u = state.update || {};
+    const info = (u.info && u.info.available && u.info.latestVersion) ? u.info : (state.updatePopupInfo && state.updatePopupInfo.available ? state.updatePopupInfo : null);
+    return info ? String(info.latestVersion || '') : '';
+  }
+  function renderUpdatePopup(info, u) {
+    const status = u.status || 'available';
+    const ver = String(info.latestVersion || '');
+    setText($('update-popup-version'), 'v' + ver);
+    setText($('update-popup-notes'), String(info.notes || '').trim() || '本次更新带来新的修复与改进，建议更新。');
+    const act = $('btn-update-popup-action'); const ignore = $('btn-update-popup-ignore'); const close = $('btn-update-popup-close');
+    const prog = $('update-popup-progress'); const fill = $('update-popup-progress-fill'); const ptxt = $('update-popup-progress-text');
+    const err = $('update-popup-error'); const hint = $('update-popup-hint');
+    const p = u.progress || null;
+    let pct = p ? Math.max(0, Math.min(100, Number(p.percent) || 0)) : 0;
+    let downloading = status === 'downloading';
+    let installing = status === 'installing' || (status === 'downloaded' && !!state.updateOneClick);
+    if (prog) prog.hidden = !(downloading || installing || status === 'downloaded');
+    if (fill) fill.style.width = (downloading ? pct : 100) + '%';
+    if (ptxt) ptxt.textContent = downloading ? (p && p.phase === 'verify' ? '校验中' : pct + '%') : (installing || status === 'downloaded' ? '已就绪' : '');
+    if (err) { err.hidden = !(status === 'error' && u.error); err.textContent = status === 'error' ? String(u.error || '更新失败，请稍后重试。') : ''; }
+    const available = status === 'available';
+    if (ignore) ignore.hidden = !available;
+    if (close) close.hidden = !(available || status === 'error');
+    if (act) {
+      act.hidden = false;
+      if (available) { act.disabled = false; act.textContent = '一键更新'; }
+      else if (downloading) { act.disabled = true; act.textContent = '正在下载更新… ' + pct + '%'; }
+      else if (status === 'downloaded' && !state.updateOneClick) { act.disabled = false; act.textContent = '退出并安装'; }
+      else if (status === 'downloaded' || installing) { act.disabled = true; act.textContent = '正在准备安装…'; }
+      else if (status === 'error') { act.disabled = false; act.textContent = '重试更新'; }
+      else { act.hidden = true; }
+    }
+    if (hint) hint.textContent = available
+      ? '关闭后下次启动还会提醒；「不再显示」只跳过当前版本。'
+      : (status === 'error' ? '也可以稍后从 GitHub Release 手动下载安装包，原有存档和设置会保留。' : '下载并校验完成后会自动退出并安装；原存档、棋谱和设置会保留。');
+  }
+  function syncUpdatePopup() {
+    const popup = $('update-popup'); if (!popup) return;
+    const u = state.update || {};
+    const status = u.status || 'idle';
+    const info = (u.info && u.info.available && u.info.latestVersion) ? u.info : (state.updatePopupInfo && state.updatePopupInfo.available ? state.updatePopupInfo : null);
+    const ver = info ? String(info.latestVersion || '') : '';
+    let show = false;
+    if (ver) {
+      if (status === 'available') show = ver !== getIgnoredUpdateVersion() && state.updatePopupClosedVersion !== ver;
+      else if (status === 'downloading' || status === 'downloaded' || status === 'installing') show = state.updateOneClick || state.updatePopupShownVersion === ver || (ver !== getIgnoredUpdateVersion() && state.updatePopupClosedVersion !== ver);
+      else if (status === 'error') show = (state.updateOneClick || state.updatePopupShownVersion === ver) && ver !== getIgnoredUpdateVersion();
+    }
+    if (!show) { popup.hidden = true; return; }
+    state.updatePopupShownVersion = ver;
+    popup.hidden = false;
+    renderUpdatePopup(info, u);
   }
   async function checkUpdatesFromSettings() {
     if (!state.api || typeof state.api.checkForUpdates !== 'function') return;
@@ -2804,6 +2996,62 @@
     if (res && typeof res === 'object') applyUpdaterState(res);
     if (res && !res.ok) showToast(res.error || '启动安装程序失败', 'error');
   }
+  async function oneClickUpdate() {
+    if (!state.api) return;
+    if (state.update.status === 'downloaded') { await installUpdateFromSettings(); return; }
+    if (['checking', 'downloading', 'installing'].includes(state.update.status)) return;
+    const info = (state.update.info && state.update.info.available) ? state.update.info : state.updatePopupInfo;
+    if (!info || !info.available || typeof state.api.downloadUpdate !== 'function') return;
+    state.updatePopupInfo = info;
+    state.updateOneClick = true;
+    playEffect('uiOption');
+    state.update = Object.assign({}, state.update, {
+      info: info, status: 'downloading', error: null,
+      progress: { phase: 'download', loaded: 0, total: info.asset ? info.asset.size : 0, percent: 0 }
+    });
+    renderUpdateUI(); syncUpdatePopup();
+    try {
+      const res = await state.api.downloadUpdate();
+      applyUpdaterState(res);
+      if (!res || !res.ok || state.update.status !== 'downloaded') {
+        if (state.update.status !== 'error') {
+          state.update = Object.assign({}, state.update, { status: 'error', error: (res && res.error) || '下载更新失败，请稍后再试。' });
+          renderUpdateUI();
+        }
+        state.updateOneClick = false;
+        if (!state.update.info || !state.update.info.available) state.update.info = info;
+        syncUpdatePopup();
+        showToast(state.update.error || '下载更新失败', 'warn');
+        return;
+      }
+      if (!state.update.info || !state.update.info.available) state.update.info = info;
+      state.updateOneClick = true;
+      renderUpdateUI(); syncUpdatePopup();
+      await installUpdateFromSettings();
+    } catch (e) {
+      state.update = Object.assign({}, state.update, { status: 'error', error: '下载更新失败：' + String((e && e.message) || e) });
+      state.updateOneClick = false;
+      if (!state.update.info || !state.update.info.available) state.update.info = info;
+      renderUpdateUI(); syncUpdatePopup();
+      showToast(state.update.error, 'warn');
+    }
+  }
+  function ignoreUpdatePopup() {
+    const ver = updatePopupVersion();
+    if (ver) setIgnoredUpdateVersion(ver);
+    state.updatePopupClosedVersion = '';
+    state.updatePopupShownVersion = '';
+    state.updateOneClick = false;
+    const popup = $('update-popup'); if (popup) popup.hidden = true;
+    playEffect('uiClick');
+  }
+  function closeUpdatePopup() {
+    const ver = updatePopupVersion();
+    if (ver) state.updatePopupClosedVersion = ver;
+    state.updatePopupShownVersion = '';
+    const popup = $('update-popup'); if (popup) popup.hidden = true;
+    playEffect('uiClick');
+  }
   function bindSettingsEvents() {
     qsa('[data-settings-tab]').forEach((b) => b.addEventListener('click', () => { switchSettingsTab(b.dataset.settingsTab); playEffect('uiClick'); }));
     const toggleKey = $('btn-toggle-key'); if (toggleKey) toggleKey.addEventListener('click', () => { const inp = $('input-api-key'); if (!inp) return; const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; toggleKey.textContent = show ? '隐藏' : '显示'; toggleKey.setAttribute('aria-pressed', show ? 'true' : 'false'); });
@@ -2815,7 +3063,6 @@
     qsa('#opt-window-mode [data-mode]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); state.draft.windowMode = b.dataset.mode; qsa('#opt-window-mode [data-mode]').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.classList.toggle('is-active', on); }); playEffect('uiClick'); }));
     qsa('#opt-ai-delay [data-ai-delay]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); if (!AI_DELAY[b.dataset.aiDelay]) return; state.draft.aiDelay = b.dataset.aiDelay; syncDraftControls(); playEffect('uiOption'); }));
     qsa('#opt-form-settings [data-settings-form]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); state.draft.form = b.dataset.settingsForm === 'mature' ? 'mature' : 'q'; syncDraftControls(); playEffect('uiOption'); }));
-    qsa('#opt-coordinate-style [data-coordinate-style]').forEach((b) => b.addEventListener('click', () => { if (!state.draft) state.draft = initialDraft(); if (!['numeric', 'letter', 'hanzi'].includes(b.dataset.coordinateStyle)) return; state.draft.coordinateStyle = b.dataset.coordinateStyle; syncDraftControls(); playEffect('uiOption'); }));
     const resSel = $('select-resolution'); if (resSel) resSel.addEventListener('change', () => { if (!state.draft) state.draft = initialDraft(); state.draft.resolution = resSel.value; });
     const getKey = $('btn-get-key'); if (getKey) getKey.addEventListener('click', () => state.api.openExternal(KEY_PAGE).then((r) => { if (!r || !r.ok) showToast((r && r.error) || '无法打开浏览器', 'warn'); }).catch(() => {}));
     const getKey2 = $('btn-get-key-about'); if (getKey2) getKey2.addEventListener('click', () => state.api.openExternal(KEY_PAGE).catch(() => {}));
@@ -2830,12 +3077,14 @@
     qsa('#opt-window-mode [data-mode]').forEach((b) => { const on = b.dataset.mode === d.windowMode; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-ai-delay [data-ai-delay]').forEach((b) => { const on = b.dataset.aiDelay === (d.aiDelay || 'human'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     qsa('#opt-form-settings [data-settings-form]').forEach((b) => { const on = b.dataset.settingsForm === (d.form || 'q'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
-    qsa('#opt-coordinate-style [data-coordinate-style]').forEach((b) => { const on = b.dataset.coordinateStyle === (d.coordinateStyle || 'letter'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('is-active', on); });
     const res = $('select-resolution'); if (res) res.value = d.resolution;
   }
 
   // ------------------------------------------------------------------ 全局事件 / 启动
   function bindGlobalEvents() {
+    const popupAction = $('btn-update-popup-action'); if (popupAction) popupAction.addEventListener('click', () => { oneClickUpdate(); });
+    const popupIgnore = $('btn-update-popup-ignore'); if (popupIgnore) popupIgnore.addEventListener('click', ignoreUpdatePopup);
+    const popupClose = $('btn-update-popup-close'); if (popupClose) popupClose.addEventListener('click', closeUpdatePopup);
     const start = $('btn-start'); if (start) start.addEventListener('click', () => { playEffect('uiOption'); if (state.colorMode === 'nigiri') openNigiriModal(); else beginGame(makeConfig({})); });
     const cont = $('btn-continue'); if (cont) cont.addEventListener('click', () => { playEffect('uiClick'); continueGame(); });
     const landingPlay = $('btn-landing-play'); if (landingPlay) landingPlay.addEventListener('click', () => { playEffect('uiOption'); state.titleView = 'setup'; renderTitleView(); playEffect('uiOpen'); });
@@ -2884,7 +3133,7 @@
     const confirmResignBtn = $('btn-confirm-resign'); if (confirmResignBtn) confirmResignBtn.addEventListener('click', () => { confirmResign(); });
     const posBtn = $('btn-position'); if (posBtn) posBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('position'); });
     const sitBtn = $('btn-situation'); if (sitBtn) sitBtn.addEventListener('click', () => { playEffect('uiClick'); requestAnalysis('situation'); });
-    const closeAnalysis = $('btn-analysis-close'); if (closeAnalysis) closeAnalysis.addEventListener('click', () => { hideAnalysis(); });
+    const closeAnalysis = $('btn-analysis-close'); if (closeAnalysis) closeAnalysis.addEventListener('click', () => { hideAnalysis(); state.analysis = null; renderGameChrome(); });
     bindAnalysisDrag();
     const again = $('btn-again'); if (again) again.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); newGameFromCurrentSettings(); });
     const saveRecordBtn = $('btn-save-record'); if (saveRecordBtn) saveRecordBtn.addEventListener('click', () => { saveCurrentGameRecord(); });
@@ -2913,7 +3162,7 @@
           return;
         }
         const ap = $('analysis-panel');
-        if (ap && !ap.hidden) { e.preventDefault(); hideAnalysis(); return; }
+        if (ap && !ap.hidden) { e.preventDefault(); hideAnalysis(); state.analysis = null; renderGameChrome(); return; }
         if (!state.aiThinking && !state.counting) { e.preventDefault(); openGameMenu(); }
       }
     });
@@ -2957,7 +3206,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-      if (info) { state.info = { version: info.version || '0.7.1' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+      if (info) { state.info = { version: info.version || '0.7.2' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         syncLessonCoordinateStyle();
         state.savedGame = saved || null;
@@ -2966,6 +3215,9 @@
           state.themes = manifests.themes && Array.isArray(manifests.themes.themes) && manifests.themes.themes.length ? manifests.themes.themes : [DEFAULT_THEME];
           state.backgrounds = manifests.backgrounds && Array.isArray(manifests.backgrounds.backgrounds) && manifests.backgrounds.backgrounds.length ? manifests.backgrounds.backgrounds : DEFAULT_BACKGROUNDS;
           state.sounds = manifests.sounds || null;
+          if (state.sounds && window.DafeiyuAudio && typeof window.DafeiyuAudio.preloadManifest === 'function') {
+            try { window.DafeiyuAudio.preloadManifest(state.sounds); } catch (e) { /* 预加载失败不影响游戏 */ }
+          }
         } else { state.themes = [DEFAULT_THEME]; state.backgrounds = DEFAULT_BACKGROUNDS; state.sounds = null; }
         if (!state.themes.some((t) => t.id === state.theme)) state.theme = state.themes[0].id;
         if (!state.backgrounds.some((b) => b.id === state.background)) state.background = state.backgrounds[0].id;
@@ -2998,14 +3250,15 @@
           historyLength: g ? g.history.length : 0, aiThinking: state.aiThinking, chatBusy: state.chatBusy,
           reactionInFlight: state.reactionInFlight,
           chatLog: state.chatLog.map((m) => ({ role: m.role, text: m.text })), result: state.result || null,
-          analysis: state.analysis || null, lastGreeting: state.lastGreeting || '', hasApiKey: state.hasApiKey,
+          analysis: state.analysis || null, analysisType: state.analysisType || null, analysisBusy: !!state.analysisBusy, lastGreeting: state.lastGreeting || '', hasApiKey: state.hasApiKey,
           apiSource: state.apiSource, engineReady: !!(state.engine && state.engine.ready), playerColor: state.playerColor,
           aiColor: state.aiColor, titleView: state.titleView, titleEmotion: state.titleEmotion,
           aiDelay: state.aiDelay, aiDelayPlannedMs: state.aiDelayPlannedMs, aiDelayPending: !!aiDelayTimer,
           voiceStats: Object.assign({}, voiceStats), gameConfig: state.gameConfig ? Object.assign({}, state.gameConfig) : null,
           titleBubbleVisible: !!($('title-bubble') && !$('title-bubble').hidden && $('title-bubble').classList.contains('is-visible')),
-          gameMenuOpen: state.gameMenuOpen, idleArmed: !!idleTimer, ownership: state.ownership || null,
-          ownershipDots: $('board-ownership') ? qsa('.ownership-dot', $('board-ownership')).length : 0,
+        gameMenuOpen: state.gameMenuOpen, idleArmed: !!idleTimer, ownership: state.ownership || null,
+        estimateSquares: $('board-ownership') ? qsa('.ownership-square', $('board-ownership')).length : 0,
+        estimate: state.estimateResult ? estimateSummary(state.estimateResult) : null,
           appTitlebarVisible: !!($('app-titlebar') && !$('app-titlebar').hidden),
           titlebarCustom: state.appReady && !!($('app-titlebar') && !$('app-titlebar').hidden),
           settingsOpen: !!state.settingsOpen, settingsTab: state.settingsTab || '',
@@ -3027,6 +3280,14 @@
             };
           })() : null,
           analysisPos: state.analysisPos ? { left: state.analysisPos.left, top: state.analysisPos.top } : null,
+          updatePopup: {
+            visible: !!($('update-popup') && !$('update-popup').hidden),
+            version: updatePopupVersion(),
+            status: state.update ? state.update.status : 'idle',
+            ignoredVersion: getIgnoredUpdateVersion(),
+            closedVersion: state.updatePopupClosedVersion || '',
+            oneClick: !!state.updateOneClick,
+          },
         };
       },
       getGameSnapshot: function () { return state.game ? state.game.toJSON() : null; },
@@ -3086,6 +3347,25 @@
       debugSetUpdaterStateForTest: function (view) {
         applyUpdaterState(view);
         return state.update;
+      },
+      debugSetApiForTest: function (overrides) {
+        state.api = Object.assign({}, state.api, overrides || {});
+        return true;
+      },
+      debugResetApiForTest: function () {
+        state.api = window.dafeiyu;
+        return true;
+      },
+      debugClearIgnoredUpdateForTest: function () {
+        try { localStorage.removeItem(UPDATE_IGNORE_KEY); } catch (e) { /* ignore */ }
+        state.updatePopupClosedVersion = '';
+        state.updatePopupShownVersion = '';
+        state.updatePopupInfo = null;
+        state.updateOneClick = false;
+        state.update = { status: 'idle', currentVersion: state.info.version, info: null, progress: null, downloaded: null, error: null };
+        const p = $('update-popup'); if (p) p.hidden = true;
+        renderUpdateUI();
+        return true;
       },
     };
   }

@@ -143,7 +143,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     assert.equal(updated.deepseekModel, 'deepseek-reasoner');
     assert.equal(updated.apiBase, 'https://example.com/v1');
     assert.equal(updated.theme, 'happy-stones');
-    assert.equal(updated.windowMode, 'frameless');
+    assert.equal(updated.windowMode, 'window', 'v0.7.2 起无边框旧值迁移为普通窗口');
     assert.equal(updated.resolution, '1920x1080');
     assert.equal(updated.hasApiKey, false);
     assert.equal(updated.apiKeyMasked, '');
@@ -183,7 +183,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     assert.equal(invalid.deepseekModel, 'deepseek-reasoner');
     assert.equal(invalid.apiBase, 'https://example.com/v1');
     assert.equal(invalid.theme, 'happy-stones');
-    assert.equal(invalid.windowMode, 'frameless');
+    assert.equal(invalid.windowMode, 'window');
     assert.equal(invalid.resolution, '1920x1080');
 
     // 所有合法枚举值/数字字符串都能通过；非法值回退默认（对全新 Store）
@@ -247,7 +247,7 @@ test('Store: saveSettings 校验/夹取 v0.2 新字段，非法值忽略并持�
     assert.equal(s2.handicapCount, 5);
     assert.equal(s2.provider, 'custom');
     assert.equal(s2.theme, 'happy-stones');
-    assert.equal(s2.windowMode, 'frameless');
+    assert.equal(s2.windowMode, 'window');
     assert.equal(s2.resolution, '1920x1080');
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
     assert.equal(raw.version, 2);

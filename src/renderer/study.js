@@ -152,6 +152,8 @@
     manualType: null,
     manualPos: null,
     ownership: null,
+    ownershipStdev: null,
+    estimateResult: null,
 
     toastTimer: null
   };
@@ -515,7 +517,12 @@
       try {
         Promise.resolve(getManifests()).then(function (bundle) {
           if (!state.active || !bundle) return;
-          if (bundle.sounds) state.sounds = bundle.sounds;
+          if (bundle.sounds) {
+            state.sounds = bundle.sounds;
+            if (window.DafeiyuAudio && typeof window.DafeiyuAudio.preloadManifest === 'function') {
+              try { window.DafeiyuAudio.preloadManifest(bundle.sounds); } catch (e) { /* ignore */ }
+            }
+          }
           if (bundle.themes && Array.isArray(bundle.themes.themes) && bundle.themes.themes.length) {
             state.themes = bundle.themes.themes;
             if (!state.themes.some(function (t) { return t && t.id === state.themeId; })) {
@@ -531,6 +538,10 @@
   }
   function playStudyAudio(file, isVoice) {
     if (!file || !state.sound || (isVoice && !state.voice)) return;
+    if (window.DafeiyuAudio && typeof window.DafeiyuAudio.play === 'function') {
+      window.DafeiyuAudio.play(file, { voice: !!isVoice, volume: isVoice ? 0.55 : 0.5 });
+      return;
+    }
     try {
       var audio = new Audio('../../assets/sounds/' + file);
       audio.volume = isVoice ? 0.55 : 0.5;
@@ -1443,8 +1454,8 @@
       '<p id="review-status" class="review-status" role="status" aria-live="polite"></p>' +
       '</section>' +
       '<section class="review-panel">' +
-      '<div class="review-cand-head"><h2 class="review-panel-title">候选点</h2><span class="review-cand-persp">行棋方胜率</span></div>' +
-      '<div class="review-cand-columns" aria-hidden="true"><span>序号</span><span>落点</span><span>胜率</span><span>访问</span></div>' +
+      '<div class="review-cand-head"><h2 class="review-panel-title">候选点</h2><span id="review-cand-total" class="review-cand-persp">行棋方胜率</span></div>' +
+      '<div class="review-cand-columns" aria-hidden="true"><span></span><span>落点</span><span>胜率</span><span>计算次数</span></div>' +
       '<ol id="review-candidates" class="review-candidates"><li class="review-cand-empty">等待分析。</li></ol>' +
       '</section>' +
       '</section>' +
@@ -1505,6 +1516,7 @@
     state.manualBusy = false;
     state.manualType = null;
     state.ownership = null;
+    state.ownershipStdev = null;
     state.charEmotion = 'welcome';
     state.charLastLine = '';
     state.analysis = { status: 'idle', candidates: [], blackWinrate: null, blackLead: null, currentPlayer: null, error: '', visits: 0 };
@@ -1587,7 +1599,8 @@
     showReviewSpeech(line);
     var effects = state.sounds && state.sounds.effects;
     if (effects && effects.uiOption) playStudyAudio(effects.uiOption, false);
-    var voices = state.sounds && state.sounds.voices;
+    var voiceSet = state.sounds && (state.form === 'mature' ? (state.sounds.voicesMature || state.sounds.voices) : (state.sounds.voices || state.sounds.voicesMature));
+    var voices = voiceSet;
     var vkey = emotion === 'welcome' ? 'greeting' : emotion;
     var vlist = voices && voices[vkey];
     if (Array.isArray(vlist) && vlist.length) playStudyAudio(vlist[Math.floor(Math.random() * vlist.length)], true);
@@ -1613,25 +1626,32 @@
 
   // ------------------------------------------------------------------ 学棋：形势/局势判断小窗
   function updateReviewAnalysisButtons() {
-    var busy = !!state.manualBusy;
     var pos = byId('btn-review-position');
     var sit = byId('btn-review-situation');
-    if (pos) pos.disabled = busy || !state.game;
-    if (sit) sit.disabled = busy || !state.game;
+    var hasGame = !!state.game;
+    var posActive = state.manualType === 'position';
+    var sitActive = state.manualType === 'situation';
+    // 判断中也可以再次点击同一按钮关闭，或点击另一按钮切换。
+    if (pos) { pos.disabled = !hasGame; pos.classList.toggle('is-active', posActive); pos.setAttribute('aria-pressed', posActive ? 'true' : 'false'); }
+    if (sit) { sit.disabled = !hasGame; sit.classList.toggle('is-active', sitActive); sit.setAttribute('aria-pressed', sitActive ? 'true' : 'false'); }
     var posText = byId('btn-review-position-text');
-    if (posText) posText.textContent = busy && state.manualType === 'position' ? '判断中…' : '形势判断';
+    if (posText) posText.textContent = state.manualBusy && posActive ? '判断中…' : '形势判断';
     var sitText = byId('btn-review-situation-text');
-    if (sitText) sitText.textContent = busy && state.manualType === 'situation' ? '判断中…' : '局势判断';
+    if (sitText) sitText.textContent = state.manualBusy && sitActive ? '判断中…' : '局势判断';
   }
   function closeReviewAnalysis(renderBoard) {
     state.manualSeq++;
     state.manualBusy = false;
     state.manualType = null;
     state.ownership = null;
+    state.ownershipStdev = null;
+    state.estimateResult = null;
     var panel = byId('review-analysis-panel');
     if (panel) panel.hidden = true;
     var terr = byId('review-analysis-territory');
     if (terr) { terr.hidden = true; terr.textContent = ''; }
+    var body = byId('review-analysis-body'); if (body) body.innerHTML = '';
+    var note = byId('review-analysis-note'); if (note) note.innerHTML = '';
     updateReviewAnalysisButtons();
     if (renderBoard !== false && state.active && state.view === 'review') {
       try { renderReviewBoard(); } catch (e) { /* ignore */ }
@@ -1684,46 +1704,105 @@
     head.addEventListener('pointerup', end);
     head.addEventListener('pointercancel', end);
   }
+  function reviewBoardHasStones(g) {
+    if (!g || !Array.isArray(g.board)) return false;
+    for (var y = 0; y < g.size; y++) for (var x = 0; x < g.size; x++) if (g.board[y][x] !== 0) return true;
+    return false;
+  }
+  // v0.7.2 审核修订 6：按用户要求恢复之前的小窗界面（宣纸色/标题栏/×/两行正文/小字说明），
+  // 仅保留 LizzieYzy Next 形势判断的“效果”（规则、数值、实心方块）；不再有橄榄绿大窗/表格/额外按钮。
+  function reviewSetEstimateLoading() {
+    var title = byId('review-analysis-title'); if (title) title.textContent = '形势判断';
+    var body = byId('review-analysis-body'); if (body) body.textContent = '正在判断…';
+    var terr = byId('review-analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
+    var note = byId('review-analysis-note'); if (note) note.textContent = 'KataGo 正在看这盘棋……';
+  }
+  function reviewSetEstimateError(message) {
+    var body = byId('review-analysis-body'); if (body) body.textContent = '暂时判断不了：' + (message || '引擎没有回应');
+    var terr = byId('review-analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
+    var note = byId('review-analysis-note'); if (note) note.textContent = '可以稍后再试一次。';
+  }
+  function reviewApplyEstimatePanel(result, g, cp) {
+    var title = byId('review-analysis-title'); if (title) title.textContent = '形势判断';
+    var body = byId('review-analysis-body'); if (body) body.textContent = window.DafeiyuEstimate.leadText(result);
+    var terr = byId('review-analysis-territory'); if (terr) { terr.hidden = false; terr.innerHTML = window.DafeiyuEstimate.rowsHtml(result); }
+    var note = byId('review-analysis-note');
+    var turnName = cp === 'W' ? '白棋' : '黑棋';
+    if (note) note.textContent = 'LizzieYzy Next 同款形势判断（阈值 0.4 · 四邻过滤 · 死子归对方）· ' + g.size + ' 路 · 当前轮到' + turnName + ' · 盘面领先不含贴目；实心方块=归属地/对方死子（实时估算，仅供参考）';
+    state.estimateResult = result;
+    ensureReviewAnalysisPlacement(false);
+  }
+  function reviewRunEstimate(g, rawOwnership, cp) {
+    var E = window.DafeiyuEstimate;
+    if (!E) return null;
+    var result = E.evaluate({
+      board: g.board, size: g.size, ownership: rawOwnership || [],
+      currentPlayer: cp || g.turn, captures: g.captures || {}, area: false
+    });
+    state.ownership = rawOwnership || null;
+    reviewApplyEstimatePanel(result, g, cp || g.turn);
+    try { renderReviewBoard(); } catch (e) { /* ignore */ }
+    return result;
+  }
   function requestReviewAnalysis(type) {
-    if (!state.active || state.view !== 'review' || !state.game || state.manualBusy) return;
+    if (!state.active || state.view !== 'review' || !state.game) return;
+    var panel = byId('review-analysis-panel');
+    var isOpen = !!(panel && !panel.hidden);
+    // 再次点击已打开的同类型按钮 = 关闭；判断中也可关闭（取消本次结果）。
+    if (isOpen && state.manualType === type) { closeReviewAnalysis(); return; }
     var g = state.game;
     var seq = ++state.manualSeq;
     var viewIndex = state.viewIndex;
     state.manualBusy = true;
     state.manualType = type;
     state.ownership = null;
-    var panel = byId('review-analysis-panel');
+    state.ownershipStdev = null;
+    state.estimateResult = null;
     if (panel) { panel.hidden = false; ensureReviewAnalysisPlacement(false); }
     var title = byId('review-analysis-title');
-    if (title) title.textContent = type === 'position' ? '形势判断' : '局势判断';
     var body = byId('review-analysis-body');
-    if (body) body.textContent = '正在判断…';
     var terr = byId('review-analysis-territory');
-    if (terr) { terr.hidden = true; terr.textContent = ''; }
     var note = byId('review-analysis-note');
+    if (title) title.textContent = type === 'position' ? '形势判断' : '局势判断';
+    if (body) body.textContent = '正在判断…';
+    if (terr) { terr.hidden = true; terr.textContent = ''; }
     if (note) note.textContent = 'KataGo 正在看这盘棋……';
     updateReviewAnalysisButtons();
     try { renderReviewBoard(); } catch (e) { /* ignore */ }
+    if (type === 'position' && !reviewBoardHasStones(g)) {
+      // LizzieYzy Next 的空盘形势判断：无归属点 → 全 0，不画方块。
+      state.manualBusy = false;
+      reviewRunEstimate(g, [], g.turn);
+      ensureReviewAnalysisPlacement(false);
+      updateReviewAnalysisButtons();
+      return;
+    }
     var analyze = bridgeFn('analyze');
     if (!analyze) {
       state.manualBusy = false;
-      if (body) body.textContent = '暂时判断不了：引擎没有回应';
-      if (note) note.textContent = '可以稍后再试一次。';
+      if (type === 'position') reviewSetEstimateError('引擎没有回应');
+      else {
+        if (body) body.textContent = '暂时判断不了：引擎没有回应';
+        if (note) note.textContent = '可以稍后再试一次。';
+      }
       updateReviewAnalysisButtons();
       return;
     }
     var req = {
       boardSize: state.boardSize, moves: currentMovesForAnalyze(), komi: state.komi,
-      maxVisits: 120, includeOwnership: type === 'position'
+      maxVisits: type === 'position' ? 260 : 120, includeOwnership: type === 'position'
     };
     var initGtp = currentInitialStonesGtp();
     if (Array.isArray(initGtp) && initGtp.length) req.initialStones = initGtp;
     Promise.resolve().then(function () { return analyze(req); }).then(function (res) {
-      if (!state.active || state.view !== 'review' || state.manualSeq !== seq || state.viewIndex !== viewIndex || state.game !== g) return;
+      if (!state.active || state.view !== 'review' || state.manualSeq !== seq || state.viewIndex !== viewIndex || state.game !== g || state.manualType !== type || state.manualBusy !== true) return;
       state.manualBusy = false;
       if (!res || res.ok !== true || !res.root) {
-        if (body) body.textContent = '暂时判断不了：' + ((res && res.error) || '引擎没有回应');
-        if (note) note.textContent = '可以稍后再试一次。';
+        if (type === 'position') reviewSetEstimateError((res && res.error) || '引擎没有回应');
+        else {
+          if (body) body.textContent = '暂时判断不了：' + ((res && res.error) || '引擎没有回应');
+          if (note) note.textContent = '可以稍后再试一次。';
+        }
         updateReviewAnalysisButtons();
         return;
       }
@@ -1732,42 +1811,35 @@
       var wrRaw = normalizeWinrate(rootInfo.winrate);
       if (wrRaw === null) wrRaw = 0.5;
       var blackWinrate = cp === 'B' ? wrRaw : 1 - wrRaw;
-      var leadNum = Number(rootInfo.scoreLead);
-      var blackLead = Number.isFinite(leadNum) ? (cp === 'B' ? leadNum : -leadNum) : 0;
       if (type === 'position') {
-        if (body) body.textContent = Math.abs(blackLead) < 0.05 ? '双方持平' : (blackLead > 0 ? '黑棋领先约 ' + blackLead.toFixed(1) + ' 目' : '白棋领先约 ' + (-blackLead).toFixed(1) + ' 目');
-        var ls = g.localScore() || { blackScore: 0, whiteScore: 0 };
-        var bScore = Number(ls.blackScore) || 0;
-        var wScore = Number(ls.whiteScore) || 0;
-        var baseDiff = bScore - wScore;
-        var delta = blackLead - baseDiff;
-        var blackScore = Math.round((bScore + delta / 2) * 10) / 10;
-        var whiteScore = Math.round((wScore - delta / 2) * 10) / 10;
-        if (terr) {
-          terr.hidden = false;
-          terr.textContent = '黑方约 ' + blackScore.toFixed(1) + ' 目 · 白方约 ' + whiteScore.toFixed(1) + ' 目（含贴目 ' + state.komi + ' 目）';
+        var ownRaw = Array.isArray(res.ownership) && res.ownership.length === state.boardSize * state.boardSize ? res.ownership : null;
+        if (!ownRaw) {
+          reviewSetEstimateError('引擎没有返回归属图');
+          updateReviewAnalysisButtons();
+          return;
         }
-        var own = Array.isArray(res.ownership) && res.ownership.length === state.boardSize * state.boardSize ? res.ownership : null;
-        state.ownership = own;
-        if (note) note.textContent = own
-          ? 'KataGo 形势判断 · ' + state.boardSize + ' 路 · 小点表示空点归属：越深越确定（估算，仅供参考）'
-          : 'KataGo 形势判断 · ' + state.boardSize + ' 路 · 已计贴目 ' + state.komi + ' 目（估算，仅供参考）';
+        reviewRunEstimate(g, ownRaw, cp);
       } else {
         var bp = Math.max(0, Math.min(100, Math.round(blackWinrate * 100)));
         var wp = 100 - bp;
         if (body) body.textContent = '黑棋胜率 ' + bp + '% · 白棋胜率 ' + wp + '%';
         if (terr) { terr.hidden = true; terr.textContent = ''; }
         state.ownership = null;
+        state.ownershipStdev = null;
+        state.estimateResult = null;
         if (note) note.textContent = 'KataGo 胜率判断 · ' + state.boardSize + ' 路（估算，仅供参考）';
+        try { renderReviewBoard(); } catch (e2) { /* ignore */ }
       }
-      try { renderReviewBoard(); } catch (e2) { /* ignore */ }
       ensureReviewAnalysisPlacement(false);
       updateReviewAnalysisButtons();
     }).catch(function (err) {
-      if (!state.active || state.view !== 'review' || state.manualSeq !== seq) return;
+      if (!state.active || state.view !== 'review' || state.manualSeq !== seq || state.manualType !== type) return;
       state.manualBusy = false;
-      if (body) body.textContent = '暂时判断不了：' + safeErr(err);
-      if (note) note.textContent = '可以稍后再试一次。';
+      if (type === 'position') reviewSetEstimateError(safeErr(err));
+      else {
+        if (body) body.textContent = '暂时判断不了：' + safeErr(err);
+        if (note) note.textContent = '可以稍后再试一次。';
+      }
       updateReviewAnalysisButtons();
     });
   }
@@ -1797,6 +1869,18 @@
         if (!point) return;
         playReviewAt(Number(point.getAttribute('data-x')), Number(point.getAttribute('data-y')));
       });
+      // v0.7.2：复盘棋盘支持鼠标滚轮切手——向上滚上一手，向下滚下一手。
+      board.addEventListener('wheel', function (ev) {
+        if (state.view !== 'review' || state.saveModalOpen) return;
+        var dy = Number(ev.deltaY) || 0;
+        var dx = Number(ev.deltaX) || 0;
+        if (!dy || Math.abs(dx) > Math.abs(dy)) return;
+        ev.preventDefault();
+        var now = Date.now();
+        if (now - (state.reviewWheelAt || 0) < 140) return;
+        state.reviewWheelAt = now;
+        navigateReview(dy > 0 ? 'next' : 'prev');
+      }, { passive: false });
     }
     bindClick('btn-review-save-cancel', closeSaveModal);
     bindClick('btn-review-save-close', closeSaveModal);
@@ -2199,25 +2283,23 @@
         var gtp = coordsToGtp(x, y, size);
         var key = x + ',' + y;
         var mark = candMap[key];
-        var ownVal = 0;
-        var ownCls = '';
-        if (!color && Array.isArray(state.ownership) && state.ownership.length === size * size) {
-          var ov = Number(state.ownership[y * size + x]);
-          if (isFinite(ov) && Math.abs(ov) >= 0.18) {
-            ownVal = ov;
-            ownCls = ov > 0 ? 'b' : 'w';
-          }
+        // LizzieYzy Next 风格的形势判断：在「归属地/对方死子」点画实心方块（盖在棋子上层）。
+        // 不透明、无阈值外的自有小点；结果来自 go-estimate.js（与对局页同一套规则）。
+        var estVal = 0;
+        if (state.estimateResult && Array.isArray(state.estimateResult.render) && state.estimateResult.render.length === size * size) {
+          estVal = Number(state.estimateResult.render[y * size + x]) || 0;
         }
         var left = ((x + 1) * m * 100).toFixed(4);
         var top = ((y + 1) * m * 100).toFixed(4);
         var cls = 'review-point' + (color ? ' has-stone' : '') + (lastKey === key ? ' last-move' : '');
-        var aria = gtp + '，' + (color === 'B' ? '黑子' : color === 'W' ? '白子' : '空位') + (mark ? '，候选第 ' + mark.rank + ' 点' : '');
+        var aria = gtp + '，' + (color === 'B' ? '黑子' : color === 'W' ? '白子' : '空位')
+          + (mark ? '，候选落点 ' + esc(mark.move) + '，胜率 ' + (mark.winrate * 100).toFixed(1) + '%，计算 ' + mark.visits + ' 次' : '');
         html += '<button type="button" class="' + cls + '" data-x="' + x + '" data-y="' + y + '" role="gridcell" style="left:' + left + '%;top:' + top + '%" aria-label="' + aria + '">';
         if (color) html += '<span class="review-stone review-stone--' + (color === 'B' ? 'b' : 'w') + '" aria-hidden="true"></span>';
-        if (ownCls) html += '<span class="review-own-dot review-own-dot--' + ownCls + '" aria-hidden="true" style="opacity:' + (0.28 + Math.min(1, Math.abs(ownVal)) * 0.68).toFixed(3) + '"></span>';
+        if (estVal) html += '<span class="review-estimate-square review-estimate-square--' + (estVal > 0 ? 'b' : 'w') + '" aria-hidden="true" data-x="' + x + '" data-y="' + y + '" data-side="' + (estVal > 0 ? 'b' : 'w') + '"></span>';
         if (mark) {
           var markAlpha = mark.alpha === null || mark.alpha === undefined ? candidateAlphaFor(mark.winrate, 0, 1) : mark.alpha;
-          html += '<span class="review-candidate" aria-hidden="true" data-rank="' + mark.rank + '" data-move="' + esc(mark.move) + '" data-x="' + x + '" data-y="' + y + '" data-winrate="' + mark.winrate.toFixed(4) + '" style="background-color:' + candidateColor(markAlpha) + '" title="第 ' + mark.rank + ' 候选 ' + esc(mark.move) + ' · 胜率 ' + (mark.winrate * 100).toFixed(1) + '%">' + mark.rank + '</span>';
+          html += '<span class="review-candidate" aria-hidden="true" data-rank="' + mark.rank + '" data-move="' + esc(mark.move) + '" data-x="' + x + '" data-y="' + y + '" data-winrate="' + mark.winrate.toFixed(4) + '" data-visits="' + mark.visits + '" style="background-color:' + candidateColor(markAlpha) + '" title="候选 ' + esc(mark.move) + ' · 胜率 ' + (mark.winrate * 100).toFixed(1) + '% · 计算 ' + mark.visits + ' 次">' + Math.round(mark.winrate * 100) + '%</span>';
         }
         html += '</button>';
       }
@@ -2251,7 +2333,7 @@
       if (statusEl) statusEl.textContent = '分析完成';
       if (leadEl) leadEl.textContent = leadText(a.blackLead);
       var who = a.currentPlayer === 'B' ? '黑方' : a.currentPlayer === 'W' ? '白方' : '';
-      if (metaEl) metaEl.textContent = (who ? who + '行棋 · ' : '') + '第 ' + state.viewIndex + ' 手';
+      if (metaEl) metaEl.textContent = (who ? who + '行棋 · ' : '') + '第 ' + state.viewIndex + ' 手 · 总计算 ' + formatCount(a.visits || 0) + ' 次';
       if (barEl) barEl.setAttribute('aria-label', '黑棋胜率 ' + bp + '%，白棋胜率 ' + wp + '%');
       if (evalEl) evalEl.classList.add('is-ok');
     } else if (a.status === 'error') {
@@ -2290,14 +2372,17 @@
     var a = state.analysis || { status: 'idle' };
     if (a.status === 'loading') {
       listEl.innerHTML = '<li class="review-cand-empty">分析中…</li>';
+      var loadingTotal = byId('review-cand-total'); if (loadingTotal) loadingTotal.textContent = '行棋方胜率';
       return;
     }
     if (a.status === 'error') {
       listEl.innerHTML = '<li class="review-cand-empty">分析不可用</li>';
+      var errTotal = byId('review-cand-total'); if (errTotal) errTotal.textContent = '行棋方胜率';
       return;
     }
     if (a.status !== 'ok') {
       listEl.innerHTML = '<li class="review-cand-empty">等待分析。</li>';
+      var idleTotal = byId('review-cand-total'); if (idleTotal) idleTotal.textContent = '行棋方胜率';
       return;
     }
     if (!Array.isArray(a.candidates) || !a.candidates.length) {
@@ -2305,15 +2390,17 @@
       return;
     }
     var html = '';
+    var totalEl = byId('review-cand-total');
+    if (totalEl) totalEl.textContent = '行棋方胜率 · 本轮总计算 ' + formatCount(a.visits || 0) + ' 次';
     for (var i = 0; i < a.candidates.length; i++) {
       var c = a.candidates[i];
       var pct = (clamp(c.winrate, 0, 1) * 100).toFixed(1);
       html +=
-        '<li class="review-candidate-row" data-rank="' + c.rank + '" data-move="' + esc(c.move) + '">' +
-        '<span class="review-cand-rank" style="background-color:' + candidateColor(c.alpha) + '">' + c.rank + '</span>' +
+        '<li class="review-candidate-row" data-rank="' + c.rank + '" data-move="' + esc(c.move) + '" data-winrate="' + c.winrate.toFixed(4) + '" data-visits="' + c.visits + '">' +
+        '<span class="review-cand-dot" style="background-color:' + candidateColor(c.alpha) + '" aria-hidden="true"></span>' +
         '<span class="review-cand-move">' + esc(c.move) + '</span>' +
         '<span class="review-cand-wr">' + pct + '%</span>' +
-        '<span class="review-cand-visits">' + formatCount(c.visits) + '</span>' +
+        '<span class="review-cand-visits">' + formatCount(c.visits) + ' 次</span>' +
         '</li>';
     }
     listEl.innerHTML = html;
@@ -2497,7 +2584,8 @@
       });
     }
     list.sort(function (a, b) {
-      return (b.visits - a.visits) || (a.order - b.order);
+      // v0.7.2 修订：按胜率从高到低列出每个候选点；计算次数（visits）单列展示，不再把“优先级/序号”当主信息。
+      return (b.winrate - a.winrate) || (b.visits - a.visits) || (a.order - b.order);
     });
     list = list.slice(0, MAX_CANDIDATES);
     var minWr = 1;

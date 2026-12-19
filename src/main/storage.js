@@ -50,9 +50,8 @@ const HANDICAP_COUNTS = new Set([2, 3, 4, 5]);
 const PROVIDERS = new Set(['deepseek', 'custom']);
 const THEMES = new Set(['classic', 'woodstone', 'cartoon', 'subdued', 'baduktv', 'happy-stones']);
 const BACKGROUNDS = new Set(['golden-bay', 'morning-sails', 'rainy-bay', 'moon-lighthouse', 'quiet-dojo', 'lotus-garden', 'snow-fireplace', 'cloud-cafe']);
-const WINDOW_MODES = new Set(['window', 'fullscreen', 'frameless']);
+const WINDOW_MODES = new Set(['window', 'fullscreen']);
 const RESOLUTIONS = new Set(['1360x860', '1280x720', '1600x900', '1920x1080']);
-const COORDINATE_STYLES = new Set(['numeric', 'letter', 'hanzi']);
 const CAPTURE_MODES = new Set(['normal', 'capture3', 'capture5']);
 const RECORD_SOURCES = new Set(['game', 'review', 'import']);
 const RECORD_SIZES = new Set([9, 13, 19]);
@@ -356,6 +355,8 @@ class Store {
       case 'background':
         return typeof value === 'string' && BACKGROUNDS.has(value) ? value : undefined;
       case 'windowMode':
+        // v0.7.2：移除「无边框」选项；旧版 frameless 自动迁移为普通窗口。
+        if (value === 'frameless') return 'window';
         return typeof value === 'string' && WINDOW_MODES.has(value) ? value : undefined;
       case 'resolution':
         return typeof value === 'string' && RESOLUTIONS.has(value) ? value : undefined;
@@ -365,7 +366,8 @@ class Store {
         return label || undefined;
       }
       case 'coordinateStyle':
-        return typeof value === 'string' && COORDINATE_STYLES.has(value) ? value : undefined;
+        // v0.7.2：坐标一律字母 + 数字，不再持久化其他坐标类型。
+        return 'letter';
       case 'captureMode':
         return typeof value === 'string' && CAPTURE_MODES.has(value) ? value : undefined;
       default:

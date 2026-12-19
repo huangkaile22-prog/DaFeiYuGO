@@ -5,6 +5,160 @@
 
 ---
 
+## v0.7.2 审核修订 6 — 2026-12-19 中午（用户纠正：“没让你改界面啊，只是让你改形势判断的效果，恢复之前的界面”）
+
+> 修订 5 把「形势判断」小窗整个换成了 LizzieYzy Next 的橄榄绿大窗（黑白圆点、表格、关闭判断/自动判断/数子模式/设置按钮），超出用户要求。用户明确只让改**形势判断的效果**、恢复**之前的界面**。本轮 **撤销 rev5 的窗口/按钮/交互界面改动，恢复 rev4 的宣纸色可拖动小窗与原行为**；只保留 LizzieYzy Next 经典形势判断的**效果**（阈值 0.4 / 四邻过滤 / 死子归对方 / 数目模式盘面领先与领地·死子·差值，棋盘实心方块归属图）。**仍未 commit/push/tag/Release。**
+
+### 恢复的界面/行为（回到 rev4）
+- 对局 `#analysis-panel`、复盘 `#review-analysis-panel` 恢复旧版样式：宣纸底、朱砂左边、深色标题栏「形势判断」+ ×、拖拽、正文 `<p>` 两行 + 小字说明；删除 `.analysis-panel.estimate-mode` 橄榄绿主题、`.estimate-table` 三行表格、`.estimate-btn` 按钮组、`.estimate-lead-row/.estimate-stone`、`.estimate-settings-note`；`index.html`/复盘 markup 恢复为旧 `<p id="analysis-body|territory|note">`。
+- 删除所有 rev5 新增控件与状态：`关闭判断`、`停止判断/自动判断`、`数子模式/数目模式`、⚙ 设置说明、`estimateAuto`、`estimateArea`、`localStorage['dafeiyu-estimate-area']`、面板按钮事件委托、`panelHtml`。恢复旧关闭方式：再次点「形势判断」/「局势判断」、×、ESC。
+- 恢复旧自动刷新行为：对局/复盘小窗开着时落子/摆子/AI 应手后自动重算（落子瞬间显示「盘面已变化，正在重新判断…」）；不再有“自动判断/停止判断”单次模式。复盘切手/导航仍按旧版先关闭小窗（撤销 rev5 在 auto 下自动重开的改动）。
+- 默认只显示**数目模式**（领地/死子/差值）；数子模式公式保留在 `go-estimate.js` 纯函数与单测（作为原版规则校验），**界面不再提供切换**。
+
+### 保留的“效果”（rev5 的算法/方块）
+- 规则不变：`go-estimate.js` 阈值 0.4、四邻过滤（盘内存在邻点全同向）、死子归对方；数目模式 `allBlackCounts=黑领地+黑提白+白死子`、`allWhiteCounts=白领地+白提黑+黑死子`、`lead=|差|`，**不含贴目**；19 路仅黑一子轮白 → **黑 盘面领先:0目**、领地/死子/差值全 0、0 方块；满盘 9 路测试局面 → 黑 盘面领先:1–3目、领地 6/5 或 6/3、实心方块 9–10。
+- 棋盘归属图不变：`.board-ownership .ownership-square--b/w`（对局）/`.review-estimate-square--b/w`（复盘）——不透明实心方块、半格、无圆角；对局 `z-index:4` 盖棋子；复盘 `z-index:3` 盖棋子、低于圆形候选 `z-index:5`。
+- **旧小窗的两行正文＝新效果数值**：
+  · 第一行（`#analysis-body` / `#review-analysis-body`）：`黑 盘面领先:0目`（`DafeiyuEstimate.leadText`）；
+  · 第二行（`#analysis-territory` / `#review-analysis-territory`）：`领地：黑 0 / 白 0 · 死子：黑 0 / 白 0 · 差值：黑 0 / 白 0`（`rowsText`；`rowsHtml` 给每段包 `.estimate-detail-part` 的 `nowrap`，避免把“差值”拆行，`textContent` 仍与 `rowsText` 完全一致）；
+  · 小字（`#analysis-note` / `#review-analysis-note`）：`LizzieYzy Next 同款形势判断（阈值 0.4 · 四邻过滤 · 死子归对方）· N 路 · 当前轮到黑/白棋 · 盘面领先不含贴目；实心方块=归属地/对方死子（实时估算，仅供参考）`。
+- `局势判断` 不变（旧小窗只显示双方胜率）；不显示贴目/scoreLead/盘面分差；不恢复小圆点、`territoryStats`、`go-territory.js`。
+
+### 与 LizzieYzy Next 的差别（沿用 rev5 的如实说明）
+- 归属用现有主 KataGo ownership（260 visits），未另起独立 `kata-raw-nn 0`/Zen7 形势引擎；没有原版“选择形势判断引擎/阈值”的设置（界面已恢复为旧版，更不会新增设置窗）；数值可能与原生 raw-net 略有差异，算法/两模式公式/实心方块/盘面领先一致。
+
+### 验证（详见交付说明与 `test-results/v072-rev6-*`）
+- 单测 **186/186**（rev5 的 `backend-v072-rev5.test.js` 更新为 `leadText/rowsText/rowsHtml` 与旧两行文本断言；rev2/v072 契约改为“旧界面＋新效果”；无 `panelHtml`）。
+- 资产 **184** 项。
+- e2e **325/325、59 图**（`v072-rev6-dev2`、`v072-rev6-pack-run1`、`v072-rev6-installed-run1`、`v072-rev6-launcher-run1` 全部通过）：新增/更新断言——旧 `analysis-panel`/`study-analysis-panel` 类、宣纸色非橄榄绿、仅 ×、0 额外按钮、0 表格、无 `#estimate-lead`/`estimate-mode`；正文=盘面领先、第二行=领地/死子/差值、实心方块数量/不透明/无圆角/层级；满盘 9 路旧小窗+方块；空盘/单黑子旧小窗全 0；局势判断/关闭/拖动/ESC/AI 思考自动刷新回归。
+- **rev6 重新打包/覆盖安装（最终值）**：便携目录 93 文件 / 444,046,181 B；核心 `050A16A9…B3C1`（186,416,128 B）、asar `603191C8…0457`（136,511,655 B）、启动器 `858B5773…9E7C`；setup **184,367,445 B** `8DA7BBF7…C303`、zip **231,338,062 B** `14181967…A791`、update **416 B** `59F3BF04…138B`（内嵌 setup hash 一致，notes 97 字）；静默覆盖安装成功，安装后 94 文件 / 444,213,314 B，核心/asar/启动器与便携目录一致，卸载登记 `大肥鱼GO | 0.7.2`；用户数据 6 文件安装前后一致；审查截图 11 张/审查说明/交付说明更新为第六次交审。**仍未 commit/push/tag/Release。**
+
+## v0.7.2 审核修订 5 — 2026-12-19 上午（按用户要求：形势判断与 LizzieYzy Next 一模一样；恢复方块归属图 + 形势判断窗）
+
+> 用户反馈：“我要和 LizzieYzy Next 一模一样的形势判断”（此前：“形势判断怎么还换形状了，不要换形状，恢复之前的样式”“棋盘上就一个黑棋，为什么会白棋领先0.9目，修复”）。本轮按 **LizzieYzy Next `next-2026-06-13.3`** 的经典「形势判断」（`KataEstimate` / `EstimateResults` / `BoardRenderer.drawEstimateImage`）重新实现算法、归属图样式与小窗；撤销修订 2–4 的小圆点 + scoreLead/贴目口径。**仍未 commit/push/tag/Release，等人工审查批准。**
+
+### 参考与结论
+- 参考源码：`test-results/lizzieyzy-ref-0613/KataEstimate.java`、`EstimateResults.java`、`SetEstimateParam.java`、`BoardRenderer_0613.java`（从 `wimi321/lizzieyzy-next` 的 `next-2026-06-13.3` 只读研究提取，GPL 参考，**未复制代码/素材**）；参考截图 `test-results/lizzieyzy-next-territory.webp`（Kenming 博客）。
+- 用户所指是 **经典「形势判断」**：独立小窗 + 棋盘实心方块归属图（**不是** 新版「Kata形势」ownership 半透明热力图）。本轮实现经典版；如用户实际要热力图，按研究记录可另切 `Kata形势` 样式。
+- **单黑子为什么以前白领先 0.9**：那是主分析引擎 `scoreLead`（含贴目）的胜率/目差信息；LizzieYzy 经典形势判断是 **不含贴目的盘面领地估算**。新算法下 19 路仅黑 Q16、轮白、260 visits：阈值 0.4 + 四邻过滤无确定领地/死子 → **黑 盘面领先:0目**（0 方块）；数子模式 → **黑 盘面领先:0.5子(0目)**（活子 1/0、合计 1/0）。不再出现“一个黑子白领先 0.9 目”。底部胜率/目差仍是主引擎信息，属「局势判断」体系，二者独立。
+
+### 算法（`src/renderer/go-estimate.js`，新文件，纯函数可单测）
+1. ownership 行棋方视角 → 黑正白负；阈值 **0.4**（`|v|<0.4` 未定→0）。
+2. 空点：上下左右四邻（仅盘内存在；角 2、边 3）全部严格同向才算该方领地，否则 0。
+3. 死子：黑子处归属<0 → 黑死子，归白（计白领地并盖白方块）；白子处归属>0 → 白死子，归黑（盖黑方块）；己方活子不盖。
+4. 数目模式（默认）：`allBlackCounts = 黑领地 + 黑提白子 + 白死子`；`allWhiteCounts = 白领地 + 白提黑子 + 黑死子`；`lead = |allBlackCounts - allWhiteCounts|`，显示 `黑/白 盘面领先:N目`（**不含贴目**）；行：`领地 / 死子 / 差值`（死子=己方死子+己方被提；差值=领地−死子）。
+5. 数子模式：`allBlackAreas = 黑活子 + 黑领地`；`allWhiteAreas = 白活子 + 白领地`；`lead = |差|/2` 子；`isBlackToPlay` 时括号目数 = 差，否则按原公式 `blackLeads = B>=W && B-(W+1)>=0` 并算括号目数；行：`领地 / 活子 / 合计`；显示 `X子(Y目)`（例：单黑子轮白 → `黑 盘面领先:0.5子(0目)`）。
+6. 空盘/无归属 → 全 0（`黑 盘面领先:0目`、领地/死子/差值 0/0、0 方块），不改用旧“空棋盘·暂无归属”短路。
+
+### UI / 交互
+- **棋盘**：`#board-ownership` 画 `.ownership-square--b/w`：不透明实心方块（宽高=半格 `calc(var(--cell)*0.5)`，无圆角/无透明度），`z-index:4` 盖在棋子上层；只在 `render!=0`（领地空点/对方死子）出现。复盘 `.review-estimate-square--b/w` 在 `.review-point` 内（`z-index:3`，棋子上、圆形候选 `z-index:5` 下）。删除 `.ownership-dot*` / `.review-own-dot*`。
+- **小窗**：橄榄绿 `.analysis-panel.estimate-mode`（宽 262px）；标题「形势判断」；黑/白圆点 + `#estimate-lead`；三行 `.estimate-table`；按钮「关闭判断」「停止判断/自动判断」「数子模式/数目模式」+ ⚙（切换 `#estimate-settings-note`：阈值 0.4 / 四邻 / 死子 / 两模式说明）。对局 `#analysis-*` 与复盘 `#review-analysis-*` 同构（`DafeiyuEstimate.panelHtml` 生成）。`#btn-analysis-close` / `#review-analysis-close`、`关闭判断`、再次点 `形势判断`、Esc 均可关；可拖动。
+- **自动判断默认开启**（保留既有验收：“窗开着时落子自动刷新、AI 思考期间可用”）：显示「停止判断」；点击后切「自动判断」单次模式（盘面变化即收起；复盘切手/摆子也不再自动重算）；再点恢复并重算。复盘导航/摆子/撤销在 auto 下会自动重新请求；`keepOpen` 参数避免“同类型按钮再次点击=关闭”的切换。
+- **数子模式**切换重算并持久化 `localStorage['dafeiyu-estimate-area']`（默认 false=数目模式）。**与 LizzieYzy Next 的差别**：数据用现有主 KataGo ownership（260 visits），不另起 `kata-raw-nn 0`/Zen7 形势引擎（无独立“形势判断引擎”设置对话框）；规则/样式/按钮相同，具体归属与原版 raw-net 可能略有差异。
+- `局势判断` 保持原胜率文字（`黑棋胜率 x% · 白棋胜率 y%`），不带方块/表格/按钮；与形势判断互斥。空盘/单子结果见上。
+- 顺带：`getState()` 增 `estimateSquares`、`estimate`（lead/rows/点数/死子/合计…）、`estimateAuto/estimateArea`；不再暴露 `ownershipDots` 与 `territoryStats`。
+- 仍无 `go-territory.js`、`territoryStats`、旧小圆点/贴目/scoreLead 形势判断文本；保留圆形候选+胜率/计算次数、死活题书桌、气泡、音频、更新弹窗、滚轮/ESC 等全部既有功能。
+
+### 验证（详见交付说明与 `test-results/v072-rev5-*`）
+- 单测 **186/186**（新增 `test/unit/backend-v072-rev5.test.js` 5 条：阈值/四邻、行棋方符号、死子+数目模式、数子模式+原公式+空盘、面板结构）；资产 **184** 项不变。
+- e2e **328/328、61 图**：`v072-rev5-dev*`、`v072-rev5-pack-run1`、`v072-rev5-installed-run1`、`v072-rev5-launcher-run1`（dev 通过后重打最终包）。
+- **rev5 重新打包/覆盖安装（最终值）**：便携目录 93 文件 / 444,059,451 B；核心 `DF2FA3D2…F8E3`（186,416,128 B）、asar `16E6D85C…865E`（136,524,925 B）、启动器 `921BFF6C…54C0`；setup **184,309,646 B** `65824B6B…E669`、zip **231,339,730 B** `EB8DFB8C…D9D4`、update **437 B** `A9BB0D0C…38DD`（内嵌 setup hash 一致，notes 111 字）；静默覆盖安装成功，安装后 94 文件 / 444,226,584 B，核心/asar/启动器与便携目录一致，卸载登记 `大肥鱼GO | 0.7.2`；用户数据 6 文件安装前后一致；e2e `v072-rev5-dev5`、`pack-run1`、`installed-run1`、`launcher-run1` 全过（328/328、61 图）。**仍未 commit/push/tag/Release。**
+
+## v0.7.2 审核修订 4 — 2026-12-19 11:15（写清贴目口径 + 盘面分差；不改 KataGo 判定；候选圆形保留）
+
+> 用户反馈：截图 19 路仅一黑子 Q16、轮白、黑贴 7.5，形势判断显示「白棋领先约 0.9 目」——“为什么会白棋领先0.9目，修复，就按原来katago的判断就行了，0.7版本的”。本轮**没有翻转/篡改引擎判定**（探查证明 KataGo 原值就是白领先0.9；v0.7.1 同公式同结果），而是把含贴目/未计贴目口径写清：领先行标明含贴目，第二行显示盘面分差（未计贴目）= scoreLead + 贴目，并写明当前轮到谁。**仍未 commit/push。**
+
+### 核实证据（不改引擎）
+- 直接探针（19 路仅黑 Q16、轮白、komi 7.5、260 visits）：`currentPlayer=W, winrate=0.5397, scoreLead=+0.857`（行棋方白视角）→ 白领先约0.86目；候选点 54% 同为白胜率。komi=0 同盘面：`winrate=0.2241, scoreLead=-5.777` → 黑领先约5.8目。空盘轮黑 komi 7.5：`scoreLead=-0.68`。→ 一颗黑子盘面约值6目，小于7.5贴目，含贴目后白反超0.9目。
+- v0.7.1 同公式 `cp==='B'?scoreLead:-scoreLead`、同 `reportAnalysisWinratesAs=SIDETOMOVE`；v0.7.1 原始截图 `test-results/v071-dev-run6/shots/27-review-position.png`：单黑子 Q16、黑47%/白53%、白领先约0.8目、候选46.9%（黑方行棋），并额外显示 localScore 摊派的「黑方约3.3目·白方约4.2目（含贴目7.5目）」；单黑子时该行会变 183.8/184.7，不恢复。
+
+### 改动
+- `app.js` position 分支：body 统一带 `（含贴目 K 目）`；计算 `boardLead = blackLead + Number(g.komi)`（黑视角）；`#analysis-territory` 重新显示 `盘面分差（未计贴目）：黑棋领先约 6.6 目` / 白领先 / 双方持平；note 含 `当前轮到黑/白棋`、`领先取引擎 scoreLead（含贴目 K 目）`、`盘面分差 = scoreLead + 贴目（估算）`；`state.analysis` 增 `boardLead`（与 blackLead 同四舍五入 0.1）。空盘短路仍为「空棋盘 · 暂无归属可判断」「黑方 0 目 · 白方 7.5 目（仅贴目）」且不画点。
+- `study.js` 复盘 position 同样改：body 含贴目、`#review-analysis-territory` 显示盘面分差、note 含当前轮到与换算说明；空盘不变。
+- 不改：小圆点/KataGo ownership 直接读取、候选圆形+胜率%、书内 UI、气泡、音频等；不恢复旧版“黑方约X目·白方约Y目”自算行（`黑方约/白方约` 断言不存在）。
+- 测试：`backend-v072.test.js`/`backend-v072-rev2.test.js` 增加含贴目/盘面分差/boardLead/当前轮到断言；e2e game 断言领先含贴目+盘面分差+boardLead=blackLead+komi；one-stone 复盘显式断言 `白棋领先约0.9（含贴目7.5）`、`盘面分差（未计贴目）：黑棋领先约6.6`、两者之和=7.5；+3 项 → e2e **307/307**。单测 **181/181**；资产 **184**。
+
+### 验证（修订 4）
+- 单测 181/181（`v072-rev4-unit1.log`）；资产 184；e2e **307/307、58 图**（dev `v072-rev4-dev1`、pack `v072-rev4-pack-run1`、installed `v072-rev4-installed-run1`、launcher `v072-rev4-launcher-run1` 均 ALL 307 CHECKS PASSED）。
+- 交付：93 文件 / 444,024,112 B；核心 `114CA802…856D`、asar `0F453176…C751`（136,489,586 B）、启动器 `3CAD9B31…F7BD`；setup 184,245,671 B `6925E8DE…A07A`、zip 231,332,131 B `A647C39B…D3F1`、update 553 B `811CD2AE…C4C1`（notes 164 字）。安装后 94 文件 / 444,191,245 B、核心 0.7.2.0、asar 一致；用户数据 6 文件安装前后一致；截图 10 张换 rev4；审查说明/交付说明改为第四次交审。**Git 仍 156e889；未提交/未推送/未发布。**
+
+---
+
+## v0.7.2 审核修订 3 — 2026-12-19 上午（恢复之前的小圆点 + 直接采用 KataGo 形势判断；复盘候选保持圆形）
+
+> 用户晨间验收反馈：①“形势判断怎么还换形状了，不要换形状啊，恢复之前的样式，恢复 KataGo 直接给的形式判断”；②“复盘哪里的候选点要圆形的”。本轮据此撤销上轮 Lizzie 系归属地色块/死子/数子法，恢复首轮的小圆点与直接读取；不改动书内 UI、气泡、音频等已验证修订。**仍按规则未 commit / push，待用户验收批准。**
+
+### 改动
+- **删除自算模块**：删除 `src/renderer/go-territory.js` 并从 `index.html` 移除脚本；`app.js`/`study.js` 移除 `territoryStats`、`evaluateOwnershipTerritory`/`evaluateReviewTerritory`、`.ownership-tile/.ownership-dead/.review-territory/.review-dead-mark` 渲染与状态。
+- **恢复之前的小圆点**：`app.js` 恢复 `normalizeOwnership` / `ownershipConfidenceValue` / `renderOwnership(ownership,g,stdev)`（`.ownership-dot--b/--w`，`--cell*0.34`、透明度/缩放随 |ownership|、`board-ownership` z-index 回 2）；`study.js` 恢复 `normalizeReviewOwnership` / `reviewOwnershipValue` 与 `.review-own-dot--b/--w`；`styles.css`/`study.css` 恢复原圆点样式规则、删除色块/死子规则。沿用之前的高置信+邻接去噪：`|v|≥0.28`、stdev≤0.24、`|v|≥1.35×stdev`、8 邻域支撑；空棋盘不画点、不请求（`boardHasStones`/`reviewBoardHasStones` 短路）。
+- **直接采用 KataGo 形势判断**：`requestAnalysis`/`requestReviewAnalysis` 的 position 分支只取引擎直接输出：`scoreLead`（按 currentPlayer 转黑方视角）→ `黑棋领先约 X 目 / 白棋领先约 X 目 / 双方持平`；`ownership` → 小圆点。**不再用 `localScore` 或自算归属给“黑方 X 目 · 白方 Y 目”**（非空盘 `#analysis-territory`/`#review-analysis-territory` 隐藏、清空）；空盘仍显示「空棋盘 · 暂无归属可判断」「黑方 0 目 · 白方 7.5 目（仅贴目）」；note 写明「KataGo 直接形势判断 · 领先目数直接取引擎 scoreLead；ownership 已按行棋方校正黑白，只显示有把握的归属小圆点」。position `maxVisits` 仍 260（归属更稳），situation 120；不再请求/使用 `ownershipStdev` 之外的任何自算量。
+- **复盘候选点恢复圆形**：`.review-candidate` 改为宽高相等（`clamp(26px,3.1vmin,40px)`、`aspect-ratio:1/1`、`border-radius:50%`），圆内仍显示该点胜率百分比（如 `47%`）；候选列表「落点 / 胜率 / 计算次数」、按胜率降序、总计算次数均保留；`data-rank/data-winrate/data-visits` 保留供测试。
+- **测试/文档**：`backend-v072-rev2.test.js` 重写为 4 项（直接小圆点/圆形候选/音频/UI，删除归属图单测），单测 **181/181**；`backend-v072.test.js` 更新契约（无 go-territory、无 territoryStats、有 `.ownership-dot`/` KataGo 直接形势判断`、候选圆形 CSS）；e2e 恢复 `.ownership-dot`/`.review-own-dot` 断言与 one-stone 黑色归属点断言，新增候选圆形计算样式断言；README/CHANGELOG/CONTRACT/ARCH 与截图/交付物待重跑后更新。首轮小圆点样式截图恢复参考：`test-results/v072-dev-final/shots/09-analysis-position.png`。
+
+### 验证（修订 3，2026-12-19 上午）
+- 单测 **181/181**（`test-results/v072-rev3-unit1.log`）；资产自检 **184** 项（`v072-rev3-assets.log`）；真实 Electron e2e **304/304、58 图**：开发版 `v072-rev3-dev1/`、打包核心 `v072-rev3-pack-run1/`、安装后 `v072-rev3-installed-run1/`、安装版启动器 `v072-rev3-launcher-run1/` 全部 ALL 304 CHECKS PASSED。
+- 重新打包/覆盖安装：`dist-v072r3` → 交付 93 文件 / 444,020,497 B；核心 `AC053B22…F92A`（186,416,128 B）、asar `CFDE6E21…1F0C`（136,485,971 B）、启动器 `2171DB1C…AAC7`（131,072 B）；setup 184,270,612 B `3BA42AF4…8F55`、zip 231,330,983 B `1DA387E1…E789`、update 599 B `8B6F8E64…D9C1`（notes 170 字）。安装后 94 文件 / 444,187,630 B；核心 0.7.2.0、asar 一致；用户数据 6 文件安装前后一致（保留今晨正常使用变化：records.json/settings.json；`v072-rev3-userdata-before/after-hashes.txt`）；旧版安装时未运行（0 进程）；卸载登记 `大肥鱼GO | 0.7.2`。审查截图 10 张已换为 rev3；审查说明/交付说明已重写为第三次交审；**Git 仍为 `156e889`，未提交/未推送/未发布**。
+
+---
+
+## v0.7.2 审核修订 — 2026-12-19（按用户首轮人工审查反馈；仍未 commit / push）
+
+> 首轮 v0.7.2 审查版交付后，用户指出：点进死活题仍显示全部分类侧栏（应只显示所点那一册）、书架书封下重复一行书名、死活题 UI 需重做、形势判断仍有 bug（要求参考对战平台做法）、思考提示音要换、复盘要显示计算次数和每个候选点胜率而不是优先级、去掉对话框背景但保留输入框、落子声延迟/丢失且死活题没有落子与错误提示音。本轮全部按反馈修改并重新交付审查；**仍遵守“批准前不 commit、不 push”**。
+
+### 改动
+- **死活题 UI 重做（`puzzles.js` + `puzzles.css`）**：
+  * 书架：书封上已有题名，删除书封下方重复的 `.puzzle-book-caption` 书名/说明行；题数、题本类型（可判题/含题面/仅题面）、已解数改为压在书封上的角标。
+  * 书内：彻底移除 `.puzzle-cats` 全部分类侧栏、旧 `.puzzle-browser` 和旧三栏；改为「本册书桌」双栏（332px 本册栏 + 答题区）：左侧迷你书封、本册书名/简介/可判类型、已解进度条、本册搜索、短题名目录（去掉重复书名，如“第01题”）、已解勾、页码与「只列出当前这一册」提示；右侧答题区。换书只能回书架再点另一本；`openBook()` 后不会渲染其他册的题目或分类。
+  * 顶部副标题显示当前题本；书内标题显示“本册第 N 题”，`#puzzle-title` 为短题名，完整题名放 `title` 属性。
+- **形势判断重做（新增 `src/renderer/go-territory.js`，对局与复盘共用）**：
+  * 参考 KataGo ownership 地盘图/Lizzie 系规则与点数法：先按 `currentPlayer` 归一黑正白负；阈值 **0.33**（`|v|<0.33` 未定、不画不计）；**同向邻接成片**（空点至少有一个上下左右邻点同向才算地，去孤立幽灵点；实测严格“四邻全同向”+0.4 在稀疏早盘会整盘无地，故改为邻接≥1 并配合 260 visits、阈值 0.33）；**成片连通块必须与己方棋子相邻（8 邻域）**，没有己方棋子的远端归属块不画不计（避免只有白子的角落涂出无根黑地）；**死子**（`|归属|≥0.6` 且 stdev≤0.28）盖对方色块并计入对方；**数子法**黑=活黑子+黑地+白死子、白=活白子+白地+黑死子+贴目、领先=黑-白、未定不计。
+  * 显示从圆点改为内嵌**半透明归属地色块 + 死子盖色块**；对局 `#board-ownership .ownership-tile/.ownership-dead`（z-index 提到棋子之上、pointer-events:none），复盘 `.review-territory/.review-dead-mark`。空棋盘点位短路、不调用/不画。
+  * 不再用 `localScore` 与 engine scoreLead 硬凑双方目数（修掉单子 183.8 目这类错数）；`state.analysis` 增加 `territory` 统计，`getState()` 增加 `territoryStats/ownershipTiles/ownershipDead`；263/260 visits 下 9 路早盘可见成片归属，19 路单子不出现远处幽灵点。
+- **复盘候选点**：棋盘候选标记由序号改为**胜率百分比**（`data-rank` 仅保留兼容，不显示优先级）；候选列表表头改为「落点 / 胜率 / 计算次数」，每行显示 `%` 与 `N 次`，按胜率降序；候选面板与胜率条 meta 都显示「总计算 N 次」；不再出现序号/优先级列。
+- **对话框去背景**：`.dialogue-panel` 去掉深色底/边框/阴影/模糊，聊天气泡直接浮在主题背景上（保留气泡自身样式与可读性描边）；只保留独立胶囊输入框（`.composer` 深色半透明胶囊 + 发送）。空状态、快捷回复、标题/来源 chip 加文字阴影。学棋复盘仍无任何对话框/输入框。
+- **音频可靠性 + 死活题音效（新增 `src/renderer/audio.js`，app/study/puzzles 共用）**：
+  * 旧实现每次 `new Audio(file)`（落子声读盘/解码延迟、密集落子丢声；复盘同类；死活题完全没有音效）。改为预加载 + 每文件多声部池（落子声每色 6 个，启动预载；`preloadManifest` 补全清单；连续落子取空闲声部重叠播放，池耗尽轮转，不静默吞播放）；`play()` 统一管理音量与历史，e2e 可查 `getDebugState/getHistory/clearHistory`。对局、复盘、死活题与 `playVoice` 全部走此引擎（`study` 旧 `new Audio` 主路径移除，保留无引擎时的兜底）。
+  * 死活题：玩家落子与自动应手都播 `stone-black.wav/stone-white.wav`；错着/禁着/已占点播错误提示音（`effects.wrong`=Q版叹气、`effects.wrongMature`=成熟版叹气，按形态选择）；换对手应手也播落子声。
+  * 思考提示音：Q/成熟两套 `thinking` 均改为轻柔单声 `cue-thinking-soft.mp3`（源 `25_按钮_玻璃悬停.mp3`，CC0）；`idle_nudge` 只播 `effects.thinkingCue`，不再叠 `notify` 深按音与 Hmm/Oh/Ah 人声；`voice-m-hmm.mp3` 不再引用并从目录移除（`voice-q-hmm` 仍用于 pout，`voice-q-oh` 仍用于 surprised，`voice-q-ah` 仍用于 pout）。manifest `effects` 增 `thinkingCue/wrong/wrongMature` 共 13 键。
+- **测试**：新增 `test/unit/backend-v072-rev2.test.js`（6 项：归属图阈值/邻接成片/符号与死子/空盘与高方差保护、候选点、音频引擎与死活题音效、UI 静态契约）；更新 `backend-v072.test.js`、`electron-smoke.js` 的书架/书内/候选/归属/音频断言；`check-assets.py` 更新至 13 effects / 两套 thinking 提示音 / 新增提示音与错着音校验（184 项）。
+
+### 验证（修订版，2026-12-19 凌晨）
+- 单测 **183/183**（新增 `backend-v072-rev2.test.js` 6 项；含归属图阈值/邻接/无根块/符号死子/空盘、候选、音频、UI 契约）；资产自检 **184** 项。
+- 真实 Electron e2e **303/303、58 张截图**：开发版 `test-results/v072-rev2-dev6/`；修订版打包核心 `v072-rev2-pack-run1/`；修订版安装后 `v072-rev2-installed-run1/`；安装版启动器 `v072-rev2-launcher-run1/`（均 ALL 303 CHECKS PASSED）。
+- 重新打包：`dist-v072r2` → `deliverables/DaFeiYuGO-0.7.2-win-x64`（93 文件 / 444,031,242 B；核心 `89AC7B66…5C69`、asar `25453B25…5475`（136,496,716 B）、启动器 `B615573B…3D81`）；setup 184,272,557 B / `9BA5309F…263E`；zip 231,334,176 B / `5FBBBCC7…90B2`；update.json 651 B / `51CBC85D…FC14`（notes 170 字）。首轮交付同名文件已被修订版替换。
+- 覆盖安装：先优雅关闭首轮审查版（用户审查期间已改 settings.json 为 `FE270F…`，保留），静默安装修订版 → 94 文件 / 444,198,375 B；核心 0.7.2.0 / asar 与修订交付一致；用户数据 6 文件修订版安装前后哈希逐一相同（`v072-rev2-userdata-before/after-hashes.txt`）；卸载登记 `大肥鱼GO | 0.7.2`。
+- KataGo/DeepSeek 冒烟首轮 PASS（本轮引擎查询仅把 position 的 maxVisits 提到 260，归属已在 e2e 的真实 KataGo 中反复验证）；资产 184。人工审查入口与限制见修订版审查说明/交付说明。
+- Git：仍为 `156e889`；未 commit、未 push、未打 tag、未发布 Release。
+
+---
+
+## v0.7.2 — 2026-12-18（人工审查版：9 项修改；按用户新规则暂不 commit / push）
+
+### 需求与交付状态
+- 用户 9 项要求：①启动自动检查更新+右下角提醒（一键更新/不再显示/关闭）②旧女性音效与合成按键音换成 `下棋音效网页版/audio` 合适素材（落子声不换）③死活题先显示带题名的书本封面，点进书内题目+随机一题 ④复盘滚轮切上下手 ⑤学棋界面 ESC 返回 ⑥移除坐标类型选项统一字母+数字 ⑦移除无边框窗口选项 ⑧修复形势判断黑白反转/幽灵点/空盘给黑势力 ⑨判断窗再点关闭、思考时可用、落子后重新判断。
+- 新规则：**每次成品先不提交，待用户人工审查应用并批准后才 git push**。因此 v0.7.2 目前仅在工作区与 `deliverables/`，**没有新 commit、没有 push、没有新 tag/Release**；已在本机 v0.7.2 安装版上交付人工审查。
+
+### 改动
+- **更新提醒**：主进程启动 300ms 后自动检查；渲染层新增右下角 `#update-popup`（版本、说明、进度、错误、一键更新/不再显示/×）。`close` 只记本次会话已关闭；`不再显示` 写 localStorage `dafeiyu.update.ignoredVersion`，同版本不再弹、新版本仍弹；一键更新下载并校验完成后自动调用安装。新增 `debugSetApiForTest` / `debugResetApiForTest` / `debugClearIgnoredUpdateForTest` 仅用于 e2e（不访问网络/不真安装）。
+- **音频**：删除旧 8 个女性语音与 5 个合成按键/流程 WAV，新增 17 个 CC0 语音 MP3（`voices` Q 版 / `voicesMature` 成熟版各 8 键）和 5 个 CC0 按钮 MP3；`playVoice()` 按 `state.form` 选套。落子声保留未改，`capture/win/lose` 保留。`check-assets.py` 声音检查升级为 MP3+保留 WAV 混合校验；新增 `ATTRIBUTION-v0.7.2.md`，重写 `assets/sounds/README.md` 并给旧 `ATTRIBUTION-v0.3.md` 加历史说明。
+- **死活题书架**：`puzzles.js` 新增 `view='books'`、`BOOK_META`、`renderBookshelf()`、`showBookshelf()`、`openBook()`、`randomPuzzle()`；书封用 `assets/tsumego/book-cover.png`（用户图一裁透明边），每本写题本名；19 本/4 组；「随机一题」从 `answerType!=='none'` 的题中抽；书中返回/ESC 先回书架；以后再次进入仍先书架。原三栏书内界面与多手判题逻辑保留。
+- **复盘滚轮**：`study.js` 的 `#review-board` 增加 `wheel`（`passive:false`）监听，上滚 `prev`、下滚 `next`，140ms 防抖；手动判断窗在切手时仍按原逻辑关闭。
+- **学棋 ESC**：`learn.js` 新增捕获阶段 `onDocKeydown`：教程列表→hub、hub→退出到标题；课程对局时 learn-root 隐藏不拦截，由 app.js 原 ESC 处理。
+- **设置精简**：删除 index.html 坐标类型字段与无边框按钮；`storage.js` 将 `coordinateStyle` 恒定归一 `letter`、`frameless→window`，窗口模式集合去掉 frameless；`applySettingsToState`/主进程窗口配置同步；旧的 `Lessons` 坐标格式化函数保留仅作向后兼容与单测。
+- **形势判断修复（对局+复盘）**：新增 `normalizeOwnership` / `normalizeReviewOwnership` 用 `root.currentPlayer` 将 KataGo 行棋方视角转为黑正白负；`katago.js` query 增加 `includeOwnershipStdev=true`；`ownershipConfidenceValue`/`reviewOwnershipValue` 做 `|v|≥0.28`、stdev≤0.24、`|v|≥1.35×stdev` 与邻接支持过滤，空棋盘不画点并显示「空棋盘 · 暂无归属可判断」「黑方 0 目 · 白方贴目」。解决白方行棋时黑白反转、远端幽灵点、空盘噪声角地。
+- **判断窗交互**：`app.js` 以 `analysisSeq`/`analysisType`/`analysisStale` 管理请求；同一按钮再点=关闭（含判断中）；AI 思考不禁用按钮、不清小窗；每次落子（含 AI 应手）后若小窗开着自动重算，过期响应由 seq 丢弃。复盘页同样支持再点关闭/切换并取消在途请求；空盘短路。窗口状态/按钮 `aria-pressed` 同步。
+- **版本/测试**：package/lock/静态画面/运行时默认升至 `0.7.2`；`katago.js` 增加 stdev 查询；新增 `backend-v072.test.js`（5 项），更新旧 storage/katago 断言与 `electron-smoke.js`（新增书架/随机/ESC 双层/滚轮/更新弹窗四态/判断窗切换与思考中自动刷新/设置精简/音频新契约；原断言保留）。`test-results/v072-dev-final` 共 **283 项通过、58 张截图**。
+
+### 验证（2026-12-18/19；全部为本地构建，未触网发布）
+- 单测 **177/177**（`test-results/v072-unit.log`）；真实 KataGo 冒烟 PASS（`v072-katago-smoke.log`）；DeepSeek mock PASS（`v072-deepseek-mock.log`）；资产自检 **180** 项通过（`v072-assets-check.log`）。
+- **开发版 e2e 283/283**：`test-results/v072-dev-final/out.log`（58 图）。真实打包核心 283/283：`v072-pack-run1/`；安装后 283/283：`v072-installed-run1/`；安装版启动器在强制继承 `ELECTRON_RUN_AS_NODE=1` 时 283/283：`v072-launcher-run1/`（验证启动器会清掉该变量后正常拉起核心）。
+- 新增 e2e 覆盖：更新弹窗底部定位/文案/关闭后重弹/不再显示只跳同版/一键更新进度→下载→自动安装（桩）；书架 19 书/4 组/题名/随机只抽可判题/返回与 ESC 两层；复习白方行棋（黑先一手后）只有黑归属点、无孤立幽灵点；空棋盘无点；思考中打开形势判断→AI 后自动刷新；按钮再点关闭；复盘滚轮上下手；学棋列表/首页 ESC 返回；无坐标选项/无边框选项/均仍字母数字。
+- **真实升级**：本机已安装 v0.7.1（94 文件、核心 0.7.1.0）→ 静默运行 v0.7.2 安装包 → 94 文件 / 444,156,681 B；核心 0.7.2.0；asar `153E08C6…F990` 与交付目录一致；卸载登记 `大肥鱼GO | 0.7.2`；用户数据 6 文件哈希升级前后一致（`v072-userdata-before-hashes.txt`）。
+- **哈希**：setup `50A0E767164C66E04317EA38C8C9408A2F3C9EF3287DC9844E7EDB0C83AE29D6`（184,334,423 B）；zip `1272EB69C8761692E032FABD5F82142031C25F4B13EC8168CEFBC9DBFC19CDF1`（231,324,142 B，93 条目）；update.json `AE9C1A75F1F7CD9D6F24DECE3AA2E2462072B7AD84AABE762E9949B1401ACAE1`（547 B）；核心 `69F726B994ECEAF8E3134ACBB0B78890BE20D5288AC9C604E46FFBC595D03B45`（186,416,128 B）；asar `153E08C61EF51C81D5CB446683DFBC0BD94126C8000F59966328E81A8A04F990`（136,455,022 B）；启动器 `A08AF98C10B8B54F090D922C0D7B9D73B4D8EE1F6877F99F4B0A31C404621CDB`（131,072 B）；catalog 未变 `4974E66B…5DC5`。
+- **待批准后**：按用户指示执行 git commit / push、`v0.7.2` tag 与 GitHub Release（安装包 zip update.json）并做发布后真实更新检查；当前 **未执行**。
+
+---
+
 ## v0.7.1 — 2026-12-18（死活题完整变化树 / 多手解题 / 无答案题只标注不判题）
 
 ### 用户反馈与定性

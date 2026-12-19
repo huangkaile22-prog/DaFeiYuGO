@@ -2184,24 +2184,18 @@ img.art-missing {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 12px 12px;
-  border-radius: 5px;
-  background: linear-gradient(175deg, rgba(28, 22, 17, 0.94) 0%, rgba(17, 13, 10, 0.96) 100%);
-  background-image: var(--ink-noise), linear-gradient(175deg, rgba(28, 22, 17, 0.94) 0%, rgba(17, 13, 10, 0.96) 100%);
-  border: 1px solid rgba(214, 190, 155, 0.18);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 240, 215, 0.05);
+  /* v0.7.2 修订：去掉整块对话框底色/边框/阴影，聊天气泡直接浮在主题背景上；只保留输入框。 */
+  padding: 10px 4px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
   overflow: hidden;
 }
 
 .dialogue-panel::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 20px;
-  right: 20px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(217, 180, 124, 0.5), transparent);
-  pointer-events: none;
+  display: none;
 }
 
 .dialogue-head {
@@ -2223,7 +2217,8 @@ img.art-missing {
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: #f5ecdc;
+  color: #fff6e6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 4px 14px rgba(0, 0, 0, 0.7);
   white-space: nowrap;
 }
 
@@ -2249,7 +2244,8 @@ img.art-missing {
   padding: 0;
   border: none;
   background: none;
-  color: rgba(232, 214, 186, 0.55);
+  color: rgba(255, 244, 224, 0.68);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
   font-size: 11px;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -2308,11 +2304,12 @@ img.art-missing {
   margin: 0 3px 3px;
   font-size: 11px;
   letter-spacing: 0.08em;
-  color: rgba(216, 178, 122, 0.72);
+  color: rgba(250, 224, 178, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 .chat-msg--player .chat-name {
-  color: rgba(232, 214, 186, 0.46);
+  color: rgba(255, 240, 220, 0.72);
 }
 
 .bubble {
@@ -2427,17 +2424,24 @@ img.art-missing {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
+  padding: 5px 6px 5px 14px;
+  border: 1px solid rgba(226, 196, 146, 0.24);
+  border-radius: 999px;
+  background: rgba(17, 13, 10, 0.74);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 240, 215, 0.07);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 .chat-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 42px;
-  padding: 0 4px;
+  height: 38px;
+  padding: 0 2px;
   border: none;
-  border-bottom: 1px solid rgba(216, 178, 122, 0.35);
+  border-bottom: 1px solid transparent;
   border-radius: 0;
   background: transparent;
   color: #f4ecdf;
@@ -2452,7 +2456,7 @@ img.art-missing {
 }
 
 .chat-input:focus {
-  border-bottom-color: var(--brass-bright);
+  border-bottom-color: rgba(217, 180, 124, 0.55);
   box-shadow: none;
 }
 
@@ -4799,38 +4803,37 @@ body.is-fullscreen .title-main { padding-top: 12px; }
 .speech-bubble .speech-quote { left: 12px; top: 4px; color: var(--cinnabar); }
 #speech-text { color: #2a2119; font-size: 15.5px; line-height: 1.62; }
 .dialogue-panel {
-  background: linear-gradient(175deg, rgba(20, 15, 12, 0.86) 0%, rgba(12, 9, 7, 0.92) 100%);
-  border-color: rgba(216, 178, 122, 0.18);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32);
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .typing { top: 39px; left: 0; }
 
-/* 形势判断：空点归属小点（黑/白，越深越确定） */
+/* 形势判断（审核修订 5）：LizzieYzy Next 风格——不透明实心方块（边长约半格），画在棋子上层；
+   只有归属地/对方死子的位置才出现方块（判定规则见 go-estimate.js）。 */
 .board-ownership {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 4;
   overflow: hidden;
   pointer-events: none;
 }
-.ownership-dot {
+.ownership-square {
   position: absolute;
   display: block;
-  width: calc(var(--cell) * 0.34);
-  height: calc(var(--cell) * 0.34);
-  border-radius: 50%;
-  transform: translate(-50%, -50%) scale(var(--own-scale, 1));
+  width: calc(var(--cell) * 0.5);
+  height: calc(var(--cell) * 0.5);
+  transform: translate(-50%, -50%);
   pointer-events: none;
 }
-.ownership-dot--b {
-  background: radial-gradient(circle at 34% 28%, #3c3730 0%, #0b0907 72%);
-  box-shadow: 0 0 0 1px rgba(252, 244, 228, 0.34), 0 1px 3px rgba(0, 0, 0, 0.45);
+.ownership-square--b {
+  background: #0b0907;
 }
-.ownership-dot--w {
-  background: radial-gradient(circle at 34% 28%, #fffdf6 0%, #d8cfbd 82%);
-  box-shadow: 0 0 0 1px rgba(40, 28, 16, 0.56), 0 1px 3px rgba(0, 0, 0, 0.32);
+.ownership-square--w {
+  background: #fffdf7;
+  box-shadow: 0 0 0 1px rgba(40, 28, 16, 0.25);
 }
 
 /* ---------- 对局菜单（黑底开屏风格） ---------- */
@@ -5186,6 +5189,8 @@ body.is-fullscreen .game-menu { inset: 0; padding-top: 0; }
   color: var(--ink-900);
 }
 .analysis-territory[hidden] { display: none !important; }
+/* 审核修订 6：旧小窗第二行仍为纯文本，按行内分段换行，避免把“差值”拆开 */
+.estimate-detail-part { white-space: nowrap; }
 .analysis-note {
   margin: 0;
   padding: 6px 13px 10px;
@@ -5863,3 +5868,103 @@ body.is-lesson #speech-text {
 .update-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 108px; }
 .update-actions .st-btn { justify-content: center; }
 .update-actions [hidden] { display: none !important; }
+
+/* ---------- v0.7.2：启动自动检查更新的右下角提醒 ---------- */
+.update-popup {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 430;
+  width: min(380px, calc(100vw - 32px));
+  padding: 18px 20px 14px;
+  border: 1px solid rgba(216, 178, 122, 0.5);
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(168, 55, 42, 0.24) 0%, transparent 55%),
+    linear-gradient(160deg, rgba(37, 29, 22, 0.98), rgba(17, 13, 10, 0.985));
+  color: #f4ebdb;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 244, 218, 0.08);
+  -webkit-app-region: no-drag;
+  animation: updatePopupIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.update-popup[hidden] { display: none !important; }
+.update-popup-close {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #c9b89f;
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+.update-popup-close:hover, .update-popup-close:focus-visible { background: rgba(255, 244, 218, 0.1); color: #fff7e8; outline: none; }
+.update-popup-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+  color: #dcb97e;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+.update-popup-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d7664d;
+  box-shadow: 0 0 0 3px rgba(215, 102, 77, 0.18);
+}
+.update-popup-title {
+  margin: 0 28px 6px 0;
+  color: #fff7e8;
+  font-family: var(--font-body, "KaiTi", serif);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.update-popup-title span { color: #e9bb77; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 600; }
+.update-popup-notes {
+  margin: 0 0 12px;
+  max-height: 82px;
+  overflow-y: auto;
+  color: #d9cdbb;
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.update-popup-progress { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; }
+.update-popup-progress[hidden] { display: none; }
+.update-popup-progress-track { flex: 1 1 auto; height: 6px; overflow: hidden; border-radius: 99px; background: rgba(255, 244, 218, 0.13); }
+.update-popup-progress-track span { display: block; width: 0%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #b84836, #e3b06c); transition: width 0.2s ease; }
+#update-popup-progress-text { flex: 0 0 auto; min-width: 38px; color: #e9d9bd; font-family: "Segoe UI", sans-serif; font-size: 11.5px; text-align: right; }
+.update-popup-error { margin: 0 0 10px; color: #ffb4a4; font-size: 12px; line-height: 1.55; }
+.update-popup-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 2px; }
+.update-popup-btn {
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-family: var(--font-body, "KaiTi", serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+.update-popup-btn:active { transform: translateY(1px); }
+.update-popup-btn:disabled { opacity: 0.62; cursor: default; }
+.update-popup-btn--primary { background: linear-gradient(180deg, #bd4b38, #9c3326); color: #fff7e9; border-color: rgba(255, 219, 171, 0.28); box-shadow: 0 3px 12px rgba(130, 39, 28, 0.35); }
+.update-popup-btn--primary:hover:not(:disabled) { background: linear-gradient(180deg, #cb5742, #a73a2b); }
+.update-popup-btn--quiet { background: transparent; color: #d4c3aa; border-color: rgba(216, 178, 122, 0.28); }
+.update-popup-btn--quiet:hover:not(:disabled) { background: rgba(255, 244, 218, 0.08); color: #fff3df; }
+.update-popup-hint { margin: 9px 0 0; color: #9f917f; font-size: 11px; line-height: 1.5; }
+@keyframes updatePopupIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}

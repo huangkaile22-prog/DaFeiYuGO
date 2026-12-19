@@ -419,7 +419,8 @@ function getWindowConfig() {
   } catch {
     settings = {};
   }
-  const windowMode = ['window', 'fullscreen', 'frameless'].includes(settings.windowMode) ? settings.windowMode : 'fullscreen';
+  // v0.7.2：仅保留窗口/全屏；无边框选项已移除，旧值按窗口处理。
+  const windowMode = settings.windowMode === 'window' || settings.windowMode === 'frameless' ? 'window' : 'fullscreen';
   const [width, height] = RESOLUTIONS[settings.resolution] || RESOLUTIONS['1360x860'];
   // v0.3：所有窗口模式都用应用自绘标题栏（不再显示 Windows 原生顶栏）。
   return { windowMode, width, height, framed: false };
@@ -936,7 +937,8 @@ if (!gotLock) {
     startEngineInBackground();
     startMetricsLogging();
     if (!isSmoke) {
-      const timer = setTimeout(() => { checkForUpdates(true).catch(() => {}); }, 4000);
+      // v0.7.2：每次启动直接自动检查最新正式版（右下角提醒由渲染层展示）。
+      const timer = setTimeout(() => { checkForUpdates(true).catch(() => {}); }, 300);
       if (timer && typeof timer.unref === 'function') timer.unref();
     }
     app.on('activate', () => {

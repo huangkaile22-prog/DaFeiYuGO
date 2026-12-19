@@ -674,7 +674,11 @@ class KataGoEngine extends EventEmitter {
     };
     if (initialStones.length) query.initialStones = initialStones;
     if (req.initialPlayer === 'B' || req.initialPlayer === 'W') query.initialPlayer = req.initialPlayer;
-    if (options.includeOwnership) query.includeOwnership = true;
+    if (options.includeOwnership) {
+      query.includeOwnership = true;
+      // 归属小点需要置信度过滤：让 KataGo 同回传 ownershipStdev，前端据此抑制噪声/幽灵点。
+      query.includeOwnershipStdev = true;
+    }
     return { size, moves, komi: query.komi, maxVisits, initialStones, query };
   }
 
