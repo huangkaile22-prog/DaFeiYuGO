@@ -10,6 +10,7 @@
 - **修复**：恢复 `大肥鱼GO.exe`（131 KB C# WinExe 启动器，清 `ELECTRON_RUN_AS_NODE` 后启动核心）+ `DafeiyuGo-core.exe`（186 MB Electron 核心）+ `resources` 的完整目录；新增 `scripts/assemble-portable.ps1` 复现组装；`scripts/build-installer.nsi` 保留核心、只清旧 `启动大肥鱼GO.cmd`，`installer-files.js` 用 `${__FILEDIR__}` 定位且脚本保留 UTF-8 BOM；交付物统一 `icacls /setintegritylevel M`。
 - **交付**：setup 231,302,261 B `74B194CB…AE8F3`；zip 231,345,190 B `4AC65C6C…5B26F`；update 442 B `44C1B031…F98E3`；portable 91 文件 / 444,065,180 B（启动器 `BC0CB7CB…691A`、核心 `2B7489…703F2`、asar `6110194F…7CEF`）。
 - **验证**：Medium 下免安装启动器（干净 env 与 `ELECTRON_RUN_AS_NODE=1`）、zip 解压版、`/S` 安装（6 秒，exit 0；安装 92 文件 / 444,231,146 B）及安装后启动/桌面快捷方式启动均成功；未改 `src/`，未跑内容测试；已随 v0.8.0 提交、推送并发布（tag `v0.8.0`）。
+- **发布**：GitHub Release [https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)（id `489112715`，published `2026-12-19T13:30:56Z`）；发布提交 `86d5340`，annotated tag `v0.8.0` → `86d5340`；三资产 digest 与本地一致（setup `74B194CB…AE8F3`、zip `4AC65C6C…5B26F`、update `44C1B031…F98E3`），`releases/latest` 已指向 `v0.8.0`。
 - 完整根因、哈希、验证与重建命令见 `docs/PACKAGING-v0.8.0-FIX.md`。
 
 ## v0.8.0 智能复盘

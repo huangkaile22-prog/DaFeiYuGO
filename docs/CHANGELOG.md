@@ -5,11 +5,15 @@
 
 ---
 
-## v0.8.0 发布记录 — 2026-12-19
+## v0.8.0 发布记录 — 2026-12-19（发布提交 `86d5340`）
 
-- **发布**：[GitHub Release v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)（tag `v0.8.0`，target `main`，name `大肥鱼GO v0.8.0`）。发布提交与 annotated tag 均对应发布提交 `v0.8.0`；已 push `main`、`v0.8.0-dev`（并同步 `v0.7.1-dev` / `v0.7.2-dev`）与 tag。精确 commit / Release id / published 时间与 digest 校验由发布后的 docs commit 补记（tag 不变）。
-- **三资产**：`DaFeiYuGO-0.8.0-setup.exe` 231,302,261 B `74b194cb405e197b450c5fb4504276b0e0187b979440a1894a6e6dabeb5ae8f3`；`DaFeiYuGO-0.8.0-win-x64.zip` 231,345,190 B `4ac65c6c85f5c74a5c0f2ebbc46e97d5e66c3a8fc1f725ef250f82420415b26f`；`update.json` 442 B `44c1b03131d499f3669d32b22e72133374138e8e3b5f2bacd4ec2bb3a00f98e3`（内嵌 setup size / sha256 一致）。
-- **交付**：免安装目录 91 文件 / 444,065,180 B（启动器 `大肥鱼GO.exe` 131,072 B；核心 `DafeiyuGo-core.exe` 186,416,128 B；`resources\app.asar` 136,532,715 B）；`/S` 安装 92 文件 / 444,231,146 B。修复与验证见 `docs/PACKAGING-v0.8.0-FIX.md`。
+- **Git**：发布提交 `86d53404d780ffd9207f708daf656a3225b6009f`（`v0.8.0：智能复盘、KataGo 形势判断与打包安装修复`）；annotated tag `v0.8.0`（tag object `a0f26dcbd1e9f4cdc1173ef2a0825ec1a2eb78af`）→ `86d5340`；已 push `main`、`v0.8.0-dev`、`v0.7.2-dev`、`v0.7.1-dev` 与 tag `v0.8.0`。
+- **GitHub Release**：[https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)（id `489112715`，name `大肥鱼GO v0.8.0`，tag `v0.8.0`，target `main`，draft=false，prerelease=false，published `2026-12-19T13:30:56Z`）。三资产上传完成，GitHub `digest` 与本地 SHA-256 一致：
+  · `DaFeiYuGO-0.8.0-setup.exe` — 231,302,261 B；`sha256:74b194cb405e197b450c5fb4504276b0e0187b979440a1894a6e6dabeb5ae8f3`（asset id 906111631）
+  · `DaFeiYuGO-0.8.0-win-x64.zip` — 231,345,190 B；`sha256:4ac65c6c85f5c74a5c0f2ebbc46e97d5e66c3a8fc1f725ef250f82420415b26f`（asset id 906125968）
+  · `update.json` — 442 B；`sha256:44c1b03131d499f3669d32b22e72133374138e8e3b5f2bacd4ec2bb3a00f98e3`（asset id 906107532；内嵌 setup size / sha256 与安装包资产一致；实际下载校验一致）
+- **交付/验证**：免安装目录 91 文件 / 444,065,180 B（启动器 131,072 B、核心 186,416,128 B、asar 136,532,715 B）；`/S` 安装 92 文件 / 444,231,146 B；免安装（目录与 zip 解压）、安装后启动与桌面快捷方式均实测通过。修复方式见 `docs/PACKAGING-v0.8.0-FIX.md`。
+- **说明**：tag `v0.8.0` 指向发布提交 `86d5340`；发布后的 docs commit 使 `main` 与 dev 分支前进到该 docs commit（tag 不变，与 v0.7.2 的发布方式一致）。`releases/latest` 已指向 `v0.8.0`。
 
 ## v0.8.0 · 2026-12-19 发布
 

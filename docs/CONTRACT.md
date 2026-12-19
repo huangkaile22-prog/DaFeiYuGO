@@ -11,6 +11,7 @@
 - **构建**：`scripts/assemble-portable.ps1 -Src <win-unpacked> -OutDir <new dir>` 组装；`scripts/build-launcher.ps1` 生成启动器；`makensis` 构建安装包；`update.json` 的 sha256/size 必须与新 setup 一致。
 - **最终值**：setup 231,302,261 B `74B194CB…AE8F3`；zip 231,345,190 B `4AC65C6C…5B26F`；update.json 442 B `44C1B031…F98E3`；portable 91 文件 / 444,065,180 B；安装 92 文件 / 444,231,146 B。旧 setup `C3F59C0A…65BBF` / 旧 zip `AB8DC579…9DC72` 作废。
 - **验证记录**：Medium 免安装（env 注入）、zip 解压、`/S` 安装、安装后启动与桌面快捷方式启动均通过；未改游戏内容、未跑内容测试；已随 v0.8.0 提交、推送并发布（tag `v0.8.0`）。详见 `docs/PACKAGING-v0.8.0-FIX.md`。
+- **发布**：GitHub Release [https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)（id `489112715`，published `2026-12-19T13:30:56Z`）；发布提交 `86d5340`，tag `v0.8.0` → `86d5340`；三资产 digest 与本地一致（setup `74b194cb…ae8f3` / zip `4ac65c6c…5b26f` / update `44c1b031…f98e3`），`releases/latest` 已指向 `v0.8.0`。
 
 ## v0.8.0 复盘接口与统计口径
 

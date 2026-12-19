@@ -1,7 +1,7 @@
 # v0.8.0 打包 / 启动 / 安装修复记录
 
 日期：2026-12-19 21:15（Asia/Hong_Kong）  
-发布：GitHub Release v0.8.0（tag `v0.8.0`，2026-12-19），三资产 setup / zip / update.json。  
+发布：GitHub Release v0.8.0（id `489112715`；tag `v0.8.0` → 发布提交 `86d5340`；published `2026-12-19T13:30:56Z`），三资产 setup / zip / update.json 上传完成且 digest 校验一致。  
 范围：只修打包、启动器、安装器与交付物完整性；**未改 `src/` 游戏内容，未运行 `npm test` / e2e 等内容测试**。  
 用户问题：v0.8.0 更新后免安装版无法启动、安装包无法安装（与之前 v0.2 / v0.7.x 的启动问题相同）。
 
@@ -28,7 +28,7 @@
 | `docs/CHANGELOG.md`、`docs/ARCHITECTURE.md`、`docs/CONTRACT.md`、`README.md` | 补充本次打包修复记录与正确启动方式。 |
 | `deliverables\*`（0.8.0） | 重新组装 portable、重建 zip、重建 setup、更新 `update.json` / `SHA256.txt` / 修复记录。 |
 
-**没有修改** `src/`、`package.json`、测试与 `assets/`。打包修复阶段未提交/推送；随后随 v0.8.0 发布提交并推送、上传 GitHub Release（见 `docs/CHANGELOG.md` 发布记录）。
+**没有修改** `src/`、`package.json`、测试与 `assets/`。打包修复阶段未提交/推送；随后随 v0.8.0 发布提交 `86d5340` 并推送、上传 GitHub Release `489112715`（tag `v0.8.0`；见 `docs/CHANGELOG.md` 发布记录）。
 
 ## 最终交付（`deliverables\`）
 
@@ -107,6 +107,13 @@ Start-Process "$repo\deliverables\DaFeiYuGO-0.8.0-setup.exe" -ArgumentList '/S' 
 # 关键检查：icacls 交付物应为 Medium；进程出现“大肥鱼GO”窗口；安装目录存在 DafeiyuGo-core.exe 与 131,072 B 的 大肥鱼GO.exe；
 #           快捷方式 TargetPath 指向启动器；注册表 DisplayVersion=0.8.0。
 ```
+
+## 发布校验（2026-12-19）
+
+- 发布提交 `86d53404d780ffd9207f708daf656a3225b6009f`；annotated tag `v0.8.0`（tag object `a0f26d…78af`）→ `86d5340`；已 push `main`、`v0.8.0-dev`、`v0.7.2-dev`、`v0.7.1-dev` 与 tag `v0.8.0`。
+- GitHub Release id `489112715`，published `2026-12-19T13:30:56Z`，draft=false、prerelease=false；`releases/latest` 返回 `v0.8.0`；3 资产 `state=uploaded`，digest 与本地一致（setup `74b194cb…ae8f3`、zip `4ac65c6c…5b26f`、update `44c1b031…f98e3`；尺寸 231,302,261 / 231,345,190 / 442 B）。
+- 实际下载 Release 的 `update.json` 与本地 SHA-256 一致；内容 `version=0.8.0`、`asset=DaFeiYuGO-0.8.0-setup.exe`，`size`/`sha256` 与 setup 资产一致。
+- 发布后的 docs commit 使 main / dev 分支前进，tag `v0.8.0` 仍指向发布提交 `86d5340`。
 
 ## 给使用者的最短说明
 
