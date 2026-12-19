@@ -822,4 +822,10 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 
 ### 31.4 测试/交付
 - 单测 **186/186**；资产 **184**；e2e **325/325、59 图** × `v072-rev6-dev2` / `pack-run1` / `installed-run1` / `launcher-run1`；断言覆盖旧面板 class/配色/仅 ×/0 额外按钮/0 表格/无 estimate-lead/无 estimate-mode、旧两行文本数值、实心方块、空盘与单黑子、AI 应手自动刷新、局势判断/关闭/拖动/ESC 回归。
-- rev6 最终包/哈希/安装结果见交付说明与 `test-results/v072-rev6-*`；**仍不得 commit/push/tag/Release**，须等用户审查批准。
+- rev6 最终包/哈希/安装结果见交付说明与 `test-results/v072-rev6-*`。（发布前约束；2026-12-19 13:18 已获用户“推送吧”批准并发布，见 §32。）
+
+## 32. v0.7.2 发布记录（2026-12-19 13:28；用户“推送吧”批准后解除 Git 闸门）
+
+- GitHub Release：[https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2)（id `488802601`，tag `v0.7.2`，target `main`，name `大肥鱼GO v0.7.2`，draft=false，published 2026-12-19T05:20:58Z）。
+- 三资产（GitHub digest 与本地 SHA-256 校验一致）：`DaFeiYuGO-0.7.2-setup.exe` 184,367,445 B `8da7bbf77f1e1a8f6e3e27557c0f84d1f3f990fc15f3065bfbcea611947fc303`；`DaFeiYuGO-0.7.2-win-x64.zip` 231,338,062 B `14181967e7078f60dd225b12761ba67364d3ebd32cb3ac34245d353ebae9a791`；`update.json` 416 B `59f3bf04cc776182a6ad03cc923d349e5aa8fc68cdd79a79008321caaf59138b`（内嵌 setup sha256 一致，下载校验一致）。
+- Git：发布提交 `35a6a68`；annotated tag `v0.7.2` → `35a6a68`；已 push `main`、`v0.7.1-dev`、`v0.7.2-dev` 与 tag。tag 内文档为发布前状态；本发布记录由后续 docs commit 补充（tag 不变）。

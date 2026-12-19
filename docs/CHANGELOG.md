@@ -5,9 +5,19 @@
 
 ---
 
+## v0.7.2 发布记录 — 2026-12-19 13:28（用户“推送吧”批准后发布）
+
+- **批准**：用户人工审查 v0.7.2 后回复“推送吧”，按规则解除 Git 闸门。
+- **Git**：发布提交 `35a6a68`（`v0.7.2：…LizzieYzy 同款形势判断效果（恢复旧界面）`），annotated tag `v0.7.2` → `35a6a68`；已 push `main`、`v0.7.1-dev`、`v0.7.2-dev` 与 tag `v0.7.2`（此前 HEAD `156e889`）。
+- **GitHub Release**：[https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2)（id `488802601`，name `大肥鱼GO v0.7.2`，draft=false，published 2026-12-19T05:20:58Z）。三资产上传完成，GitHub `digest` 与本地一致：
+  · `DaFeiYuGO-0.7.2-setup.exe` — 184,367,445 B；`sha256:8da7bbf77f1e1a8f6e3e27557c0f84d1f3f990fc15f3065bfbcea611947fc303`
+  · `DaFeiYuGO-0.7.2-win-x64.zip` — 231,338,062 B；`sha256:14181967e7078f60dd225b12761ba67364d3ebd32cb3ac34245d353ebae9a791`
+  · `update.json` — 416 B；`sha256:59f3bf04cc776182a6ad03cc923d349e5aa8fc68cdd79a79008321caaf59138b`（内嵌 setup sha256 与安装包资产一致；下载校验一致）
+- **说明**：tag `v0.7.2` 指向发布提交 `35a6a68`（该提交内文档仍是“发布前状态”）；发布后的文档/Release 记录由后续 docs commit 补充（`main`/`v0.7.2-dev`/`v0.7.1-dev` 前进到该 docs commit，tag 不变，与 v0.7.1 的发布方式一致）。
+
 ## v0.7.2 审核修订 6 — 2026-12-19 中午（用户纠正：“没让你改界面啊，只是让你改形势判断的效果，恢复之前的界面”）
 
-> 修订 5 把「形势判断」小窗整个换成了 LizzieYzy Next 的橄榄绿大窗（黑白圆点、表格、关闭判断/自动判断/数子模式/设置按钮），超出用户要求。用户明确只让改**形势判断的效果**、恢复**之前的界面**。本轮 **撤销 rev5 的窗口/按钮/交互界面改动，恢复 rev4 的宣纸色可拖动小窗与原行为**；只保留 LizzieYzy Next 经典形势判断的**效果**（阈值 0.4 / 四邻过滤 / 死子归对方 / 数目模式盘面领先与领地·死子·差值，棋盘实心方块归属图）。**仍未 commit/push/tag/Release。**
+> 修订 5 把「形势判断」小窗整个换成了 LizzieYzy Next 的橄榄绿大窗（黑白圆点、表格、关闭判断/自动判断/数子模式/设置按钮），超出用户要求。用户明确只让改**形势判断的效果**、恢复**之前的界面**。本轮 **撤销 rev5 的窗口/按钮/交互界面改动，恢复 rev4 的宣纸色可拖动小窗与原行为**；只保留 LizzieYzy Next 经典形势判断的**效果**（阈值 0.4 / 四邻过滤 / 死子归对方 / 数目模式盘面领先与领地·死子·差值，棋盘实心方块归属图）。（发布前状态；已获用户“推送吧”批准并发布，见顶部“v0.7.2 发布记录”。）
 
 ### 恢复的界面/行为（回到 rev4）
 - 对局 `#analysis-panel`、复盘 `#review-analysis-panel` 恢复旧版样式：宣纸底、朱砂左边、深色标题栏「形势判断」+ ×、拖拽、正文 `<p>` 两行 + 小字说明；删除 `.analysis-panel.estimate-mode` 橄榄绿主题、`.estimate-table` 三行表格、`.estimate-btn` 按钮组、`.estimate-lead-row/.estimate-stone`、`.estimate-settings-note`；`index.html`/复盘 markup 恢复为旧 `<p id="analysis-body|territory|note">`。

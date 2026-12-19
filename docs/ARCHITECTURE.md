@@ -1,8 +1,14 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：v0.7.2 审核修订 6 版（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` = `54de889`；**v0.7.2 尚未 commit/tag**）
+> 版本：v0.7.2 审核修订 6 版（产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` = `54de889`、`v0.7.2` = `35a6a68`（2026-12-19 发布））
 > 更新：2026-12-19
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
+
+## v0.7.2 发布记录（2026-12-19 13:28，用户“推送吧”批准）
+
+- 发布提交 `35a6a68`；annotated tag `v0.7.2` → `35a6a68`；已 push `main`、`v0.7.1-dev`、`v0.7.2-dev`、tag `v0.7.2`。
+- GitHub Release：[https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2)（id 488802601）；资产 `DaFeiYuGO-0.7.2-setup.exe`（184,367,445 B，sha256 `8da7bbf7…c303`）、`DaFeiYuGO-0.7.2-win-x64.zip`（231,338,062 B，`14181967…a791`）、`update.json`（416 B，`59f3bf04…38b`，内嵌 setup hash 一致）；GitHub digest 与本地 SHA-256 一致。
+- tag 指向发布提交 `35a6a68`；发布后文档验证由后续 docs commit 补充（main/dev 前进，tag 不动）。
 
 ## 0.0.9 v0.7.2 审核修订 6（2026-12-19 中午，用户：“没让你改界面啊，只是让你改形势判断的效果，恢复之前的界面”）
 
@@ -11,7 +17,7 @@
 - **保留效果**：`go-estimate.js`（阈值0.4/四邻/死子归对方/数目模式盘面领先不含贴目）；对局 `.ownership-square--b/w`（z4）与复盘 `.review-estimate-square--b/w`（z3 盖棋子、z5 候选下）不透明实心方块（半格、无圆角）；空盘全 0；单黑子 `黑 盘面领先:0目`、0 方块；满盘 9 路 1–3 目、方块 9–10。
 - **旧小窗正文=新效果数值**：body=`黑/白 盘面领先:N目`（`leadText`）；territory=`领地：黑 B / 白 W · 死子：黑 B / 白 W · 差值：黑 B / 白 W`（`rowsText`；`rowsHtml` 包 `.estimate-detail-part{white-space:nowrap}` 分段避免把“差值”拆行，textContent 仍等于 rowsText）；note=`LizzieYzy Next 同款形势判断（阈值 0.4 · 四邻过滤 · 死子归对方）· N 路 · 当前轮到黑/白棋 · 盘面领先不含贴目；实心方块=归属地/对方死子（实时估算，仅供参考）`。无 scoreLead/含贴目/盘面分差/旧小圆点/`territoryStats`/`go-territory.js`。
 - **差别**：归属仍用主 KataGo ownership（260 visits），未接独立 `kata-raw-nn 0`/Zen7 形势引擎、无引擎/阈值设置；算法/实心方块一致，数值可能与原生 raw-net 略有差异。
-- **测试/交付**：单测 186/186；资产 184；e2e 325/325、59 图 × dev2/pack/installed/launcher；重新打包/覆盖安装/文档/截图见 CHANGELOG 与交付说明。**仍未 commit/push/tag/Release。**
+- **测试/交付**：单测 186/186；资产 184；e2e 325/325、59 图 × dev2/pack/installed/launcher；重新打包/覆盖安装/文档/截图见 CHANGELOG 与交付说明。已发布（见下方“v0.7.2 发布记录”）。
 
 ## 0.0.8 v0.7.2 审核修订 5（2026-12-19 上午，用户要求“和 LizzieYzy Next 一模一样的形势判断”）
 
