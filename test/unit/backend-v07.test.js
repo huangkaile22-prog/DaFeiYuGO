@@ -139,7 +139,7 @@ test('v0.7 storage：收藏星标持久化、更新不丢收藏、可取消收�
 });
 
 test('v0.7.2 storage：默认全屏、无边框迁移窗口、坐标固定字母数字、吃子模式校验', () => {
-  assert.equal(pkg.version, '0.7.2');
+  assert.equal(pkg.version, '0.8.0');
   assert.equal(DEFAULT_SETTINGS.windowMode, 'fullscreen');
   assert.equal(DEFAULT_SETTINGS.coordinateStyle, 'letter');
   assert.equal(DEFAULT_SETTINGS.captureMode, 'normal');
@@ -169,7 +169,7 @@ test('v0.7.2 storage：默认全屏、无边框迁移窗口、坐标固定字母
 test('v0.7 SGF：导出保留认输/吃子赛/数子结果，RE 不破坏旧导出前缀', () => {
   const base = { boardSize: 9, komi: 7.5, moves: [{ color: 'B', move: 'E5' }], name: '结果测试' };
   const capture = toSgf(Object.assign({}, base, { result: { winner: 'B', reason: 'capture', captured: 3, target: 3 } }));
-  assert.match(capture, /^\(;GM\[1\]FF\[4\]CA\[UTF-8\]AP\[大肥鱼GO:0\.5\]SZ\[9\]KM\[7\.5\]GN\[结果测试\]/);
+  assert.match(capture, /^\(;GM\[1\]FF\[4\]CA\[UTF-8\]AP\[大肥鱼GO:0\.8\.0\]SZ\[9\]KM\[7\.5\]GN\[结果测试\]/);
   assert.match(capture, /RE\[B\+Capture\]/);
   assert.match(capture, /;B\[ee\]\)$/);
   assert.match(toSgf(Object.assign({}, base, { result: { winner: 'W', reason: 'resign' } })), /RE\[W\+R\]/);

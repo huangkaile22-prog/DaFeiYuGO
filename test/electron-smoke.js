@@ -77,7 +77,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v0\.7\.2/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.7.2 测试版本 and author QQ');
+  assert(/v0\.8\.0/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.7.2 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
@@ -143,7 +143,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(landing.rows.length === 6 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '与大肥鱼复盘' && landing.rows[2].buttons[0].text === '与大肥鱼学棋' && landing.rows[3].buttons[0].text === '我的棋谱' && landing.rows[4].buttons[0].text === '设置' && landing.rows[5].buttons[0].text === '退出', 'landing is laid out as six rows: 对局 / 复盘 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
   const rowButtons = landing.rows.slice(1).map(r => r.buttons[0]);
   assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[1].top > rowButtons[0].top && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top && rowButtons[4].top > rowButtons[3].top, '复盘/学棋/我的棋谱/设置/退出 use the same font and sit in order with 设置 and 退出 below 我的棋谱', rowButtons);
-  assert(landing.foot.includes('v0.7.2') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
+  assert(landing.foot.includes('v0.8.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
   assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
   assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
   assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
@@ -305,10 +305,10 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(afterMove2.voiceStats && afterMove2.voiceStats.routineLaughSkipped >= 1 && afterMove2.voiceStats.laughPlayed <= 2, 'after-move laugh voice is skipped/throttled', afterMove2.voiceStats);
   await screenshot('game-mid');
 
-  // 8. 形势/局势判断：统一的可拖动悬浮小窗，不挤压棋盘；形势判断显示双方目数；关闭后清除归属
+  // 形势判断展示引擎的贴目后分差与连续归属图，局势判断仍显示胜率。
   const boardBefore = await run("(() => { const r = document.querySelector('#board').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })()");
   await click('#btn-position');
-  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && s.analysis && s.analysis.type === 'position' && s.analysis.estimate && s.estimate && p && !p.hidden && /^(黑|白) 盘面领先:/.test(document.querySelector('#analysis-body')?.textContent || ''); })()`, 20000, 'LizzieYzy-effect position estimate opens in the previous paper window');
+  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && s.analysis && s.analysis.type === 'position' && s.analysis.visits > 0 && p && !p.hidden && /预计/.test(document.querySelector('#analysis-body')?.textContent || ''); })()`, 20000, 'KataGo position estimate opens in the previous paper window');
   const posInfo = await run(`(() => {
     const panel = document.querySelector('#analysis-panel'); const board = document.querySelector('#board'); const terr = document.querySelector('#analysis-territory');
     const pr = panel.getBoundingClientRect(); const br = board.getBoundingClientRect(); const pcs = getComputedStyle(panel); const hcs = getComputedStyle(document.querySelector('.analysis-head'));
@@ -324,17 +324,19 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
       overlap, panelPos: pcs.position, board: { x: Math.round(br.x), y: Math.round(br.y), w: Math.round(br.width), h: Math.round(br.height) }, panelRect: { left: Math.round(pr.left), top: Math.round(pr.top), w: Math.round(pr.width), h: Math.round(pr.height) }, state: ${stateExpr} };
   })()`);
   log('position:', JSON.stringify({ title: posInfo.title, body: posInfo.body, territory: posInfo.territory, note: posInfo.note, panelClass: posInfo.panelClass, extraButtons: posInfo.extraButtons, tables: posInfo.tables, squares: posInfo.squares, panelWidth: posInfo.panelWidth }));
-  assert(posInfo.title === '形势判断' && /^(黑|白) 盘面领先:\d+(\.\d+)?目$/.test(posInfo.body) && posInfo.body === posInfo.state.estimate.leadText, 'rev6: 形势判断效果仍是 LizzieYzy Next 盘面领先（不含贴目），放进旧小窗正文', { body: posInfo.body, estimate: posInfo.state.estimate });
-  const em = posInfo.state.estimate; const expRows = '领地：黑 ' + em.rows[0].black + ' / 白 ' + em.rows[0].white + ' · 死子：黑 ' + em.rows[1].black + ' / 白 ' + em.rows[1].white + ' · 差值：黑 ' + em.rows[2].black + ' / 白 ' + em.rows[2].white;
-  assert(posInfo.territoryHidden === false && posInfo.territory === expRows && /^领地：黑 \d+ \/ 白 \d+ · 死子：黑 \d+ \/ 白 \d+ · 差值：黑 -?\d+ \/ 白 -?\d+$/.test(posInfo.territory), 'rev6: 旧小窗第二行仍显示领地/死子/差值（纯文本，无新表格）', { territory: posInfo.territory, expected: expRows });
-  assert(posInfo.state.estimate.threshold === 0.4 && em.rows.length === 3 && Number.isFinite(em.blackPoints) && Number.isFinite(em.whitePoints) && em.leadValue >= 0, 'estimate result/state still exposes threshold 0.4 and territory counts');
-  assert(/LizzieYzy Next 同款形势判断（阈值 0\.4 · 四邻过滤 · 死子归对方）/.test(posInfo.note) && /盘面领先不含贴目/.test(posInfo.note) && /实心方块=归属地\/对方死子/.test(posInfo.note) && /当前轮到(黑旗|白棋|黑棋)/.test(posInfo.note), 'rev6 note keeps old small-font style, explains LizzieYzy rules without buttons', posInfo.note);
-  assert(!/含贴目|盘面分差|scoreLead/.test(posInfo.body) && !/含贴目|盘面分差|scoreLead/.test(posInfo.territory), 'rev6: 形势判断正文不再使用 scoreLead/含贴目/盘面分差口径');
+  const em = posInfo.state.analysis;
+  const margin = Math.abs(em.blackLead).toFixed(1);
+  const expected = margin === '0.0' ? '预计双方持平' : (em.blackLead > 0 ? '黑棋' : '白棋') + '预计领先 ' + margin + ' 目';
+  assert(posInfo.title === '形势判断' && posInfo.body === expected, 'score and leading colour match the engine', posInfo.body);
+  assert(!posInfo.territoryHidden && posInfo.territory.includes('已计贴目 ' + em.komi + ' 目'), 'position panel identifies komi', posInfo.territory);
+  assert(em.visits > 0 && em.currentPlayer === posInfo.state.turn && em.moveNumber === posInfo.state.moveNumber, 'KataGo analyzed the displayed turn');
+  assert(posInfo.note.includes('KataGo · ' + em.visits + ' 次搜索'), 'actual search count shown', posInfo.note);
+  assert(em.marks.length === em.boardSize ** 2 && em.marks.some(Boolean), 'nonempty game has an ownership map');
   // 界面恢复：旧宣纸色小窗/旧标题栏/只剩 ×，无 olive 主题、无表格、无额外按钮
   assert(posInfo.panelClass === 'analysis-panel' && posInfo.state.estimateAuto === undefined && posInfo.state.estimateArea === undefined && posInfo.extraButtons === 0 && posInfo.tables === 0 && posInfo.estimateMode === false && posInfo.estimateLeadEl === false, 'rev6: 界面恢复为之前的宣纸小窗（无 estimate-mode/表格/自动判断/数子模式/设置按钮/estimate-lead）', { cls: posInfo.panelClass, extraButtons: posInfo.extraButtons, tables: posInfo.tables });
   assert(posInfo.closeVisible && posInfo.panelWidth >= 290 && /radial-gradient/.test(posInfo.panelBg) && !/126, 129, 107/.test(posInfo.panelBg) && !/126, 129, 107/.test(posInfo.headerBg), 'rev6: 旧版面板配色/宽度/× 关闭按钮已恢复（非橄榄绿）', { width: posInfo.panelWidth, bg: posInfo.panelBg, headerBg: posInfo.headerBg });
-  assert(posInfo.squares === posInfo.state.estimateSquares && posInfo.squares === posInfo.state.estimate.squares && posInfo.blackSquares + posInfo.whiteSquares === posInfo.squares, 'rev6: 棋盘实心方块与 estimate 结果一致（只改效果）', { dom: posInfo.squares, b: posInfo.blackSquares, w: posInfo.whiteSquares, est: posInfo.state.estimate.squares });
-  assert(posInfo.squares === 0 || (posInfo.squareStyle.radius === '0px' && Math.abs(posInfo.squareStyle.w - posInfo.squareStyle.h) <= 1 && posInfo.squareStyle.opacity === '1' && posInfo.squareStyle.w > 10), 'rev6: 效果保留——不透明实心方块（半格、无圆角），不是小圆点', posInfo.squareStyle);
+  assert(posInfo.squares === em.marks.filter(Boolean).length && posInfo.blackSquares + posInfo.whiteSquares === posInfo.squares, 'ownership markers match the current position');
+  assert(posInfo.squareStyle.w > 0 && Number(posInfo.squareStyle.opacity) === em.marks.find(Boolean).opacity, 'first marker reflects KataGo ownership strength');
   assert(posInfo.panelPos === 'fixed' && posInfo.headCursor === 'grab', 'rev6: 小窗仍固定在视口、可由标题栏拖动', { position: posInfo.panelPos, cursor: posInfo.headCursor });
   assert(posInfo.board.x === boardBefore.x && posInfo.board.y === boardBefore.y && posInfo.board.w === boardBefore.w && posInfo.board.h === boardBefore.h, 'rev6: 打开形势判断不挤压/移动棋盘', { before: boardBefore, after: posInfo.board });
 
@@ -356,7 +358,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(dragInfo.panel.left >= 0 && dragInfo.panel.top >= 0 && dragInfo.panel.left < dragInfo.vw && dragInfo.panel.top < dragInfo.vh, 'rev6: 拖动后的判断窗仍在窗口内');
   await screenshot('analysis-position');
   await click('#btn-analysis-close');
-  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); const t = document.querySelector('#analysis-territory'); return s && s.estimateSquares === 0 && (!p || p.hidden) && (!t || t.hidden) && !s.estimate; })()`, 4000, 'estimate overlay/panel cleared on close');
+  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); const t = document.querySelector('#analysis-territory'); return s && s.estimateSquares === 0 && (!p || p.hidden) && (!t || t.hidden) && !s.analysis; })()`, 4000, 'estimate overlay/panel cleared on close');
   assert(true, 'rev6: 旧 × 关闭后清除实心方块并隐藏小窗');
   const dragPos = dragInfo.after;
   await click('#btn-situation');
@@ -394,14 +396,36 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && p && !p.hidden && s.analysisType === 'position' && (document.querySelector('#analysis-title')?.textContent || '') === '形势判断'; })()`, 2500, 'v0.7.2 形势判断 opens while AI is thinking');
   const thinkOpen = await run(`({ aiThinking: ${stateExpr}.aiThinking, panelHidden: document.querySelector('#analysis-panel')?.hidden, btnDisabled: document.querySelector('#btn-position')?.disabled, squares: ${stateExpr}.estimateSquares, turn: ${stateExpr}.turn, playerColor: ${stateExpr}.playerColor })`);
   assert(thinkOpen.panelHidden === false && thinkOpen.btnDisabled === false && thinkOpen.aiThinking === true && thinkOpen.turn !== thinkOpen.playerColor, 'v0.7.2 during AI thinking 形势判断 opens and the button stays enabled', thinkOpen);
-  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && s.aiThinking === false && s.moveNumber >= ${preThink.moveNumber + 2} && p && !p.hidden && s.analysisType === 'position' && s.analysis && s.analysis.type === 'position' && s.analysis.estimate && s.analysisBusy === false && /^(黑|白) 盘面领先:/.test(document.querySelector('#analysis-body')?.textContent || ''); })()`, 25000, 'v0.7.2 open estimate auto-refreshes after AI reply');
+  await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && s.aiThinking === false && s.moveNumber >= ${preThink.moveNumber + 2} && p && !p.hidden && s.analysisType === 'position' && s.analysis && s.analysis.type === 'position' && s.analysis.visits > 0 && s.analysisBusy === false && /预计/.test(document.querySelector('#analysis-body')?.textContent || ''); })()`, 25000, 'v0.7.2 open estimate auto-refreshes after AI reply');
   await wait(300);
   const afterAutoRefresh = await run(`({ analysis: ${stateExpr}.analysis, estimateSquares: document.querySelectorAll('#board-ownership .ownership-square').length, panelHidden: document.querySelector('#analysis-panel')?.hidden, moveNumber: ${stateExpr}.moveNumber, aiThinking: ${stateExpr}.aiThinking, turn: ${stateExpr}.turn, playerColor: ${stateExpr}.playerColor, btnPositionActive: document.querySelector('#btn-position')?.getAttribute('aria-pressed') || '', body: (document.querySelector('#analysis-body')?.textContent || '').trim(), territory: (document.querySelector('#analysis-territory')?.textContent || '').trim() })`);
-  assert(afterAutoRefresh.moveNumber >= preThink.moveNumber + 2 && afterAutoRefresh.aiThinking === false && afterAutoRefresh.turn === afterAutoRefresh.playerColor && afterAutoRefresh.panelHidden === false && afterAutoRefresh.analysis && afterAutoRefresh.analysis.type === 'position' && afterAutoRefresh.analysis.estimate && afterAutoRefresh.estimateSquares === afterAutoRefresh.analysis.estimate.squares && afterAutoRefresh.btnPositionActive === 'true' && new RegExp('^' + afterAutoRefresh.analysis.estimate.leadText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').test(afterAutoRefresh.body), 'v0.7.2 after AI replies the still-open estimate automatically re-runs for the new board (old auto-refresh kept)', afterAutoRefresh);
+  const refreshed = afterAutoRefresh.analysis;
+  assert(refreshed.moveNumber === afterAutoRefresh.moveNumber && refreshed.currentPlayer === afterAutoRefresh.turn &&
+    afterAutoRefresh.turn === afterAutoRefresh.playerColor && afterAutoRefresh.btnPositionActive === 'true' &&
+    refreshed.body === afterAutoRefresh.body && refreshed.marks.filter(Boolean).length === afterAutoRefresh.estimateSquares,
+    'AI reply automatically replaces the last position judgment', afterAutoRefresh);
   await screenshot('analysis-ai-thinking-auto-refresh');
   await click('#btn-position');
   await waitFor(`(() => { const s = ${stateExpr}; const p = document.querySelector('#analysis-panel'); return s && p && p.hidden && s.analysisType === null && s.estimateSquares === 0; })()`, 4000, 'v0.7.2 closing estimate after auto-refresh');
   assert(true, 'v0.7.2 clicking the active 形势判断 button again closes the auto-refreshed estimate');
+
+  // 引擎错误须显式可见，面板关闭后收到的回包不得重新绘制。
+  await run("window.__dafeiyu.debugSetApiForTest({judgePosition: async () => ({ok:false,error:'模拟引擎中断'})})");
+  await click('#btn-position');
+  await waitFor("document.querySelector('#analysis-body').textContent.includes('模拟引擎中断')", 3000, 'engine error visible');
+  assert((await getState()).estimateSquares === 0, 'no false score or stale marks on engine error');
+  await click('#btn-position');
+  await run("window.__dafeiyu.debugSetApiForTest({judgePosition: () => new Promise(done => {window.finishLatePosition = done})})");
+  await click('#btn-position');
+  await click('#btn-position');
+  await run("window.finishLatePosition({ok:false,error:'延迟回包'}); delete window.finishLatePosition; window.__dafeiyu.debugResetApiForTest()");
+  await wait(100);
+  const late = await getState();
+  assert(!late.analysis && !late.analysisBusy && !late.estimateSquares && !late.analysisType, 'late reply ignored after closing');
+  await click('#btn-position');
+  await waitFor("document.querySelector('#analysis-body').textContent.includes('预计')", 18000, 'real engine available after failure');
+  assert((await getState()).analysis.visits > 0, 'position judgment recovered after retry');
+  await click('#btn-position');
 
   // 9. 聊天：不索要夸奖/不编造被夸；威胁吃子有回应；不出现“海边”
   let count = (await getState()).chatLog.length;
@@ -820,7 +844,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   }
   const boardBeforeAnalysis = await run("(() => { const r = document.querySelector('#review-board').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()");
   await click('#btn-review-position');
-  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && /^(黑|白) 盘面领先:\\d+(\\.\\d+)?目$/.test((b.textContent || '').trim()); })()`, 12000, 'study empty-board 形势判断 opens with old paper window and LizzieYzy all-zero result');
+  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && /预计/.test(b.textContent); })()`, 30000, 'KataGo finishes review position judgment');
   await wait(200);
   const studyPosInfo = await run(`(() => {
     const p = document.querySelector('#review-analysis-panel'); const t = document.querySelector('#review-analysis-territory'); const b = document.querySelector('#review-board');
@@ -829,9 +853,9 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     return { title: (document.querySelector('#review-analysis-title')?.textContent || '').trim(), body: (document.querySelector('#review-analysis-body')?.textContent || '').trim(), territory: (t?.textContent || '').trim(), note: (document.querySelector('#review-analysis-note')?.textContent || '').trim(), squares: document.querySelectorAll('#review-board .review-estimate-square').length, territoryHidden: t ? t.hidden : null, board: { w: Math.round(r.width), h: Math.round(r.height) }, panelHidden: p ? p.hidden : null, panelClass: p ? p.className : '', panelPosition: cs ? cs.position : '', panelBg: cs ? cs.backgroundImage : '', headerBg: hcs ? hcs.backgroundImage : '', extraButtons: p ? [...p.querySelectorAll('button')].filter((x) => x.id !== 'review-analysis-close').length : -1, tables: p ? p.querySelectorAll('table').length : -1, estimateMode: p ? p.classList.contains('estimate-mode') : null, closeVisible: (() => { const c = document.querySelector('#review-analysis-close'); return !!c && c.getClientRects().length > 0; })(), pressed: btn?.getAttribute('aria-pressed') || '' };
   })()`);
   log('study empty estimate:', JSON.stringify({ title: studyPosInfo.title, body: studyPosInfo.body, territory: studyPosInfo.territory, squares: studyPosInfo.squares, panelClass: studyPosInfo.panelClass, extraButtons: studyPosInfo.extraButtons }));
-  assert(studyPosInfo.title === '形势判断' && studyPosInfo.body === '黑 盘面领先:0目' && studyPosInfo.panelHidden === false && studyPosInfo.territoryHidden === false, 'rev6 empty-board 形势判断: 黑 盘面领先:0目 in old paper window (no 空棋盘/贴目 text)', studyPosInfo);
-  assert(studyPosInfo.territory === '领地：黑 0 / 白 0 · 死子：黑 0 / 白 0 · 差值：黑 0 / 白 0' && studyPosInfo.squares === 0 && studyPosInfo.pressed === 'true', 'rev6 empty board: old second line shows 领地/死子/差值 all 0; zero squares; button active', studyPosInfo);
-  assert(/LizzieYzy Next 同款形势判断（阈值 0\.4 · 四邻过滤 · 死子归对方）/.test(studyPosInfo.note) && /盘面领先不含贴目/.test(studyPosInfo.note) && studyPosInfo.note.length > 30, 'rev6 note keeps old small-font rule explanation, no buttons/table', studyPosInfo.note);
+  assert(studyPosInfo.title === '形势判断' && /预计/.test(studyPosInfo.body) && !studyPosInfo.panelHidden && !studyPosInfo.territoryHidden, 'empty position gets a real prediction', studyPosInfo);
+  assert(studyPosInfo.territory.includes('轮到黑棋') && studyPosInfo.squares === 0 && studyPosInfo.pressed === 'true', 'empty position suppresses spurious marks', studyPosInfo);
+  assert(/KataGo · [1-9][0-9]* 次搜索/.test(studyPosInfo.note), 'empty position shows actual visits', studyPosInfo.note);
   assert(studyPosInfo.panelClass === 'analysis-panel study-analysis-panel' && studyPosInfo.extraButtons === 0 && studyPosInfo.tables === 0 && studyPosInfo.estimateMode === false && studyPosInfo.closeVisible, 'rev6: 旧版复盘形势判断小窗已恢复（仅 ×；无 olive 主题/表格/自动判断/数子模式/设置按钮）', { cls: studyPosInfo.panelClass, extraButtons: studyPosInfo.extraButtons, tables: studyPosInfo.tables });
   assert(/radial-gradient/.test(studyPosInfo.panelBg) && !/126, 129, 107/.test(studyPosInfo.panelBg) && !/126, 129, 107/.test(studyPosInfo.headerBg), 'rev6: 旧版宣纸配色/标题栏恢复（非橄榄绿）', { bg: studyPosInfo.panelBg, head: studyPosInfo.headerBg });
   assert(studyPosInfo.panelPosition === 'fixed' && studyPosInfo.board.w === boardBeforeAnalysis.w && studyPosInfo.board.h === boardBeforeAnalysis.h && Math.abs(studyPosInfo.board.w - studyPosInfo.board.h) <= 2, 'rev6: 旧版悬浮小窗不挤压棋盘', { position: studyPosInfo.panelPosition, before: boardBeforeAnalysis, after: studyPosInfo.board });
@@ -842,7 +866,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   const posToggledClosed = await run("({ hidden: document.querySelector('#review-analysis-panel')?.hidden, squares: document.querySelectorAll('#review-board .review-estimate-square').length, pressed: document.querySelector('#btn-review-position')?.getAttribute('aria-pressed') || '' })");
   assert(posToggledClosed.hidden === true && posToggledClosed.squares === 0 && posToggledClosed.pressed === 'false', 'v0.7.2 clicking the active 形势判断 button again closes the window and clears estimate squares', posToggledClosed);
   await click('#btn-review-position');
-  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const t = document.querySelector('#review-analysis-territory'); return !!p && !p.hidden && !!t && !t.hidden && /^领地：黑 \\d+ \\/ 白 \\d+ · 死子：黑 \\d+ \\/ 白 \\d+ · 差值：黑 -?\\d+ \\/ 白 -?\\d+$/.test((t.textContent || '').trim()); })()`, 8000, 'study position reopens after toggle close');
+  await waitFor("document.querySelector('#review-analysis-territory').textContent.includes('已计贴目')", 20000, 'study position reopens after toggle close');
   const studyDragInfo = await run(`(() => {
     const panel = document.querySelector('#review-analysis-panel'); const head = panel.querySelector('.analysis-head');
     const before = panel.getBoundingClientRect(); const r = head.getBoundingClientRect();
@@ -897,10 +921,9 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await reviewReady('第 1 / 1 手');
   const rev1 = await run("({ black: document.querySelector('#review-winrate-black')?.textContent || '', markers: document.querySelectorAll('#review-board .review-candidate').length, rows: document.querySelectorAll('#review-candidates .review-candidate-row').length, stones: document.querySelectorAll('#review-board .review-point.has-stone').length, bstones: document.querySelectorAll('#review-board .review-stone--b').length, wstones: document.querySelectorAll('#review-board .review-stone--w').length })");
   assert(rev1.stones === 1 && rev1.bstones === 1 && rev1.wstones === 0 && rev1.markers >= 2 && rev1.rows === rev1.markers && /%/.test(rev1.black), 'self-play move is placed on review board and candidates/winrate refresh', rev1);
-  // 审核修订 6：只改效果、恢复旧界面。单黑子轮白：
-  // 盘面领先不含贴目；阈值0.4+四邻过滤下，19路单黑子尚无确定领地/死子 → 黑 盘面领先:0目、0方块（旧宣纸小窗两行文字展示）。
+  // 单黑子轮白，检查真实归属倾向和贴目说明。
   await click('#btn-review-position');
-  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && !/正在判断/.test(b.textContent || '') && /^(黑|白) 盘面领先:\\d+(\\.\\d+)?目$/.test((b.textContent || '').trim()); })()`, 45000, 'study one-stone LizzieYzy estimate completes in old window');
+  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && !/正在判断/.test(b.textContent || '') && /预计/.test(b.textContent); })()`, 30000, 'KataGo finishes review position judgment');
   await wait(250);
   const oneStoneOwn = await run(`(() => {
     const squares = [...document.querySelectorAll('#review-board .review-estimate-square')].map((el) => {
@@ -911,17 +934,18 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     return { squares, stoneCount: document.querySelectorAll('#review-board .review-point.has-stone').length, body: (document.querySelector('#review-analysis-body')?.textContent || '').trim(), territory: (document.querySelector('#review-analysis-territory')?.textContent || '').trim(), note: (document.querySelector('#review-analysis-note')?.textContent || '').trim(), panelClass: p?.className || '', extraButtons: p ? [...p.querySelectorAll('button')].filter((b) => b.id !== 'review-analysis-close').length : -1, tables: p ? p.querySelectorAll('table').length : -1, territoryHidden: document.querySelector('#review-analysis-territory')?.hidden === true, closeVisible: (() => { const c = document.querySelector('#review-analysis-close'); return !!c && c.getClientRects().length > 0; })() };
   })()`);
   log('study one-stone estimate:', JSON.stringify({ body: oneStoneOwn.body, territory: oneStoneOwn.territory, squares: oneStoneOwn.squares.length, panelClass: oneStoneOwn.panelClass, extraButtons: oneStoneOwn.extraButtons }));
-  assert(oneStoneOwn.stoneCount === 1 && oneStoneOwn.body === '黑 盘面领先:0目' && oneStoneOwn.squares.length === 0, 'rev6 one black stone (White to move): LizzieYzy effect 黑 盘面领先:0目 with zero squares — no white-lead 0.9', { body: oneStoneOwn.body, squares: oneStoneOwn.squares.length, stoneCount: oneStoneOwn.stoneCount });
-  assert(oneStoneOwn.territory === '领地：黑 0 / 白 0 · 死子：黑 0 / 白 0 · 差值：黑 0 / 白 0' && oneStoneOwn.territoryHidden === false, 'rev6 one-stone old second line: 领地/死子/差值 all 0', oneStoneOwn.territory);
+  assert(oneStoneOwn.stoneCount === 1 && /预计/.test(oneStoneOwn.body) && oneStoneOwn.squares.length > 0, 'one stone gets a prediction and ownership', oneStoneOwn.body);
+  assert(oneStoneOwn.territory.includes('轮到白棋') && !oneStoneOwn.territoryHidden, 'review tracks White to play', oneStoneOwn.territory);
   assert(oneStoneOwn.panelClass === 'analysis-panel study-analysis-panel' && oneStoneOwn.extraButtons === 0 && oneStoneOwn.tables === 0 && oneStoneOwn.closeVisible, 'rev6 one-stone: 旧版复盘小窗（仅 ×，无新按钮/表格）', { cls: oneStoneOwn.panelClass, buttons: oneStoneOwn.extraButtons });
-  assert(/LizzieYzy Next 同款形势判断（阈值 0\.4 · 四邻过滤 · 死子归对方）/.test(oneStoneOwn.note) && /盘面领先不含贴目/.test(oneStoneOwn.note), 'rev6 one-stone note explains rules in old small-font line', oneStoneOwn.note);
-  assert(!/白棋领先约|含贴目|scoreLead/.test(oneStoneOwn.body) && !/白棋领先约|含贴目|scoreLead/.test(oneStoneOwn.territory), 'rev6: no scoreLead/komi text in LizzieYzy 形势判断 body');
+  assert(/KataGo · [1-9][0-9]* 次搜索/.test(oneStoneOwn.note), 'one-stone result comes from KataGo', oneStoneOwn.note);
+  assert(oneStoneOwn.territory.includes('已计贴目 7.5 目'), 'review score includes actual komi');
   await screenshot('review-position-ownership');
+  await reviewPoint(15, 15);
+  await waitFor("document.querySelector('#review-analysis-territory').textContent.includes('轮到黑棋')", 18000, 'review position updates after white move');
+  assert(await run("!document.querySelector('#review-analysis-panel').hidden"), 'review auto-refresh keeps panel open');
   await click('#btn-review-position');
   await waitFor("document.querySelector('#review-analysis-panel').hidden === true", 4000, 'study one-stone position toggle closes');
   assert(true, 'v0.7.2 clicking active 形势判断 button again closes the estimate window on a non-empty board');
-  await reviewPoint(15, 15);
-
   await reviewReady('第 2 / 2 手');
   const rev2 = await run("({ stones: document.querySelectorAll('#review-board .review-point.has-stone').length, b: document.querySelectorAll('#review-board .review-stone--b').length, w: document.querySelectorAll('#review-board .review-stone--w').length, bg: [...document.querySelectorAll('#review-board .review-candidate')].map(e => getComputedStyle(e).backgroundColor) })");
   assert(rev2.stones === 2 && rev2.b === 1 && rev2.w === 1, 'second self-play move alternates colour', rev2);
@@ -1017,7 +1041,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   recs = await run("window.dafeiyu.listRecords()");
   assert(recs.length === 4 && !recs.some(r => String(r.name).includes('外部导入测试')), 'deleting a record removes it from 我的棋谱');
 
-  // 审核修订 6：只改效果、恢复旧界面——导入黑白各自成片的 9 路局面，确认旧宣纸小窗里的数值 + 实心方块形状/层级。
+  // 验证 9 路黑白两侧归属、颜色方向和标记层级。
   let settledMoves = '';
   for (let x = 0; x < 9; x++) settledMoves += ';B[' + String.fromCharCode(97 + x) + 'a];W[' + String.fromCharCode(97 + x) + 'i]';
   for (let x = 0; x < 9; x++) settledMoves += ';B[' + String.fromCharCode(97 + x) + 'b];W[' + String.fromCharCode(97 + x) + 'h]';
@@ -1027,7 +1051,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await click('#records-list .record-item');
   await waitFor(`(() => { const b = document.querySelector('#review-board'); return (${visible('#study-review-view')}) && b && b.dataset.size === '9' && document.querySelectorAll('#review-board .review-point.has-stone').length === 36 && document.querySelectorAll('#review-board .review-point').length === 81; })()`, 35000, 'settled 9x9 fixture opens in review');
   await click('#btn-review-position');
-  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && /^黑 盘面领先:\\d+目$/.test(b.textContent || '') && document.querySelectorAll('#review-board .review-estimate-square').length > 0 && !/正在判断/.test(b.textContent || ''); })()`, 45000, 'settled 9x9 estimate draws solid territory squares in old window');
+  await waitFor(`(() => { const p = document.querySelector('#review-analysis-panel'); const b = document.querySelector('#review-analysis-body'); return !!p && !p.hidden && !!b && /预计/.test(b.textContent); })()`, 30000, 'KataGo finishes review position judgment');
   await wait(300);
   const settledInfo = await run(`(() => {
     const sqs = [...document.querySelectorAll('#review-board .review-estimate-square')];
@@ -1039,14 +1063,50 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
       stoneZ: getComputedStyle(document.querySelector('#review-board .review-stone')).zIndex, candidateZ: ccs ? ccs.zIndex : null, layout: sqs.map((e) => { const pt = e.closest('.review-point'); return { x: Number(pt?.dataset.x), y: Number(pt?.dataset.y), stone: !!pt?.querySelector('.review-stone'), side: /--b/.test(e.className) ? 'b' : 'w' }; }) };
   })()`);
   log('settled 9x9 estimate:', JSON.stringify({ lead: settledInfo.lead, territory: settledInfo.territory, squares: settledInfo.squares, blackSquares: settledInfo.blackSquares, whiteSquares: settledInfo.whiteSquares, panelClass: settledInfo.panelClass, extraButtons: settledInfo.extraButtons, sample: settledInfo.sample, z: { stone: settledInfo.stoneZ, square: settledInfo.sample?.z, candidate: settledInfo.candidateZ } }));
-  const settledTerritory = /^领地：黑 (\d+) \/ 白 (\d+) · 死子：黑 (\d+) \/ 白 (\d+) · 差值：黑 (-?\d+) \/ 白 (-?\d+)$/.exec(settledInfo.territory);
-  assert(/^黑 盘面领先:\d+目$/.test(settledInfo.lead) && !!settledTerritory && Number(settledTerritory[1]) > 0 && Number(settledTerritory[2]) > 0 && settledInfo.panelClass === 'analysis-panel study-analysis-panel' && settledInfo.extraButtons === 0 && settledInfo.tables === 0, 'settled 9x9 board: LizzieYzy effect yields non-zero 黑/白 territory + board lead in old paper window (no new buttons/table)', settledInfo);
-  assert(settledInfo.squares > 0 && settledInfo.blackSquares > 0 && settledInfo.whiteSquares > 0 && settledInfo.sample.radius === '0px' && Math.abs(settledInfo.sample.w - settledInfo.sample.h) <= 1 && settledInfo.sample.opacity === '1', 'territory overlay uses opaque square blocks (no radius) on both black and white territory', settledInfo.sample);
+  assert(/预计/.test(settledInfo.lead) && settledInfo.territory.includes('已计贴目 7.5 目') &&
+    settledInfo.panelClass === 'analysis-panel study-analysis-panel' && !settledInfo.extraButtons && !settledInfo.tables,
+    'settled board shows engine score in the paper window', settledInfo);
+  assert(settledInfo.blackSquares > 0 && settledInfo.whiteSquares > 0 && Number(settledInfo.sample.opacity) > 0 &&
+    settledInfo.layout.some(p => p.side === 'b' && p.y === 2) && settledInfo.layout.some(p => p.side === 'w' && p.y === 6),
+    'black ownership at the top, white ownership at the bottom', settledInfo.layout);
   assert(Number(settledInfo.sample.z) > Number(settledInfo.stoneZ) && (settledInfo.candidateZ === null || Number(settledInfo.candidateZ) > Number(settledInfo.sample.z)), 'solid squares draw above stones and below the round candidate markers (z-index)', { stone: settledInfo.stoneZ, square: settledInfo.sample.z, candidate: settledInfo.candidateZ });
   assert(settledInfo.layout.every((p) => p.x >= 0 && p.x < 9 && p.y >= 0 && p.y < 9 && (p.side === 'b' || p.side === 'w')), 'every solid square sits on a valid 9x9 board point');
   await screenshot('review-position-territory-squares');
   await click('#btn-review-position');
   await waitFor("document.querySelector('#review-analysis-panel').hidden === true && document.querySelectorAll('#review-board .review-estimate-square').length === 0", 4000, 'settled estimate closes and clears squares');
+  await click('#global');
+  await waitFor("!document.querySelector('#pause').hidden",5000,'analysis starts');
+  await click('#pause');
+  assert(await run("document.querySelector('#pause').textContent==='继续'"),'pause background review');
+  await click('#cancel');
+  assert(await run("document.querySelector('#work').hidden"),'cancel pending review');
+  await click('#global');
+  await waitFor("!document.querySelector('#pause').hidden",5000,'restart');
+  await click('#pause'); await click('#pause');
+  await waitFor("!document.querySelector('#report').hidden",60000,'36 moves processed');
+  assert(await run("document.querySelectorAll('#moves-list button').length===36"),'all moves graded');
+  await click('#axis');
+  await run("document.querySelector('#trend').dispatchEvent(new MouseEvent('click',{clientX:document.querySelector('#trend').getBoundingClientRect().left+document.querySelector('#trend').clientWidth/2}))");
+  await waitFor("document.querySelector('#review-move-info').textContent.includes('18 / 36')",3000,'curve jump');
+  await screenshot('smart-chart');
+  await click('#report');
+  assert(await run("document.querySelector('#fish-report').open && document.querySelector('#details').textContent.includes('均损')"),'report generated');
+  await screenshot('smart-report');
+  await click('#report-close');
+  await click('#compare');
+  assert(await run("document.querySelectorAll('#branches option').length===2 && !!document.querySelector('.pv-num')"),'AI / real branches numbered');
+  assert(await run("document.querySelectorAll('.pv-num').length===1"),'recommendation starts at same position as actual move');
+  await screenshot('smart-pv');
+  await click('#rewind');await click('#pv-pass');
+  await click('#leave');
+  assert(await run("!document.querySelector('.pv-num') && document.querySelectorAll('.review-stone').length===18"),'trial restores actual game');
+  await click('#coach');
+  await waitFor("document.querySelector('#quote').textContent.includes('黑胜率')",5000,'local coach');
+  await screenshot('smart-coach');
+  await click('#quiet');
+  await click('#global');
+  await waitFor("document.querySelector('#progress').textContent.includes('已读缓存')",6000,'cached analysis');
+  assert(await run("document.querySelectorAll('#moves-list button').length===36"),'cache complete');
   await click('#btn-review-back');
   await waitFor(`(() => { const items = document.querySelectorAll('#records-list .record-item').length; return (${visible('#study-records-view')}) && items === 5; })()`, 5000, 'back to records list from settled review');
   await click('#records-list .record-item .record-delete');
@@ -1618,7 +1678,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     installHidden: document.querySelector('#btn-install-update')?.hidden,
     updateNote: document.querySelector('#update-panel')?.innerText || ''
   }))()`);
-  assert(aboutUi.version.includes('v0.7.2') && aboutUi.updateVersion === 'v0.7.2' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.7.2 and explains GitHub update flow', aboutUi);
+  assert(aboutUi.version.includes('v0.8.0') && aboutUi.updateVersion === 'v0.8.0' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.7.2 and explains GitHub update flow', aboutUi);
   assert(aboutUi.diagnostics && aboutUi.logsBtn && aboutUi.checkBtn && aboutUi.checkText.includes('检查更新') && aboutUi.downloadHidden === true && aboutUi.installHidden === true && /点击「检查更新」/.test(aboutUi.updateStatus), 'about panel offers diagnostic log export and a resting update check button', aboutUi);
   const updateInfoBase = { available: true, latestVersion: '0.7.2', reason: null, notes: 'v0.7.2 修复说明\n保留全部存档', release: { tag: 'v0.7.2', name: 'v0.7.2', url: 'https://github.com/huangkaile22-prog/DafeiYuGO/releases/tag/v0.7.2', publishedAt: null }, asset: { name: 'DaFeiYuGO-0.7.2-setup.exe', size: 183000000, sha256: 'a'.repeat(64) } };
   await run("window.__dafeiyu.debugClearIgnoredUpdateForTest(); true");
@@ -1821,6 +1881,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   await waitFor(`(() => { const s = ${stateExpr}; const o = document.querySelector('#result-overlay'); return s && s.result && s.result.reason === 'capture' && s.result.target === 3 && s.result.captured === 3 && o && !o.hidden; })()`, 8000, 'capture3 result overlay appears at the target');
   const captureResult = await run("({ title: document.querySelector('#result-title')?.textContent || '', sub: document.querySelector('#result-sub')?.textContent || '', note: document.querySelector('#result-note')?.textContent || '', black: document.querySelector('#result-black')?.textContent || '', white: document.querySelector('#result-white')?.textContent || '', reviewText: document.querySelector('#btn-review-game')?.textContent || '', reviewVisible: document.querySelector('#btn-review-game')?.getClientRects().length > 0, reviewDisabled: document.querySelector('#btn-review-game')?.disabled, countHidden: !document.querySelector('#btn-save-record')?.hidden })");
   assert(/黑胜 · 吃子胜/.test(captureResult.title) && /先提满 3 子，立即获胜/.test(captureResult.sub) && /目标 3 子/.test(captureResult.note) && captureResult.black === '提子 3 子' && captureResult.reviewVisible && !captureResult.reviewDisabled && captureResult.reviewText === '让大肥鱼复盘这局', 'capture3 settlement shows capture-specific title, counts and the direct review button', captureResult);
+  assert(await run("document.querySelector('#btn-smart-game').getClientRects().length===1"),'settlement smart entry visible');
   await screenshot('capture3-result');
   await click('#btn-review-game');
   await waitFor(`(() => { const s=${stateExpr}; return s && s.screen === 'study' && (${visible('#study-review-view')}) && (document.querySelector('#review-record-name')?.textContent || '').includes('vs') && document.querySelector('#review-move-info')?.textContent === '第 2 / 2 手' && document.querySelector('#btn-review-export-sgf')?.getClientRects().length > 0; })()`, 8000, '结算页 button enters review directly with game record');
@@ -1844,6 +1905,52 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(true, 'ESC returns from review to its menu');
   await click('#btn-study-back');
   await waitFor(`(() => { const s = ${stateExpr}; return s && s.screen === 'title' && s.titleView === 'landing' && (${visible('#title-landing')}) && document.querySelector('#study-root').hidden; })()`, 5000, 'study back returns to landing after v0.7 review checks');
+
+  // 可选本地实战谱只供隔离测试读取，不打入发行包。
+  if(process.env.DAFEIYU_REAL_SGF){
+    const raw=fs.readFileSync(process.env.DAFEIYU_REAL_SGF,'utf8');
+    const rec=require('../src/main/sgf').parseSgf(raw);
+    rec.smart=true;
+    const openReal=()=>run('window.DafeiyuStudy.open({reviewRecord:'+JSON.stringify(rec)+'});true');
+    await openReal();
+    await waitFor("document.querySelector('#bar')?.value>1",20000,'real review starts');
+    await click('#btn-review-back');
+    await openReal();
+    await waitFor("document.querySelector('#progress')?.textContent.includes('完成')",110000,'full real review');
+    assert(await run("document.querySelectorAll('#moves-list button').length")==rec.moves.length,'all real moves graded after exit/re-entry');
+    await run("document.querySelectorAll('#moves-list button')[40].click();for(let i=0;i<10;i++)document.querySelector('#btn-review-prev').click();true");
+    assert(await run("document.querySelector('#review-move-info').textContent.includes('第 31 /')"),'rapid navigation ends on move 31');
+    await screenshot('smart-real-19');
+    await click('#report');
+    await screenshot('smart-real-report');
+    await run("document.querySelector('#details [data-jump]').click();true");
+    assert(await run("!document.querySelector('#fish-report').open"),'report jump returns to board');
+    await run("document.querySelector('#filter').value='正常';document.querySelector('#filter').dispatchEvent(new Event('change'));true");
+    assert(await run("[...document.querySelectorAll('#moves-list button')].every(b=>b.textContent.includes('正常'))"),'grade filter');
+    await click('#fold');await click('#fold');
+    await click('#btn-review-first');
+    await waitFor("!!document.querySelector('.review-candidate')",5000,'cached candidates');
+    await click('.review-candidate');
+    assert(await run("!!document.querySelector('.pv-num')"),'candidate click starts verified variation');
+    await click('#run-pv');await wait(1250);
+    if(await run("document.querySelector('#run-pv').textContent==='暂停'"))await click('#run-pv');
+    await click('#leave');
+    await click('#coach');
+    await run("document.querySelector('#ask').value='我从哪一步开始输的？';document.querySelector('#ask').form.requestSubmit();true");
+    await waitFor("document.querySelector('#quote').textContent.includes('建议看') || document.querySelector('#quote').textContent.includes('转折标准')",5000,'free question');
+    await screenshot('smart-real-coach');
+    await click('#quiet');
+    await click('#btn-review-back');
+    await openReal();
+    await waitFor("document.querySelector('#progress')?.textContent.includes('已读缓存')",10000,'real cache reopened');
+    win.setFullScreen(false); await wait(500);
+    win.setContentSize(1280,720);await wait(500);
+    await screenshot('smart-720');
+    const fits=await run("(()=>{const r=document.querySelector('#review-board').getBoundingClientRect(),t=document.querySelector('#smart').getBoundingClientRect();return r.right<=t.left && r.top>=0 && r.bottom<=innerHeight && t.right<=innerWidth})()");
+    assert(fits,'1280x720 board and side controls do not overlap');
+    await click('#btn-review-back');
+    await run("window.DafeiyuStudy.close();document.querySelector('#study-root').hidden=true;true");
+  }
 
   // 16. v0.7.2 音频清单：新 CC0 语音（Q版/成熟版双套）+ 新按键音；旧女性语音/旧按键 WAV 已移除；落子声保留。
   const manifests = await run('window.dafeiyu.getManifests()');

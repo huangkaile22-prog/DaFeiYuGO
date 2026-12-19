@@ -71,7 +71,7 @@
 
   const state = {
     api: null,
-    info: { version: '0.7.2' },
+    info: { version: '0.8.0' },
     manifests: { themes: null, backgrounds: null, sounds: null },
     themes: [], backgrounds: [], sounds: null,
     screen: 'splash', booted: false, bootStartedAt: 0, splashLeaving: false,
@@ -91,8 +91,7 @@
     chatBusy: false, aiThinking: false, reactionInFlight: 0, counting: false,
     result: null, resultLine: '', resultEngine: false,
     analysis: null, analysisBusy: false, analysisType: null, analysisSeq: 0, analysisStale: false, analysisPos: null, lastEval: null, preEval: null, moveEvalBefore: null,
-    ownership: null, ownershipStdev: null, gameMenuOpen: false,
-    estimateResult: null,
+    gameMenuOpen: false,
     savedGame: null, apiSource: 'fallback',
     settingsOpen: false, settingsTab: 'provider', draft: null, fetchedModels: [],
     exportingLogs: false,
@@ -232,7 +231,7 @@
   function playAudio(file, isVoice) {
     if (!state.sound) return;
     if (isVoice && !state.voice) return;
-    // v0.7.2 修订：统一走预加载/池化音频引擎，避免连续落子时每次 new Audio 的读盘延迟与丢声。
+    // v0.8.0 修订：统一走预加载/池化音频引擎，避免连续落子时每次 new Audio 的读盘延迟与丢声。
     if (window.DafeiyuAudio && typeof window.DafeiyuAudio.play === 'function') {
       window.DafeiyuAudio.play(file, { voice: !!isVoice, volume: isVoice ? 0.55 : 0.5 });
       return;
@@ -250,7 +249,7 @@
   function playVoice(emotion, opts) {
     if (!state.sound || !state.voice) return;
     const key = emotion === 'welcome' ? 'greeting' : emotion;
-    // v0.7.2：Q 版与成熟版各自一套 CC0 语音（manifest.voices / manifest.voicesMature）。
+    // v0.8.0：Q 版与成熟版各自一套 CC0 语音（manifest.voices / manifest.voicesMature）。
     const sets = state.sounds || {};
     const set = state.form === 'mature' ? (sets.voicesMature || sets.voices) : (sets.voices || sets.voicesMature);
     const list = set && set[key];
@@ -307,7 +306,7 @@
     state.voice = s.voice !== false;
     state.playerNickname = typeof s.playerNickname === 'string' && s.playerNickname.trim() ? s.playerNickname.trim().slice(0, 12) : '你';
     state.aiNickname = typeof s.aiNickname === 'string' && s.aiNickname.trim() ? s.aiNickname.trim().slice(0, 12) : '大肥鱼';
-    // v0.7.2：坐标一律「字母 + 数字」，不再提供坐标类型设置；旧的 numeric/hanzi 设置直接归一到 letter。
+    // v0.8.0：坐标一律「字母 + 数字」，不再提供坐标类型设置；旧的 numeric/hanzi 设置直接归一到 letter。
     state.coordinateStyle = 'letter';
     state.captureMode = ['normal', 'capture3', 'capture5'].includes(s.captureMode) ? s.captureMode : 'normal';
     state.provider = s.provider === 'custom' ? 'custom' : 'deepseek';
@@ -502,7 +501,7 @@
     state.countRequestBusy = false; state.counting = false; state.result = null;
     state.recordSaved = false; state.savedRecordId = null; state.aiThinking = false;
     state.chatBusy = false; state.reactionInFlight = 0; state.chatSeq++;
-    state.lastEval = null; state.ownership = null; state.gameConfig = null;
+    state.lastEval = null; state.gameConfig = null;
     document.body.classList.add('is-lesson');
     switchScreen('game');
     loadLessonStep(0);
@@ -517,7 +516,7 @@
     state.game = null; state.result = null; state.pending = null; state.aiThinking = false;
     state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
     state.proposal = null; state.proposalBusy = false; state.countRequestBusy = false;
-    state.lastEval = null; state.ownership = null; state.emotion = 'welcome'; state.speech = '……';
+    state.lastEval = null; state.emotion = 'welcome'; state.speech = '……';
     setHidden($('resign-modal'), true); setHidden($('settings-modal'), true); state.settingsOpen = false;
     const title = courseTitle || (prevL && lessonModule() && lessonModule().getCourse(prevL.courseId) ? lessonModule().getCourse(prevL.courseId).title : '围棋规则');
     openLearnRoot('lessons', completed ? '「' + title + '」这一课完成啦，想再练随时进来。' : '');
@@ -1058,7 +1057,7 @@
     state.chatLog = []; state.recentLines = []; state.speech = '……'; state.emotion = 'welcome';
     state.lastGreeting = ''; state.result = null; state.resultLine = ''; state.resultEngine = false;
     state.analysis = null; state.analysisBusy = false; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
-    state.ownership = null; state.gameMenuOpen = false; state.titleEmotion = 'welcome';
+    state.gameMenuOpen = false; state.titleEmotion = 'welcome';
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.counting = false;
     state.savedGame = null; state.apiSource = state.hasApiKey ? state.apiSource : 'fallback';
     closeOverlays(); hideResultOverlay(); hideAnalysis();
@@ -1112,7 +1111,7 @@
     state.recentLines = Array.isArray(saved.recentLines) ? saved.recentLines.slice(-5) : [];
     state.lastGreeting = typeof saved.lastGreeting === 'string' ? saved.lastGreeting : '';
     state.result = null; state.resultLine = ''; state.analysis = null; state.lastEval = null; state.preEval = null; state.moveEvalBefore = null;
-    state.ownership = null; state.gameMenuOpen = false;
+    state.gameMenuOpen = false;
     state.aiThinking = false; state.chatBusy = false; state.reactionInFlight = 0; state.analysisBusy = false;
     state.apiSource = state.hasApiKey ? 'deepseek' : 'fallback';
     switchScreen('game');
@@ -1299,7 +1298,7 @@
     }
     if (resignBtn) resignBtn.disabled = !g || !!g.result || state.aiThinking || state.counting;
     const pos = $('btn-position'); const sit = $('btn-situation');
-    // v0.7.2：大肥鱼思考时也允许打开/关闭/切换判断；判断中再次点击同一按钮可以关闭（不必等结果）。
+    // v0.8.0：大肥鱼思考时也允许打开/关闭/切换判断；判断中再次点击同一按钮可以关闭（不必等结果）。
     const aDisabled = !g || !!g.result || state.counting || !!state.proposal || state.proposalBusy || state.countRequestBusy;
     if (pos) pos.disabled = aDisabled; if (sit) sit.disabled = aDisabled;
     const analysisOpen = !!($('analysis-panel') && !$('analysis-panel').hidden);
@@ -1404,61 +1403,11 @@
   }
 
   // ------------------------------------------------------------------ 棋谱/评估辅助
+  const { perspective, collectAtariGroupsForColor, classifyPlayerDelta, classifyAI } = window.GameEvaluation;
   function posKey(g) { return state.gameId + ':' + g.history.length + ':' + (g.turn || ''); }
-  function perspective(root, expectedSide) {
-    const cp = root && root.currentPlayer ? root.currentPlayer : expectedSide;
-    const wr = Number(root && root.winrate), sl = Number(root && root.scoreLead);
-    if (cp === expectedSide) return { winrate: wr, lead: sl };
-    return { winrate: 1 - wr, lead: -sl };
-  }
   function readableMoves(limit) {
     const g = state.game; if (!g) return [];
     return g.history.slice(-(limit || 6)).map((h) => (h.color === 'B' ? '黑' : '白') + ' ' + (h.move === 'pass' ? '停一手' : h.move));
-  }
-  function collectAtariGroupsForColor(g, color) {
-    const out = [];
-    if (!g || !Array.isArray(g.board)) return out;
-    const size = g.size;
-    const val = color === 'B' ? 1 : 2;
-    const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-    const seen = new Set();
-    for (let sy = 0; sy < size; sy++) {
-      for (let sx = 0; sx < size; sx++) {
-        if (g.board[sy][sx] !== val) continue;
-        const startKey = sy * size + sx;
-        if (seen.has(startKey)) continue;
-        const stack = [[sx, sy]];
-        const stones = [];
-        const liberties = new Map();
-        seen.add(startKey);
-        while (stack.length) {
-          const cur = stack.pop();
-          stones.push(cur);
-          for (const d of dirs) {
-            const nx = cur[0] + d[0];
-            const ny = cur[1] + d[1];
-            if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-            const v = g.board[ny][nx];
-            if (v === 0) liberties.set(ny * size + nx, [nx, ny]);
-            else if (v === val) {
-              const key = ny * size + nx;
-              if (!seen.has(key)) { seen.add(key); stack.push([nx, ny]); }
-            }
-          }
-        }
-        if (liberties.size === 1) {
-          const libs = Array.from(liberties.values()).map((c) => GoGame.coordsToGtp(c[0], c[1], size));
-          out.push({
-            color: color,
-            stones: stones.map((c) => GoGame.coordsToGtp(c[0], c[1], size)),
-            liberties: libs,
-            liberty: libs[0] || '',
-            count: stones.length,
-          });
-        }
-      }
-    }
-    return out;
   }
   function buildPosition() {
     const g = state.game; if (!g) return null;
@@ -1493,19 +1442,6 @@
     const bw = cp === 'B' ? Number(root.winrate) : 1 - Number(root.winrate);
     const bl = cp === 'B' ? Number(root.scoreLead) : -Number(root.scoreLead);
     if (Number.isFinite(bw) && Number.isFinite(bl)) state.lastEval = { blackWinrate: bw, blackLead: bl };
-  }
-  function classifyPlayerDelta(dLead, dWr) {
-    if (dLead <= -5 || dWr <= -0.12) return 'blunder';
-    if (dLead <= -2 || dWr <= -0.05) return 'mistake';
-    if (dLead >= 2.5 || dWr >= 0.06) return 'good';
-    return 'normal';
-  }
-  function classifyAI(moveLoss, winrateLoss, selected) {
-    const ml = Number(moveLoss) || 0, mw = Number(winrateLoss) || 0;
-    if (ml >= 5 || mw >= 0.12) return 'blunder';
-    if (ml >= 2 || mw >= 0.05) return 'mistake';
-    if (selected && ml <= 0.8 && mw <= 0.03) return 'good';
-    return 'normal';
   }
   function playAudioForEmotion(emotion) { playVoice(emotion); }
 
@@ -1604,7 +1540,7 @@
     const delayMs = pickAiDelayMs();
     const aiStartedAt = performance.now();
     state.aiDelayPlannedMs = delayMs;
-    // v0.7.2：大肥鱼开始思考时保留已打开的判断小窗；落子后再自动重算。
+    // v0.8.0：大肥鱼开始思考时保留已打开的判断小窗；落子后再自动重算。
     state.aiThinking = true; state.pending = null;
     renderAllGame();
     if (delayMs > 0) {
@@ -1912,11 +1848,11 @@
     if (state.savedRecordId) record.id = state.savedRecordId;
     return record;
   }
-  function reviewCurrentGame() {
+  function reviewCurrentGame(smart) {
     const g = state.game;
     if (!g || !state.api) return;
     try {
-      const record = buildGameRecordObject(g);
+      const record = buildGameRecordObject(g); record.smart = !!smart;
       rendererLog('info', 'review.from-result', { historyLength: g.history.length, boardSize: g.size, reason: state.result ? state.result.reason : '' });
       invalidateAsync();
       hideResultOverlay();
@@ -2143,7 +2079,7 @@
     const savedOk = save && !!state.savedGame;
     hideResultOverlay();
     setHidden($('resign-modal'), true); setHidden($('settings-modal'), true); state.settingsOpen = false;
-    state.result = null; state.pending = null; state.game = null; state.ownership = null;
+    state.result = null; state.pending = null; state.game = null;
     switchScreen('title');
     renderTitle();
     const savedMsg = save ? (savedOk ? (recordSaved ? '已保存并退出对局，棋谱已存入「我的棋谱」' : '已保存并退出对局') : '已退出对局（保存失败）') : '已退出，本局未保存';
@@ -2208,97 +2144,37 @@
     idleTimer = setTimeout(() => {
       idleTimer = null;
       if (!idleAllowed() || state.game !== g || state.gameId !== gid || g.history.length !== len) return;
-      // v0.7.2 修订：思考提醒不再用深按提示音 / Hmm 人声，改为轻柔的玻璃悬停提示。
+      // v0.8.0 修订：思考提醒不再用深按提示音 / Hmm 人声，改为轻柔的玻璃悬停提示。
       playEffect('thinkingCue');
       fireReaction({ event: 'idle_nudge', allowUndoRequest: false }, { historyLen: len });
     }, IDLE_NUDGE_MS);
   }
 
   // ------------------------------------------------------------------ 形势/局势判断
-  function boardHasStones(g) {
-    if (!g || !Array.isArray(g.board)) return false;
-    for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size; x++) if (g.board[y][x] !== 0) return true;
-    return false;
-  }
-  // v0.7.2 审核修订 6：按用户要求“只改形势判断的效果、恢复之前的界面”——
-  // 保留原来宣纸色可拖动小窗/标题栏/×/正文两行/小字说明（不再用橄榄绿大窗、表格、额外按钮）；
-  // “效果”仍为 LizzieYzy Next 经典形势判断：阈值0.4/四邻/死子 + 棋盘实心方块归属图。
-  function renderEstimateOverlay(render, g) {
-    const box = $('board-ownership'); if (!box) return;
-    box.innerHTML = '';
-    if (!Array.isArray(render) || !g || render.length !== g.size * g.size) return;
-    const size = g.size;
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const v = Number(render[y * size + x]);
-        if (!v) continue;
-        // 与 LizzieYzy Next 的 drawEstimateImage 相同：不透明实心方块（边长约半格），
-        // 画在棋子上层；只有被判定为归属地/对方死子的点才出现。
-        const sq = document.createElement('span');
-        sq.className = 'ownership-square ' + (v > 0 ? 'ownership-square--b' : 'ownership-square--w');
-        sq.style.left = ((x + 1) / (size + 1) * 100) + '%';
-        sq.style.top = ((y + 1) / (size + 1) * 100) + '%';
-        sq.dataset.x = String(x); sq.dataset.y = String(y);
-        sq.dataset.side = v > 0 ? 'b' : 'w';
-        box.appendChild(sq);
-      }
-    }
-  }
   function clearOwnership() {
-    state.ownership = null;
-    state.ownershipStdev = null;
-    state.estimateResult = null;
-    const box = $('board-ownership'); if (box) box.innerHTML = '';
+    $('board-ownership').replaceChildren();
   }
-  function applyEstimatePanel(result, g, cp) {
-    setText($('analysis-title'), '形势判断');
-    setText($('analysis-body'), window.DafeiyuEstimate.leadText(result));
-    const terr = $('analysis-territory'); if (terr) { terr.hidden = false; terr.innerHTML = window.DafeiyuEstimate.rowsHtml(result); }
-    const turnName = cp === 'W' ? '白棋' : '黑棋';
-    setText($('analysis-note'), 'LizzieYzy Next 同款形势判断（阈值 0.4 · 四邻过滤 · 死子归对方）· ' + g.size + ' 路 · 当前轮到' + turnName + ' · 盘面领先不含贴目；实心方块=归属地/对方死子（实时估算，仅供参考）');
-    state.estimateResult = result;
-    ensureAnalysisPlacement(false);
-  }
-  function setEstimateLoading() {
-    setText($('analysis-title'), '形势判断');
-    setText($('analysis-body'), '正在判断…');
-    const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
-    setText($('analysis-note'), 'KataGo 正在看这盘棋……');
-  }
-  function setEstimateError(message) {
-    setText($('analysis-title'), '形势判断');
-    setText($('analysis-body'), '暂时判断不了：' + (message || '引擎没有回应'));
-    const terr = $('analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
-    setText($('analysis-note'), '可以稍后再试一次。');
-  }
-  function estimateSummary(r) {
-    if (!r) return null;
-    return {
-      area: r.area, threshold: r.threshold, leadSide: r.leadSide, leadValue: r.leadValue, leadSub: r.leadSub, leadPts: r.leadPts,
-      leadText: window.DafeiyuEstimate.leadText(r),
-      blackPoints: r.blackPoints, whitePoints: r.whitePoints,
-      blackAlive: r.blackAlive, whiteAlive: r.whiteAlive,
-      blackCaptured: r.blackCaptured, whiteCaptured: r.whiteCaptured,
-      blackPrisoner: r.blackPrisoner, whitePrisoner: r.whitePrisoner,
-      blackEat: r.blackEat, whiteEat: r.whiteEat,
-      allBlackCounts: r.allBlackCounts, allWhiteCounts: r.allWhiteCounts,
-      allBlackAreas: r.allBlackAreas, allWhiteAreas: r.allWhiteAreas,
-      rows: r.rows, squares: r.squares
-    };
-  }
-  function runEstimate(g, rawOwnership, cp) {
-    const E = window.DafeiyuEstimate;
-    if (!E) return null;
-    const result = E.evaluate({
-      board: g.board, size: g.size, ownership: rawOwnership || [],
-      currentPlayer: cp || g.turn, captures: g.captures || {}, area: false
+
+  function showPosition(position) {
+    window.KataPosition.show(position, '');
+    const layer = document.createDocumentFragment();
+    const size = position.boardSize;
+    position.marks.forEach((mark, i) => {
+      if (!mark) return;
+      const el = document.createElement('span');
+      el.className = 'ownership-square ownership-square--' + mark.side;
+      const x = i % size, y = Math.floor(i / size);
+      el.style.left = (x + 1) * 100 / (size + 1) + '%';
+      el.style.top = (y + 1) * 100 / (size + 1) + '%';
+      el.style.opacity = mark.opacity;
+      el.dataset.x = x;
+      el.dataset.y = y;
+      el.dataset.side = mark.side;
+      layer.appendChild(el);
     });
-    state.ownership = rawOwnership || null;
-    renderEstimateOverlay(result.render, g);
-    applyEstimatePanel(result, g, cp || g.turn);
-    state.analysis = { type: 'position', estimate: estimateSummary(result), currentPlayer: cp || g.turn, area: result.area, direct: true };
-    return result;
+    $('board-ownership').replaceChildren(layer);
   }
+
   function hideAnalysis() {
     state.analysisSeq = (state.analysisSeq || 0) + 1;
     state.analysisBusy = false;
@@ -2356,7 +2232,6 @@
     });
   }
   // 盘面变化后让旧结果失效，但保留小窗与当前判断类型；随后由 refreshOpenAnalysis 自动刷新。
-  // 按 LizzieYzy Next 的「自动判断」语义：单次判断模式下盘面变了就收起，自动判断开着才持续刷新。
   function invalidateGameAnalysisForMove() {
     const panel = $('analysis-panel');
     if (!panel || panel.hidden || !state.analysisType) return;
@@ -2388,7 +2263,7 @@
       hideAnalysis(); state.analysis = null; renderGameChrome();
       return;
     }
-    const gid = state.gameId; const len = g.history.length;
+    const gid = state.gameId;
     const seq = (state.analysisSeq || 0) + 1;
     state.analysisSeq = seq;
     state.analysisBusy = true; state.analysisType = type; state.analysisStale = false; state.analysis = null;
@@ -2398,43 +2273,32 @@
     setText($('analysis-title'), type === 'position' ? '形势判断' : '局势判断');
     setText($('analysis-body'), '正在判断…'); setText($('analysis-note'), 'KataGo 正在看这盘棋……');
     if (terr) { terr.hidden = true; terr.textContent = ''; }
-    if (type === 'position' && !boardHasStones(g)) {
-      state.analysisBusy = false;
-      // LizzieYzy Next 的空盘形势判断：无归属点 → 全 0（黑 盘面领先:0目，0/0/0），不画方块。
-      runEstimate(g, [], g.turn);
-      ensureAnalysisPlacement(false); renderGameChrome();
-      return;
-    }
     renderGameChrome();
-    let res = null;
-    // 形势判断仍用 260 visits 取 ownership（规则与原版 LizzieYzy Next 一致：阈值 0.4/四邻/死子）；
-    // 局势判断保留 120。
-    try { res = await apiAnalyze({ boardSize: g.size, moves: g.gtpMoves(), initialStones: g.initialStonesGtp(), komi: g.komi, maxVisits: type === 'position' ? 260 : 120, includeOwnership: type === 'position' }); } catch (e) { res = null; }
-    // 过期/已关闭/已切换/盘面变化：不覆盖新请求或已关闭的小窗。
-    if (state.game !== g || state.gameId !== gid || state.analysisSeq !== seq || state.analysisType !== type || state.analysisBusy !== true || g.result) return;
-    state.analysisBusy = false;
-    if (!res || !res.ok || !res.root) {
-      if (type === 'position') setEstimateError((res && res.error) || '引擎没有回应');
-      else {
-        setText($('analysis-body'), '暂时判断不了：' + ((res && res.error) || '引擎没有回应'));
-        setText($('analysis-note'), '可以稍后再试一次。');
-      }
-      state.analysis = { type: type, error: (res && res.error) || '引擎没有回应' };
-      renderGameChrome(); return;
+    let res;
+    try {
+      const req = window.KataPosition.snapshot(g);
+      res = type === 'position'
+        ? await state.api.judgePosition(req)
+        : await apiAnalyze({ ...req, maxVisits: 120 });
+    } catch (e) {
+      res = { ok: false, error: '无法连接 KataGo' };
     }
-    const cp = res.root.currentPlayer || g.turn;
-    const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
-    const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
-    state.lastEval = { blackWinrate: blackWinrate, blackLead: blackLead };
-    if (type === 'position') {
-      const ownRaw = Array.isArray(res.ownership) && res.ownership.length === g.size * g.size ? res.ownership : null;
-      if (!ownRaw) {
-        setEstimateError('引擎没有返回归属图');
-        state.analysis = { type: 'position', error: '引擎没有返回归属图' };
-        renderGameChrome(); return;
-      }
-      runEstimate(g, ownRaw, cp);
+    if (state.game !== g || state.gameId !== gid || state.analysisSeq !== seq ||
+        state.analysisType !== type || g.result || state.screen !== 'game') return;
+    state.analysisBusy = false;
+    if (!res || !res.ok) {
+      const error = (res && res.error) || '引擎没有回应';
+      setText($('analysis-body'), '暂时判断不了：' + error);
+      setText($('analysis-note'), '请检查 KataGo 状态后重试。');
+      state.analysis = { type, error };
+    } else if (type === 'position') {
+      state.analysis = window.KataPosition.present(res, g);
+      showPosition(state.analysis);
     } else {
+      const cp = res.root.currentPlayer || g.turn;
+      const blackWinrate = cp === 'B' ? Number(res.root.winrate) : 1 - Number(res.root.winrate);
+      const blackLead = cp === 'B' ? Number(res.root.scoreLead) : -Number(res.root.scoreLead);
+      state.lastEval = { blackWinrate, blackLead };
       const b = pct(blackWinrate); const w = 100 - b; const aiW = state.aiColor === 'B' ? b : w;
       setText($('analysis-title'), '局势判断');
       setText($('analysis-body'), '黑棋胜率 ' + b + '% · 白棋胜率 ' + w + '%（大肥鱼 ' + aiW + '%）');
@@ -2500,10 +2364,10 @@
     const g = state.game; if (!g) return;
     const r = g.undo(1);
     if (!r.ok) { state.pending = null; renderAllGame(); return; }
-    state.pending = null; state.preEval = null; state.moveEvalBefore = null; state.analysis = null; hideAnalysis();
+    state.pending = null; state.preEval = null; state.moveEvalBefore = null; invalidateGameAnalysisForMove();
     state.aiUndoAvoidMoves = lastMove && lastMove !== 'pass' ? [lastMove] : [];
     pushChatEntry('system', '棋盘退回一手，大肥鱼重新想想。');
-    playEffect('undo'); renderAllGame(); scheduleSave();
+    playEffect('undo'); renderAllGame(); scheduleSave(); refreshOpenAnalysis();
     if (g.turn === state.aiColor) setTimeout(() => { if (state.game === g) scheduleAIMove(); }, 300);
     else schedulePreEval();
   }
@@ -2514,9 +2378,9 @@
     if (last.color === state.aiColor && g.history.length >= 2) count = 2;
     const r = g.undo(count);
     if (!r.ok) { state.pending = null; renderAllGame(); return; }
-    state.pending = null; state.preEval = null; state.moveEvalBefore = null; state.analysis = null; hideAnalysis(); state.result = null; state.resultEngine = false;
+    state.pending = null; state.preEval = null; state.moveEvalBefore = null; invalidateGameAnalysisForMove(); state.result = null; state.resultEngine = false;
     pushChatEntry('system', count === 2 ? '棋盘退了两手，轮到你重新落子。' : '棋盘退回一手，轮到你重新落子。');
-    playEffect('undo'); renderAllGame(); scheduleSave();
+    playEffect('undo'); renderAllGame(); scheduleSave(); refreshOpenAnalysis();
     if (g.turn === state.playerColor) schedulePreEval();
   }
   async function sendChatText(text, fromChip) {
@@ -2793,11 +2657,12 @@
         try { const r = await state.api.applyWindowSettings(); if (r && r.recreated) return; } catch (e) {}
       }
       closeSettings();
+      if (updated.hasApiKey && !updated.apiKeyEncrypted) showToast('系统加密不可用，密钥仅本次运行有效', 'warn');
     } catch (e) { setFb('保存失败：' + (e && e.message || '未知错误'), false); }
     finally { if (btn) btn.disabled = false; }
   }
   function renderBoardWithTheme() {
-    if (state.game) { buildBoard(); renderGameChrome(); } 
+    if (state.game) { buildBoard(); renderGameChrome(); }
   }
   async function clearKeyFromModal() {
     if (!state.api) return;
@@ -2844,7 +2709,7 @@
     const u = state.update || {};
     const info = u.info || null;
     const status = u.status || 'idle';
-    const cur = state.info.version || u.currentVersion || '0.7.2';
+    const cur = state.info.version || u.currentVersion || '0.8.0';
     const statusEl = $('update-status'); const notesEl = $('update-notes');
     const checkBtn = $('btn-check-update'); const dlBtn = $('btn-download-update'); const installBtn = $('btn-install-update');
     const verLabel = $('update-version-label'); if (verLabel) verLabel.textContent = 'v' + cur;
@@ -2889,7 +2754,7 @@
     renderUpdateUI();
     syncUpdatePopup();
   }
-  // v0.7.2：启动自动检查新版本 + 右下角提醒。
+  // v0.8.0：启动自动检查新版本 + 右下角提醒。
   // - 关闭只隐藏本次会话，下次启动自动检查仍会提醒；
   // - 「不再显示」把当前版本记到 localStorage，只跳过该版本，以后出现更新版本仍会提醒；
   // - 「一键更新」下载→校验→下载完成后自动退出并安装。
@@ -3137,6 +3002,7 @@
     bindAnalysisDrag();
     const again = $('btn-again'); if (again) again.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); newGameFromCurrentSettings(); });
     const saveRecordBtn = $('btn-save-record'); if (saveRecordBtn) saveRecordBtn.addEventListener('click', () => { saveCurrentGameRecord(); });
+    $('btn-smart-game').addEventListener('click', () => reviewCurrentGame(true));
     const reviewGameBtn = $('btn-review-game'); if (reviewGameBtn) reviewGameBtn.addEventListener('click', () => { playEffect('uiClick'); reviewCurrentGame(); });
     const home = $('btn-result-home'); if (home) home.addEventListener('click', () => { playEffect('uiClick'); hideResultOverlay(); state.game = null; state.result = null; state.savedGame = null; switchScreen('title'); renderTitle(); });
     const minBtn = $('win-min'); if (minBtn) minBtn.addEventListener('click', () => state.api && state.api.minimizeWindow());
@@ -3206,7 +3072,7 @@
           api.loadGame().catch(() => null),
           api.getManifests ? api.getManifests().catch(() => null) : Promise.resolve(null),
         ]);
-      if (info) { state.info = { version: info.version || '0.7.2' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
+      if (info) { state.info = { version: info.version || '0.8.0' }; if (info.engine) state.engine = Object.assign(state.engine, info.engine); }
         if (settings) applySettingsToState(settings); else applySettingsToState({});
         syncLessonCoordinateStyle();
         state.savedGame = saved || null;
@@ -3256,9 +3122,8 @@
           aiDelay: state.aiDelay, aiDelayPlannedMs: state.aiDelayPlannedMs, aiDelayPending: !!aiDelayTimer,
           voiceStats: Object.assign({}, voiceStats), gameConfig: state.gameConfig ? Object.assign({}, state.gameConfig) : null,
           titleBubbleVisible: !!($('title-bubble') && !$('title-bubble').hidden && $('title-bubble').classList.contains('is-visible')),
-        gameMenuOpen: state.gameMenuOpen, idleArmed: !!idleTimer, ownership: state.ownership || null,
+        gameMenuOpen: state.gameMenuOpen, idleArmed: !!idleTimer,
         estimateSquares: $('board-ownership') ? qsa('.ownership-square', $('board-ownership')).length : 0,
-        estimate: state.estimateResult ? estimateSummary(state.estimateResult) : null,
           appTitlebarVisible: !!($('app-titlebar') && !$('app-titlebar').hidden),
           titlebarCustom: state.appReady && !!($('app-titlebar') && !$('app-titlebar').hidden),
           settingsOpen: !!state.settingsOpen, settingsTab: state.settingsTab || '',

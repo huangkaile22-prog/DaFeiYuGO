@@ -1,5 +1,5 @@
 /*!
- * 大肥鱼GO v0.7.2 · 死活题（本地题库，完整变化树 / 多手解题）
+ * 大肥鱼GO v0.8.0 · 死活题（本地题库，完整变化树 / 多手解题）
  * 数据：assets/tsumego/catalog.json（schema v2；由 scripts/import-tsumego.js 生成，主进程通过 IPC 读取）
  * 判题：只依据 SGF 变化树与标注（Correct / TR），不对无答案题调用 KataGo。
  * 对外：window.DafeiyuPuzzles.open({ onExit }) / close()
@@ -161,7 +161,7 @@
     } catch (e) { /* 使用默认外观 */ }
   }
 
-  // v0.7.2 修订：死活题也接入统一音频引擎——落子声、对手应手声，以及错着/禁着提示音。
+  // v0.8.0 修订：死活题也接入统一音频引擎——落子声、对手应手声，以及错着/禁着提示音。
   function playPuzzleEffect(key, isVoice) {
     if (!state.sound || (isVoice && !state.voice)) return;
     var file = state.sounds && state.sounds.effects && state.sounds.effects[key];
@@ -264,7 +264,7 @@
     );
   }
 
-  // ------------------------------------------------------------------ 书架（v0.7.2）
+  // ------------------------------------------------------------------ 书架（v0.8.0）
   function updateTopStats() {
     var solvedEl = byId('puzzle-solved-total');
     var totalEl = byId('puzzle-total-total');

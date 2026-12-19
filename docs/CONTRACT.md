@@ -3,6 +3,25 @@
 项目目录：`C:\Users\29850\Desktop\goniang\DafeiyuGo`
 产品名：**大肥鱼围棋**（海边棋室 · 会聊天会撒娇的围棋娘）
 
+## v0.8.0 打包 / 启动 / 安装修复契约（2026-12-19 21:15，覆盖 v0.8 单 exe 打包描述）
+
+- **交付形态**：免安装与安装后的可执行入口均为 `大肥鱼GO.exe` 启动器（131,072 B，0.8.0.0，清 `ELECTRON_RUN_AS_NODE` 后启动同目录 `*-core.exe`）；Electron 核心命名为 `DafeiyuGo-core.exe`（186,416,128 B）；两者与 `resources\` 必须同目录保留。
+- **安装器**：`scripts/build-installer.nsi` 使用 `File /r` 完整复制 APP_SRC（含启动器 + 核心），**不得**在解压后删除 `DafeiyuGo-core.exe`；只清理旧版 `启动大肥鱼GO.cmd`；快捷方式、结束页「启动」与 `DAFEIYU_UPDATE=1` 自动重启均指向 `$INSTDIR\大肥鱼GO.exe`（启动器）；`installer-files.js` 用 `${__FILEDIR__}` 定位，脚本保持 UTF-8 BOM。
+- **完整性**：最终交付的 portable 目录（递归）、setup、zip、update.json 必须为 Medium Mandatory Level；Low 标签下双击会被 SmartScreen/权限拦截。zip 解压到普通目录（桌面/下载/%TEMP%）自然为 Medium。
+- **构建**：`scripts/assemble-portable.ps1 -Src <win-unpacked> -OutDir <new dir>` 组装；`scripts/build-launcher.ps1` 生成启动器；`makensis` 构建安装包；`update.json` 的 sha256/size 必须与新 setup 一致。
+- **最终值**：setup 231,302,261 B `74B194CB…AE8F3`；zip 231,345,190 B `4AC65C6C…5B26F`；update.json 442 B `44C1B031…F98E3`；portable 91 文件 / 444,065,180 B；安装 92 文件 / 444,231,146 B。旧 setup `C3F59C0A…65BBF` / 旧 zip `AB8DC579…9DC72` 作废。
+- **验证记录**：Medium 免安装（env 注入）、zip 解压、`/S` 安装、安装后启动与桌面快捷方式启动均通过；未改游戏内容、未跑内容测试；已随 v0.8.0 提交、推送并发布（tag `v0.8.0`）。详见 `docs/PACKAGING-v0.8.0-FIX.md`。
+
+## v0.8.0 复盘接口与统计口径
+
+preload 仅暴露 review(action, payload)，对应 review:task。open 接收 id、record、precision，返回 cached 及命中时的 points 和 rows。step 以 id 请求下一局面，返回 point、row 和可选 warning。stop 按 id 停止。explain 发送当前问题和棋局事实，只采用预设角度和提示。错误通过 error 返回。规则引擎逐手验证候选，遇非法手截断。最多 2000 手。
+
+N 手取 N+1 个局面。w 为黑胜率，d 为含贴目黑领先，未贴目盘面为 d 加贴目。向行棋方换算前后差，负损失取零。L 为目损，W 为胜率损失百分点，G 为第一与第二候选目差的非负差，缺少第二候选时取零。H 为命中首选。C = min(1, 与首选相差不超过 1.5 目的候选数 / 6 + 2w(1-w))，使用落子前 w。综合代价 = (L + W/6 + 未命中时的 0.35×min(G,L)) / (1 + 0.25C)。
+
+行棋方胜率从至少 50% 跌至下风且 W≥22、L≥3 为败着。其余依次按代价 ≥10、≥5、≥2 判为恶手、失误、疑问手。命中首选且 G≥2、C≥0.4、代价低于 0.8、非停一手为妙手。其余命中且代价低于 1 为好手，剩下为正常。
+
+双方按各自行棋手数算平均 L 和 H 比例，阶段按全谱手数三等分。失误榜取代价至少 2 的前五，精彩榜取妙手和好手按 G 降序、代价升序前五。行棋方从不落后转为落后或 W≥15 标为转折。空榜不补数。胜负取记录，胜率为引擎预测。短局的末段未必是官子，浅搜噪声会改变评级，败着标签不证明最终输因。
+
 ## 1. 角色与目标
 
 用户要一个可安装、可双击运行的 Electron 桌面应用：
@@ -829,3 +848,9 @@ deepseekModel: 'deepseek-flash', // 保持字段名（模型 id）；v0.2 收尾
 - GitHub Release：[https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2)（id `488802601`，tag `v0.7.2`，target `main`，name `大肥鱼GO v0.7.2`，draft=false，published 2026-12-19T05:20:58Z）。
 - 三资产（GitHub digest 与本地 SHA-256 校验一致）：`DaFeiYuGO-0.7.2-setup.exe` 184,367,445 B `8da7bbf77f1e1a8f6e3e27557c0f84d1f3f990fc15f3065bfbcea611947fc303`；`DaFeiYuGO-0.7.2-win-x64.zip` 231,338,062 B `14181967e7078f60dd225b12761ba67364d3ebd32cb3ac34245d353ebae9a791`；`update.json` 416 B `59f3bf04cc776182a6ad03cc923d349e5aa8fc68cdd79a79008321caaf59138b`（内嵌 setup sha256 一致，下载校验一致）。
 - Git：发布提交 `35a6a68`；annotated tag `v0.7.2` → `35a6a68`；已 push `main`、`v0.7.1-dev`、`v0.7.2-dev` 与 tag。tag 内文档为发布前状态；本发布记录由后续 docs commit 补充（tag 不变）。
+
+## 33. 开发版 · KataGo 形势判断（替代第 30、31 节的形势算法与显示口径）
+
+- `judgePosition({boardSize, komi, turn, initialStones, moves})` 对应 `engine:position`。初始子和手顺为 GTP 二元组，保留 pass，空手顺时 initialPlayer 取当前行棋方。中国规则，maxVisits 为 160，单次查询覆盖 reportAnalysisWinratesAs 为 BLACK。
+- 成功返回 `{ok:true, blackLead, ownership, currentPlayer, moveNumber, boardSize, komi, visits}`。blackLead 是含贴目的 scoreLead，正数黑优，负数白优。ownership 按行排列，左上为起点。小窗目差保留一位小数，接近零显示预计双方持平。
+- 手数、行棋方、目差、搜索次数及归属数组均需校验。失败返回 `{ok:false,error}`，页面清空旧归属并允许重新请求。局势判断和最终结算独立于该接口。

@@ -5,6 +5,26 @@
 
 ---
 
+## v0.8.0 发布记录 — 2026-12-19
+
+- **发布**：[GitHub Release v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)（tag `v0.8.0`，target `main`，name `大肥鱼GO v0.8.0`）。发布提交与 annotated tag 均对应发布提交 `v0.8.0`；已 push `main`、`v0.8.0-dev`（并同步 `v0.7.1-dev` / `v0.7.2-dev`）与 tag。精确 commit / Release id / published 时间与 digest 校验由发布后的 docs commit 补记（tag 不变）。
+- **三资产**：`DaFeiYuGO-0.8.0-setup.exe` 231,302,261 B `74b194cb405e197b450c5fb4504276b0e0187b979440a1894a6e6dabeb5ae8f3`；`DaFeiYuGO-0.8.0-win-x64.zip` 231,345,190 B `4ac65c6c85f5c74a5c0f2ebbc46e97d5e66c3a8fc1f725ef250f82420415b26f`；`update.json` 442 B `44c1b03131d499f3669d32b22e72133374138e8e3b5f2bacd4ec2bb3a00f98e3`（内嵌 setup size / sha256 一致）。
+- **交付**：免安装目录 91 文件 / 444,065,180 B（启动器 `大肥鱼GO.exe` 131,072 B；核心 `DafeiyuGo-core.exe` 186,416,128 B；`resources\app.asar` 136,532,715 B）；`/S` 安装 92 文件 / 444,231,146 B。修复与验证见 `docs/PACKAGING-v0.8.0-FIX.md`。
+
+## v0.8.0 · 2026-12-19 发布
+
+初稿打包移除 CMD 和独立启动器；打包修复后恢复 v0.7.2 的启动器 + 核心布局（见下方补记）。卸载按程序文件清单清理，取消无界注册表扫描。
+
+新增结算智能复盘、三档全局分析、缓存、七级评级、双曲线、编号变化、多分支试摆、讲棋和复盘报告。保留可拖动的 KataGo 宣纸判断窗，分开展示含贴目领先与未贴目盘面。修正野狐中国规则贴目、SGF 胜负与密钥加密失败处理。新增实战棋谱回归和分辨率检查。初稿未执行安装或发布；打包修复后已实测安装与启动，并随本版发布。
+
+**打包修复补记（2026-12-19 21:15）**：恢复 v0.7.2 的 `大肥鱼GO.exe` 启动器（清除 `ELECTRON_RUN_AS_NODE`）+ `DafeiyuGo-core.exe` 核心布局；修正 NSIS 解压后误删核心；交付 portable / setup / zip / update 均设 Medium 完整性。免安装目录（含注入 env、zip 解压）与 `/S` 安装后启动实测通过：setup 新哈希 `74B194CB…AE8F3`（231,302,261 B）、zip `4AC65C6C…5B26F`（231,345,190 B）、update `44C1B031…F98E3`（442 B）；旧 setup `C3F59C0A…65BBF` / 旧 zip `AB8DC579…9DC72` 作废。详情与复现步骤见 `docs/PACKAGING-v0.8.0-FIX.md`。
+
+## v0.8.0 开发中 · 重做形势判断
+
+- 对局和复盘改用本地 KataGo 直接给出的贴目后目差和归属图。小窗保留拖动和关闭操作，显示实际贴目、行棋方及搜索次数。
+- 支持落子、停一手、AI 应手和悔棋后重新判断。引擎失败时提示错误并清空标记，避免旧结果覆盖当前局面。
+- 补充真实引擎、归属方向、空盘、让子、异常回包和小窗自动刷新测试。
+
 ## v0.7.2 发布记录 — 2026-12-19 13:28（用户“推送吧”批准后发布）
 
 - **批准**：用户人工审查 v0.7.2 后回复“推送吧”，按规则解除 Git 闸门。

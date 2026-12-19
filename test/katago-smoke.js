@@ -127,6 +127,37 @@ async function main() {
       `✔ 空 9 路 20 visits 分析（${timings.emptyAnalyzeMs} ms，root.visits=${empty.root.visits}，候选 ${empty.moves.length} 个，首选 ${empty.moves[0].move}）`
     );
 
+    // 固定黑方视角只影响形势判断，不影响下一次常规分析。
+    for (const size of [9, 13, 19]) {
+      const game = new GoGame({ size, komi: 7.5 });
+      assert.ok(game.play(2, 2).ok);
+      const snapshot = () => require('../src/renderer/kata-position').snapshot(game);
+      const one = await engine.judgePosition(snapshot());
+      assert.ok(one.ok, one.error);
+      assert.equal(one.currentPlayer, 'W');
+      assert.equal(one.ownership.length, size * size);
+      assert.ok(one.ownership[2 * size + 2] > 0, '白行棋时黑子仍为黑正');
+      assert.ok(game.pass().ok);
+      const passed = await engine.judgePosition(snapshot());
+      assert.ok(passed.ok, passed.error);
+      assert.equal(passed.currentPlayer, 'B');
+      assert.ok(passed.blackLead > 0 && passed.ownership[2 * size + 2] > 0);
+      assert.equal(passed.moveNumber, 2);
+      assert.ok(game.undo(1).ok);
+      const undo = await engine.judgePosition(snapshot());
+      assert.ok(undo.ok, undo.error);
+      assert.equal(undo.moveNumber, 1);
+      assert.equal(undo.currentPlayer, 'W');
+      const standard = await engine.analyze({ ...snapshot(), includeOwnership: true, maxVisits: 24 });
+      assert.ok(standard.ownership[2 * size + 2] < 0, '普通分析仍按行棋方返回');
+      console.log('✔ ' + size + ' 路真实形势判断、停一手、悔棋与常规分析视角隔离');
+    }
+    const handicap = await engine.judgePosition({
+      boardSize: 19, komi: 0.5, turn: 'W', initialStones: [['B', 'D4'], ['B', 'Q16']], moves: []
+    });
+    assert.ok(handicap.ok && handicap.blackLead > 0 && handicap.currentPlayer === 'W', handicap.error);
+    console.log('✔ 让两子形势判断保留 0.5 贴目及白先');
+
     // 3. 空盘 getMove：relaxed 返回非 pass 合法棋
     t = process.hrtime.bigint();
     const move1 = await engine.getMove({

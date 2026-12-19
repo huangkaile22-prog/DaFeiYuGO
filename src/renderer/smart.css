@@ -1,0 +1,27 @@
+#smart,#fish-report{color:#392517;font:14px/1.55 var(--font-body);text-align:left}
+#smart .ink-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#smart strong,#fish-report h2,#fish-report h3{color:#8c3021;letter-spacing:1px}
+#smart button,#smart select,#smart input{color:#492c1b;font:inherit;line-height:1.45;background:#fff9e78f;border:1px solid #9e774960;border-radius:3px;padding:4px 7px;cursor:pointer}
+#smart button:hover,#smart button.picked,#smart .seal{background:#913724;color:#fff4d7}
+#smart button:disabled{opacity:.48;cursor:default}
+#smart input{min-width:80px;flex:1;cursor:text}
+#smart #work,#smart #sequence,#smart #tutor{border-top:1px solid #b2976a88;padding-top:7px;margin-top:7px}
+#smart #quote,#smart #line-info{margin-bottom:6px}
+#smart #notice{color:#9f3021}
+#smart #progress{margin-right:auto}
+#smart progress{width:100%;height:7px;accent-color:#944029}
+#smart #trend{display:block;width:100%;cursor:crosshair}
+#smart #hover{font-size:12px;display:block;min-height:21px}
+#smart #moves-list{position:relative;max-height:104px;overflow:auto;scrollbar-width:thin}
+#smart #moves-list button,#fish-report button[data-jump]{border:0;border-bottom:1px solid #93754944;margin:2px;font-size:13px}
+#smart button.rank0,#smart button.rank1{border-left:4px solid #317d55}
+#smart button.rank4,#smart button.rank5,#smart button.rank6{border-left:4px solid #a13327}
+#fish-report{background:linear-gradient(125deg,#fff9e9,#ebd9b9);border:6px double #896034;box-shadow:0 12px 60px #0009;width:min(790px,85vw);max-height:84vh;padding:24px 36px;margin:auto;font-size:16px}
+#fish-report::backdrop{background:#171009ad}
+#fish-report h3{margin:14px 0 5px;border-bottom:1px solid #9b683c66}
+#fish-report p{font-size:14px;margin:10px 0}
+#report-close{float:right;position:sticky;top:0;background:#fff6dc!important;color:#733522!important}
+#review-board .review-candidate,.review-candidate-row{cursor:pointer;pointer-events:auto}
+#review-board .pv-num{position:absolute;inset:0;display:grid;place-items:center;z-index:6;pointer-events:none;font:bold clamp(11px,1.8vh,21px) Arial;text-shadow:0 1px 3px #888}
+.pv-B{color:white}.pv-W{color:black}
+@media(max-height:820px),(max-width:1366px){#smart{font-size:13px}#smart button,#smart select{padding:3px 5px}#smart #moves-list{max-height:75px}#smart #trend{height:78px}}

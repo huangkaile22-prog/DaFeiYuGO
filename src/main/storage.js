@@ -4,7 +4,7 @@
  * 本地存储：settings.json / secrets.json / savegame.json。
  *
  * - API Key 只保存在 secrets.json；safeStorage 可用时用 encryptString 加密并存 base64，
- *   否则明文保存（设置对象里以 apiKeyEncrypted 标识）。任何对外方法都不会返回明文 Key，
+ *   否则仅限当前会话（设置对象里以 apiKeyEncrypted 标识）。任何对外方法都不会返回明文 Key，
  *   也不会写日志。
  * - 所有写入使用“同目录临时文件 + rename”的原子写入。
  * - 损坏/缺失的 JSON 不会抛出异常，回退到默认值/null。
@@ -471,6 +471,12 @@ class Store {
         encrypted = false;
         data = apiKey;
       }
+    }
+    if (!encrypted) {
+      // 加密服务不可用时只留在本进程，移除可能残留的旧密钥。
+      try { fs.unlinkSync(this.secretsPath); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      this._secret = { encrypted: false, data: apiKey };
+      return;
     }
     this._atomicWrite(this.secretsPath, JSON.stringify({ version: 1, encrypted, data }), 0o600);
     this._secret = { encrypted, data };

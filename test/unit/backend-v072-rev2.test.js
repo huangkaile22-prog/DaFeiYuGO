@@ -1,6 +1,6 @@
 'use strict';
 
-// v0.7.2 审核修订（第二轮）：形势判断恢复小圆点并直接读取 KataGo ownership/scoreLead；
+// 对局与复盘共用 KataGo 形势判断。保留现有小窗、候选与音频测试。
 // 复盘候选点保持圆形并显示胜率/计算次数；书内 UI、气泡与音频引擎修订。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,34 +10,23 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('审核修订6：形势判断只改效果、恢复之前的界面——LizzieYzy规则+实心方块保留；旧宣纸小窗无橄榄绿/表格/额外按钮', () => {
+test('对局和复盘使用相同的 KataGo 形势接口，保留可拖动小窗', () => {
   const app = read('src/renderer/app.js');
   const study = read('src/renderer/study.js');
-  const est = read('src/renderer/go-estimate.js');
   const html = read('src/renderer/index.html');
-  // go-estimate.js：阈值 0.4、四邻、死子、两模式；只输出旧面板的两行文字（leadText/rowsText）
-  assert.ok(html.includes('src="go-estimate.js"'));
-  assert.ok(est.includes('var THRESHOLD = 0.4;') && est.includes('fourNeighbourSupport') && est.includes('blackPrisoner') && est.includes('whitePrisoner'));
-  assert.ok(est.includes("label: '领地'") && est.includes("label: '死子'") && est.includes("label: '差值'") && est.includes("label: '活子'") && est.includes("label: '合计'"));
-  assert.ok(est.includes('盘面领先:') && est.includes('function rowsText(r)') && est.includes('function rowsHtml(r)') && !est.includes('panelHtml'));
-  // 对局：LizzieYzy 效果（runEstimate → 实心方块 + 旧小窗两行文字）
-  assert.ok(app.includes('function runEstimate(g, rawOwnership, cp)') && app.includes('const E = window.DafeiyuEstimate') && app.includes('E.evaluate({'));
-  assert.ok(app.includes("sq.className = 'ownership-square ' + (v > 0 ? 'ownership-square--b' : 'ownership-square--w')"));
-  assert.ok(app.includes('function applyEstimatePanel(result, g, cp)') && app.includes('window.DafeiyuEstimate.leadText(result)') && app.includes('window.DafeiyuEstimate.rowsHtml(result)'));
-  assert.ok(app.includes('captures: g.captures || {}') && app.includes('area: false'));
-  assert.ok(app.includes('if (type === \'position\' && !boardHasStones(g))') && app.includes('runEstimate(g, [], g.turn)'), '空盘直接全 0，不调用引擎');
-  assert.ok(!app.includes('normalizeOwnership') && !app.includes('ownershipConfidenceValue') && !app.includes('renderOwnership') && !app.includes('ownership-dot'));
-  assert.ok(!app.includes('盘面分差（未计贴目）') && !app.includes('scoreLead（含贴目'), '形势判断不再显示 scoreLead/贴目口径（用 LizzieYzy 盘面领先）');
+  assert.ok(html.includes('src="kata-position.js"'));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'src/renderer/go-estimate.js')));
+  for (const page of [app, study]) {
+    assert.ok(page.includes('.judgePosition(req)'));
+    assert.ok(page.includes('KataPosition.present(res, g)'));
+    assert.ok(!page.includes('DafeiyuEstimate'));
+  }
   // 恢复旧界面：没有橄榄绿 estimate-mode、表格、额外按钮、自动/数子切换、ettings 面板
   for (const bad of ['estimate-mode', 'estimate-btn', 'estimate-table', 'estimateAuto', 'estimateArea', 'dafeiyu-estimate-area', 'data-estimate-action', 'panelHtml']) {
     assert.equal(app.includes(bad), false, 'app.js 不应再含 rev5 的界面/按钮：' + bad);
   }
   assert.ok(html.includes('<p id="analysis-body" class="analysis-body"></p>') && html.includes('<p id="analysis-territory" class="analysis-territory" hidden></p>') && html.includes('<p id="analysis-note" class="analysis-note"></p>'), '恢复旧版小窗的 p 正文结构');
-  assert.ok(app.includes('invalidateGameAnalysisForMove') && app.includes("盘面已变化，正在重新判断…") && app.includes("落子后会自动刷新；也可以再点上方按钮关闭或切换。"), '恢复旧版落子自动刷新（无自动判断按钮）');
-  // 复盘：同一效果 + 旧面板
-  assert.ok(study.includes('function reviewRunEstimate(g, rawOwnership, cp)') && study.includes('var E = window.DafeiyuEstimate') && study.includes('E.evaluate({'));
-  assert.ok(study.includes('review-estimate-square review-estimate-square--') && study.includes('function reviewApplyEstimatePanel(result, g, cp)') && study.includes('window.DafeiyuEstimate.leadText(result)') && study.includes('window.DafeiyuEstimate.rowsHtml(result)'));
-  assert.ok(study.includes("if (type === 'position' && !reviewBoardHasStones(g))") && study.includes('reviewRunEstimate(g, [], g.turn)'));
+  assert.ok(study.includes('review-estimate-square review-estimate-square--'));
   assert.ok(!study.includes('normalizeReviewOwnership') && !study.includes('reviewOwnershipValue') && !study.includes('review-own-dot'));
   for (const bad of ['estimate-mode', 'estimate-btn', 'estimate-table', 'estimateAuto', 'estimateArea', 'keepOpen', 'data-estimate-action', 'panelHtml', 'review-estimate-settings']) {
     assert.equal(study.includes(bad), false, 'study.js 不应再含 rev5 的界面/按钮：' + bad);

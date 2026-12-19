@@ -676,7 +676,6 @@ class KataGoEngine extends EventEmitter {
     if (req.initialPlayer === 'B' || req.initialPlayer === 'W') query.initialPlayer = req.initialPlayer;
     if (options.includeOwnership) {
       query.includeOwnership = true;
-      // 归属小点需要置信度过滤：让 KataGo 同回传 ownershipStdev，前端据此抑制噪声/幽灵点。
       query.includeOwnershipStdev = true;
     }
     return { size, moves, komi: query.komi, maxVisits, initialStones, query };
@@ -762,6 +761,40 @@ class KataGoEngine extends EventEmitter {
         normalized.initialStones.length > 0
       );
       return { ok: true, ...analysis };
+    } catch (err) {
+      return { ok: false, error: this._errorText(err) };
+    }
+  }
+
+  // 形势判断使用独立的查询配置。仅本请求固定黑方视角，其他分析和选点仍按行棋方返回。
+  async judgePosition(input) {
+    try {
+      const { turn, boardSize, komi, moves, initialStones } = input || {};
+      if (!['B', 'W'].includes(turn) || ![9, 13, 19].includes(boardSize) ||
+          !Number.isFinite(komi) || !Array.isArray(moves)) {
+        throw new Error('棋局参数不完整');
+      }
+      const { query } = this._normalizeRequest({ boardSize, moves, komi, initialStones, maxVisits: 160 });
+      query.initialPlayer = query.moves.length ? query.moves[0][0] : turn;
+      query.overrideSettings = { reportAnalysisWinratesAs: 'BLACK' };
+      query.includeOwnership = true;
+      await this._ensureReady();
+      const reply = await this._sendQuery(query);
+      const root = reply.rootInfo;
+      if (!root || root.currentPlayer !== turn || reply.turnNumber !== moves.length) {
+        throw new Error('KataGo 返回的手数或行棋方与当前棋局不符');
+      }
+      if (!Number.isFinite(root.scoreLead) || !Number.isInteger(root.visits) || root.visits < 1) {
+        throw new Error('KataGo 未返回有效的目差');
+      }
+      if (!Array.isArray(reply.ownership) || reply.ownership.length !== boardSize * boardSize ||
+          !reply.ownership.every(v => Number.isFinite(v) && Math.abs(v) <= 1)) {
+        throw new Error('KataGo 归属图不完整');
+      }
+      return {
+        ok: true, blackLead: root.scoreLead, ownership: reply.ownership, visits: root.visits,
+        currentPlayer: root.currentPlayer, moveNumber: reply.turnNumber, komi, boardSize,
+      };
     } catch (err) {
       return { ok: false, error: this._errorText(err) };
     }

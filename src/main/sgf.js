@@ -217,7 +217,10 @@
         var kmRaw = node.KM.length ? String(node.KM[0]).trim() : '';
         var km = Number(kmRaw);
         if (!kmRaw || !Number.isFinite(km)) fail('SGF 的 KM 贴目非法：' + kmRaw);
-        komi = km;
+        // Fox exports Chinese komi in hundredths of a stone (375 = 3.75 stones).
+        var foxChinese = (node.AP || []).some(function (app) { return /^foxwq(?:$|:)/i.test(app); }) &&
+          /^chinese$/i.test((node.RU || [])[0]);
+        komi = foxChinese && km === 375 ? 7.5 : km;
         komiSeen = true;
       }
       if (!nameSeen && Object.prototype.hasOwnProperty.call(node, 'GN')) {
@@ -289,7 +292,8 @@
       moves: moves,
       name: name,
       blackName: blackName,
-      whiteName: whiteName
+      whiteName: whiteName,
+      ...(mainNodes[0]?.RE?.[0] ? {result:{sgf:mainNodes[0].RE[0].slice(0,40)}} : {})
     };
   }
 
@@ -311,6 +315,7 @@
     // v0.7：对局结果（胜负/吃子赛/认输/数子）写入标准 RE 属性，复盘和棋谱导出后仍可追溯。
     var resultTag = '';
     if (isPlainObject(record.result)) {
+      if (record.result.sgf) resultTag = 'RE[' + escapeSgfValue(record.result.sgf) + ']';
       var rw = record.result.winner;
       if (rw === 'B' || rw === 'W') {
         var rs = '';
@@ -362,7 +367,7 @@
     }
 
     var rootProps =
-      'GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.5]' +
+      'GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.8.0]' +
       'SZ[' + size + ']KM[' + String(komiNum) + ']GN[' + escapeSgfValue(name) + ']' +
       (blackName ? 'PB[' + escapeSgfValue(blackName) + ']' : '') +
       (whiteName ? 'PW[' + escapeSgfValue(whiteName) + ']' : '') +

@@ -439,7 +439,7 @@ test('Store: safeStorage 加解密存 key；settings/getSettings/返回值永不
   }
 });
 
-test('Store: safeStorage 不可用时明文保存并标识；之后可用时自动升级为加密', () => {
+test('Store: 加密不可用时仅会话保存，历史明文自动升级', () => {
   const dir = tempDir();
   try {
     const store = new Store({ dir });
@@ -448,9 +448,9 @@ test('Store: safeStorage 不可用时明文保存并标识；之后可用时自�
     assert.equal(saved.apiKeyEncrypted, false);
     assert.equal(saved.apiKeyMasked, '••••3456');
     assert.equal(store.getApiKey(), KEY);
-    const secretObj = JSON.parse(fs.readFileSync(path.join(dir, 'secrets.json'), 'utf8'));
-    assert.equal(secretObj.encrypted, false);
-    assert.equal(secretObj.data, KEY);
+    assert.equal(fs.existsSync(path.join(dir,'secrets.json')),false);
+    assert.equal(new Store({ dir }).getApiKey(), '');
+    fs.writeFileSync(path.join(dir,'secrets.json'), JSON.stringify({version:1,encrypted:false,data:KEY}));
 
     const dir2 = tempDir();
     try {
@@ -460,7 +460,7 @@ test('Store: safeStorage 不可用时明文保存并标识；之后可用时自�
       assert.equal(saved2.hasApiKey, true);
       assert.equal(saved2.apiKeyEncrypted, false);
       assert.equal(s2.getApiKey(), KEY);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(dir2, 'secrets.json'), 'utf8')).encrypted, false);
+      assert.equal(fs.existsSync(path.join(dir2,'secrets.json')),false);
     } finally {
       removeDir(dir2);
     }

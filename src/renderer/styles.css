@@ -4811,8 +4811,7 @@ body.is-fullscreen .title-main { padding-top: 12px; }
 }
 .typing { top: 39px; left: 0; }
 
-/* 形势判断（审核修订 5）：LizzieYzy Next 风格——不透明实心方块（边长约半格），画在棋子上层；
-   只有归属地/对方死子的位置才出现方块（判定规则见 go-estimate.js）。 */
+/* KataGo 归属图。每个交叉点的透明度随归属强度变化。 */
 .board-ownership {
   position: absolute;
   inset: 0;
@@ -5190,7 +5189,6 @@ body.is-fullscreen .game-menu { inset: 0; padding-top: 0; }
 }
 .analysis-territory[hidden] { display: none !important; }
 /* 审核修订 6：旧小窗第二行仍为纯文本，按行内分段换行，避免把“差值”拆开 */
-.estimate-detail-part { white-space: nowrap; }
 .analysis-note {
   margin: 0;
   padding: 6px 13px 10px;

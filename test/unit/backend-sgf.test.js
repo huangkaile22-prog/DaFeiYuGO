@@ -132,7 +132,7 @@ test('SGF toSgf：标准头部、AB/AW、pass、转义与往返一致', () => {
     ]
   };
   const sgf = toSgf(record);
-  assert.ok(sgf.startsWith('(;GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.5]SZ[9]KM[6.5]'));
+  assert.ok(sgf.startsWith('(;GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.8.0]SZ[9]KM[6.5]'));
   assert.ok(sgf.includes('GN[测试\\]棋谱\\\\v1 (9路)]'));
   assert.ok(sgf.includes('AB[aa]'));
   assert.ok(sgf.includes('AW[ad]'));
@@ -212,4 +212,13 @@ test('SGF UMD：浏览器全局 window.DafeiyuSgf 可用，与 Node 行为一致
   const nodeParsed = parseSgf('(;SZ[9]KM[6.5];B[aa])');
   assert.deepEqual(JSON.parse(JSON.stringify(browserParsed)), nodeParsed);
   assert.equal(sandbox.DafeiyuSgf.toSgf(nodeParsed), toSgf(nodeParsed));
+});
+
+test('Fox 中国规则 KM[375] 为 7.5 目，标准贴目及其它来源原样保留', () => {
+  for (const [props, expected] of [['AP[GNU Go:3.8]AP[foxwq]RU[Chinese]KM[375]',7.5],
+    ['AP[foxwq]RU[Chinese]KM[0]',0],['AP[foxwq]RU[Chinese]KM[6.5]',6.5],['KM[375]',375]]) {
+    const rec = parseSgf('(;SZ[19]' + props + ';B[pd];W[dp])');
+    assert.equal(rec.komi, expected);
+    assert.equal(parseSgf(toSgf(rec)).komi, expected);
+  }
 });

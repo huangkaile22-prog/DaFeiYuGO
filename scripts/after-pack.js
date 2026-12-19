@@ -17,6 +17,12 @@ module.exports = async function afterPack(context) {
     console.warn('[after-pack] 未找到主程序 exe，跳过图标写入:', exePath);
     return;
   }
+  // One native Electron entry point, even from shells that export ELECTRON_RUN_AS_NODE.
+  const {flipFuses, FuseVersion, FuseV1Options} = require('@electron/fuses');
+  await flipFuses(exePath, {
+    version: FuseVersion.V1,
+    [FuseV1Options.RunAsNode]: false
+  });
   const rcedit = path.join(__dirname, 'tools', 'rcedit-x64.exe');
   const icon = path.join(__dirname, '..', 'assets', 'icons', 'icon.ico');
   if (!fs.existsSync(rcedit) || !fs.existsSync(icon)) {

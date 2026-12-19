@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('dafeiyu', {
   },
   engineStatus: () => ipcRenderer.invoke('engine:status'),
   analyze: (req) => ipcRenderer.invoke('engine:analyze', req),
+  review: (action, payload) => ipcRenderer.invoke('review:task', action, payload),
+  judgePosition: (req) => ipcRenderer.invoke('engine:position', req),
   getMove: (req) => ipcRenderer.invoke('engine:move', req),
   reaction: (payload) => ipcRenderer.invoke('ai:reaction', payload),
   chat: (payload) => ipcRenderer.invoke('ai:chat', payload),

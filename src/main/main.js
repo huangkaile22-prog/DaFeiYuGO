@@ -789,6 +789,43 @@ function registerIpc() {
     }
   });
 
+  let review;
+  let stopping = Promise.resolve();
+  app.on('before-quit', () => review?.stop());
+  ipcMain.handle('review:task', async (_, action, payload) => {
+    try {
+      if (!review) {
+        const { Review } = require('./review');
+        review = new Review(resolveRuntimeDir(), path.join(app.getPath('userData'), 'review-cache'), store);
+      }
+      if (action === 'stop') {
+        if (review.job?.id === payload.id) stopping = review.stop();
+        await stopping;
+        return {};
+      }
+      await stopping;
+      if (action === 'open') return await review.open(payload);
+      if (action === 'step') return await review.step(payload);
+      if (action === 'explain') return await review.explain(payload);
+      throw Error('未知复盘请求');
+    } catch (err) { return {error:safeError(err)}; }
+  });
+
+  ipcMain.handle('engine:position', async (_event, req) => {
+    const started = Date.now();
+    try {
+      const eng = await ensureEngineReady();
+      const result = await eng.judgePosition(req);
+      appLog(result.ok ? 'info' : 'warn', 'engine', 'position.done', {
+        ok: result.ok, elapsedMs: Date.now() - started, boardSize: result.boardSize,
+        moveNumber: result.moveNumber, visits: result.visits, error: result.error,
+      });
+      return result;
+    } catch (err) {
+      return { ok: false, error: safeError(err) };
+    }
+  });
+
   ipcMain.handle('engine:move', async (_event, req) => {
     const started = Date.now();
     const r = req && typeof req === 'object' ? req : {};

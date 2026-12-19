@@ -151,9 +151,7 @@
     manualBusy: false,
     manualType: null,
     manualPos: null,
-    ownership: null,
-    ownershipStdev: null,
-    estimateResult: null,
+    position: null,
 
     toastTimer: null
   };
@@ -577,7 +575,10 @@
   }
 
   // ------------------------------------------------------------------ 生命周期
+  let smart;
   function cleanupPending() {
+    smart?.dispose();
+    smart = null;
     cancelAnalysis();
     clearReviewCharTimers();
     closeReviewAnalysis(false);
@@ -663,6 +664,7 @@
       return;
     }
     if (ev.key === 'Escape') {
+      if (smart?.escape()) { ev.preventDefault(); return; }
       if (state.saveModalOpen) {
         ev.preventDefault();
         closeSaveModal();
@@ -742,7 +744,7 @@
         boardSize: parsed.boardSize, komi: parsed.komi,
         initialStones: parsed.initialStones, moves: parsed.moves,
         name: name, source: 'import',
-        blackName: parsed.blackName || '', whiteName: parsed.whiteName || ''
+        result: parsed.result, blackName: parsed.blackName || '', whiteName: parsed.whiteName || ''
       }, 'menu');
       setReviewStatus('已载入棋谱「' + name + '」：' + parsed.boardSize + ' 路，共 ' + parsed.moves.length + ' 手。', 'ok');
       showToast('已载入棋谱。', 'ok');
@@ -1292,7 +1294,7 @@
         komi: parsed.komi,
         initialStones: parsed.initialStones,
         moves: parsed.moves,
-        blackName: parsed.blackName || '',
+        result: parsed.result, blackName: parsed.blackName || '',
         whiteName: parsed.whiteName || ''
       };
       var res = await save(record);
@@ -1363,7 +1365,7 @@
       initialStones: normalizeInitialStones(raw.initialStones, size),
       moves: normalizeMoves(raw.moves, size),
       name: typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim() : '',
-      blackName: typeof raw.blackName === 'string' ? raw.blackName.replace(/\s+/g, ' ').trim().slice(0, 24) : '',
+      result: raw.result, blackName: typeof raw.blackName === 'string' ? raw.blackName.replace(/\s+/g, ' ').trim().slice(0, 24) : '',
       whiteName: typeof raw.whiteName === 'string' ? raw.whiteName.replace(/\s+/g, ' ').trim().slice(0, 24) : ''
     };
   }
@@ -1482,6 +1484,7 @@
   function enterReview(record, origin) {
     cleanupPending();
     state.view = 'review';
+    state.reviewResult = record?.result || null;
     state.reviewOrigin = origin === 'records' ? 'records' : 'menu';
     state.saveModalOpen = false;
     state.saving = false;
@@ -1515,8 +1518,7 @@
     state.manualSeq++;
     state.manualBusy = false;
     state.manualType = null;
-    state.ownership = null;
-    state.ownershipStdev = null;
+    state.position = null;
     state.charEmotion = 'welcome';
     state.charLastLine = '';
     state.analysis = { status: 'idle', candidates: [], blackWinrate: null, blackLead: null, currentPlayer: null, error: '', visits: 0 };
@@ -1534,7 +1536,24 @@
     updateEvalUI();
     updateCandidatesUI();
     updateReviewAnalysisButtons();
-    scheduleAnalyze();
+    smart = window.mountSmart(state, {
+      jump: navigateReview, render: renderReviewBoard, analyze: scheduleAnalyze,
+      change(game) {
+        const mode = state.manualType;
+        closeReviewAnalysis(false);
+        state.game = game;
+        scheduleAnalyze();
+        if (mode) requestReviewAnalysis(mode);
+      },
+      speak(line, emotion) {
+        state.charEmotion = emotion;
+        applyReviewCharacterImage();
+        showReviewSpeech(line);
+        const sounds = state.sounds;
+        const voices = state.form === 'mature' ? sounds?.voicesMature : sounds?.voices;
+        if (voices?.[emotion]?.length) playStudyAudio(voices[emotion][0],true);
+      }
+    }, record?.smart);
     if (!GoGameCtor) {
       setReviewStatus('规则引擎尚未就绪，暂时无法落子复盘。', 'error');
     } else if (state.replayFailedAt >= 0) {
@@ -1643,9 +1662,7 @@
     state.manualSeq++;
     state.manualBusy = false;
     state.manualType = null;
-    state.ownership = null;
-    state.ownershipStdev = null;
-    state.estimateResult = null;
+    state.position = null;
     var panel = byId('review-analysis-panel');
     if (panel) panel.hidden = true;
     var terr = byId('review-analysis-territory');
@@ -1704,47 +1721,7 @@
     head.addEventListener('pointerup', end);
     head.addEventListener('pointercancel', end);
   }
-  function reviewBoardHasStones(g) {
-    if (!g || !Array.isArray(g.board)) return false;
-    for (var y = 0; y < g.size; y++) for (var x = 0; x < g.size; x++) if (g.board[y][x] !== 0) return true;
-    return false;
-  }
-  // v0.7.2 审核修订 6：按用户要求恢复之前的小窗界面（宣纸色/标题栏/×/两行正文/小字说明），
-  // 仅保留 LizzieYzy Next 形势判断的“效果”（规则、数值、实心方块）；不再有橄榄绿大窗/表格/额外按钮。
-  function reviewSetEstimateLoading() {
-    var title = byId('review-analysis-title'); if (title) title.textContent = '形势判断';
-    var body = byId('review-analysis-body'); if (body) body.textContent = '正在判断…';
-    var terr = byId('review-analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
-    var note = byId('review-analysis-note'); if (note) note.textContent = 'KataGo 正在看这盘棋……';
-  }
-  function reviewSetEstimateError(message) {
-    var body = byId('review-analysis-body'); if (body) body.textContent = '暂时判断不了：' + (message || '引擎没有回应');
-    var terr = byId('review-analysis-territory'); if (terr) { terr.hidden = true; terr.textContent = ''; }
-    var note = byId('review-analysis-note'); if (note) note.textContent = '可以稍后再试一次。';
-  }
-  function reviewApplyEstimatePanel(result, g, cp) {
-    var title = byId('review-analysis-title'); if (title) title.textContent = '形势判断';
-    var body = byId('review-analysis-body'); if (body) body.textContent = window.DafeiyuEstimate.leadText(result);
-    var terr = byId('review-analysis-territory'); if (terr) { terr.hidden = false; terr.innerHTML = window.DafeiyuEstimate.rowsHtml(result); }
-    var note = byId('review-analysis-note');
-    var turnName = cp === 'W' ? '白棋' : '黑棋';
-    if (note) note.textContent = 'LizzieYzy Next 同款形势判断（阈值 0.4 · 四邻过滤 · 死子归对方）· ' + g.size + ' 路 · 当前轮到' + turnName + ' · 盘面领先不含贴目；实心方块=归属地/对方死子（实时估算，仅供参考）';
-    state.estimateResult = result;
-    ensureReviewAnalysisPlacement(false);
-  }
-  function reviewRunEstimate(g, rawOwnership, cp) {
-    var E = window.DafeiyuEstimate;
-    if (!E) return null;
-    var result = E.evaluate({
-      board: g.board, size: g.size, ownership: rawOwnership || [],
-      currentPlayer: cp || g.turn, captures: g.captures || {}, area: false
-    });
-    state.ownership = rawOwnership || null;
-    reviewApplyEstimatePanel(result, g, cp || g.turn);
-    try { renderReviewBoard(); } catch (e) { /* ignore */ }
-    return result;
-  }
-  function requestReviewAnalysis(type) {
+  async function requestReviewAnalysis(type) {
     if (!state.active || state.view !== 'review' || !state.game) return;
     var panel = byId('review-analysis-panel');
     var isOpen = !!(panel && !panel.hidden);
@@ -1755,9 +1732,7 @@
     var viewIndex = state.viewIndex;
     state.manualBusy = true;
     state.manualType = type;
-    state.ownership = null;
-    state.ownershipStdev = null;
-    state.estimateResult = null;
+    state.position = null;
     if (panel) { panel.hidden = false; ensureReviewAnalysisPlacement(false); }
     var title = byId('review-analysis-title');
     var body = byId('review-analysis-body');
@@ -1769,79 +1744,33 @@
     if (note) note.textContent = 'KataGo 正在看这盘棋……';
     updateReviewAnalysisButtons();
     try { renderReviewBoard(); } catch (e) { /* ignore */ }
-    if (type === 'position' && !reviewBoardHasStones(g)) {
-      // LizzieYzy Next 的空盘形势判断：无归属点 → 全 0，不画方块。
-      state.manualBusy = false;
-      reviewRunEstimate(g, [], g.turn);
-      ensureReviewAnalysisPlacement(false);
-      updateReviewAnalysisButtons();
-      return;
+    let res;
+    try {
+      const req = window.KataPosition.snapshot(g);
+      res = type === 'position'
+        ? await window.dafeiyu.judgePosition(req)
+        : await window.dafeiyu.analyze({ ...req, maxVisits: 120 });
+    } catch (err) {
+      res = { ok: false, error: '无法连接 KataGo' };
     }
-    var analyze = bridgeFn('analyze');
-    if (!analyze) {
-      state.manualBusy = false;
-      if (type === 'position') reviewSetEstimateError('引擎没有回应');
-      else {
-        if (body) body.textContent = '暂时判断不了：引擎没有回应';
-        if (note) note.textContent = '可以稍后再试一次。';
-      }
-      updateReviewAnalysisButtons();
-      return;
+    if (!state.active || state.view !== 'review' || state.manualSeq !== seq ||
+        state.viewIndex !== viewIndex || state.game !== g || state.manualType !== type) return;
+    state.manualBusy = false;
+    if (!res || !res.ok) {
+      body.textContent = '暂时判断不了：' + ((res && res.error) || '引擎没有回应');
+      note.textContent = '请检查 KataGo 状态后重试。';
+    } else if (type === 'position') {
+      state.position = window.KataPosition.present(res, g);
+      window.KataPosition.show(state.position, 'review-');
+      renderReviewBoard();
+    } else {
+      const rate = normalizeWinrate(res.root.winrate) ?? 0.5;
+      const black = Math.round((res.root.currentPlayer === 'W' ? 1 - rate : rate) * 100);
+      body.textContent = '黑棋胜率 ' + black + '% · 白棋胜率 ' + (100 - black) + '%';
+      note.textContent = 'KataGo 胜率判断 · ' + state.boardSize + ' 路（估算，仅供参考）';
     }
-    var req = {
-      boardSize: state.boardSize, moves: currentMovesForAnalyze(), komi: state.komi,
-      maxVisits: type === 'position' ? 260 : 120, includeOwnership: type === 'position'
-    };
-    var initGtp = currentInitialStonesGtp();
-    if (Array.isArray(initGtp) && initGtp.length) req.initialStones = initGtp;
-    Promise.resolve().then(function () { return analyze(req); }).then(function (res) {
-      if (!state.active || state.view !== 'review' || state.manualSeq !== seq || state.viewIndex !== viewIndex || state.game !== g || state.manualType !== type || state.manualBusy !== true) return;
-      state.manualBusy = false;
-      if (!res || res.ok !== true || !res.root) {
-        if (type === 'position') reviewSetEstimateError((res && res.error) || '引擎没有回应');
-        else {
-          if (body) body.textContent = '暂时判断不了：' + ((res && res.error) || '引擎没有回应');
-          if (note) note.textContent = '可以稍后再试一次。';
-        }
-        updateReviewAnalysisButtons();
-        return;
-      }
-      var rootInfo = res.root;
-      var cp = rootInfo.currentPlayer === 'B' || rootInfo.currentPlayer === 'W' ? rootInfo.currentPlayer : ((g.turn === 'B' || g.turn === 'W') ? g.turn : 'B');
-      var wrRaw = normalizeWinrate(rootInfo.winrate);
-      if (wrRaw === null) wrRaw = 0.5;
-      var blackWinrate = cp === 'B' ? wrRaw : 1 - wrRaw;
-      if (type === 'position') {
-        var ownRaw = Array.isArray(res.ownership) && res.ownership.length === state.boardSize * state.boardSize ? res.ownership : null;
-        if (!ownRaw) {
-          reviewSetEstimateError('引擎没有返回归属图');
-          updateReviewAnalysisButtons();
-          return;
-        }
-        reviewRunEstimate(g, ownRaw, cp);
-      } else {
-        var bp = Math.max(0, Math.min(100, Math.round(blackWinrate * 100)));
-        var wp = 100 - bp;
-        if (body) body.textContent = '黑棋胜率 ' + bp + '% · 白棋胜率 ' + wp + '%';
-        if (terr) { terr.hidden = true; terr.textContent = ''; }
-        state.ownership = null;
-        state.ownershipStdev = null;
-        state.estimateResult = null;
-        if (note) note.textContent = 'KataGo 胜率判断 · ' + state.boardSize + ' 路（估算，仅供参考）';
-        try { renderReviewBoard(); } catch (e2) { /* ignore */ }
-      }
-      ensureReviewAnalysisPlacement(false);
-      updateReviewAnalysisButtons();
-    }).catch(function (err) {
-      if (!state.active || state.view !== 'review' || state.manualSeq !== seq || state.manualType !== type) return;
-      state.manualBusy = false;
-      if (type === 'position') reviewSetEstimateError(safeErr(err));
-      else {
-        if (body) body.textContent = '暂时判断不了：' + safeErr(err);
-        if (note) note.textContent = '可以稍后再试一次。';
-      }
-      updateReviewAnalysisButtons();
-    });
+    ensureReviewAnalysisPlacement(false);
+    updateReviewAnalysisButtons();
   }
 
   function bindReviewEvents() {
@@ -1867,6 +1796,8 @@
         var target = ev.target;
         var point = target && target.closest ? target.closest('.review-point') : null;
         if (!point) return;
+        const mv = coordsToGtp(Number(point.dataset.x), Number(point.dataset.y), state.boardSize);
+        if (smart?.point(mv, !!target.closest('.review-candidate'))) return;
         playReviewAt(Number(point.getAttribute('data-x')), Number(point.getAttribute('data-y')));
       });
       // v0.7.2：复盘棋盘支持鼠标滚轮切手——向上滚上一手，向下滚下一手。
@@ -2039,8 +1970,11 @@
   }
 
   function afterReviewBoardChange() {
+    state.reviewResult = null;
+    smart?.reset();
     state.dirty = true;
     state.savedStamp = false;
+    const refreshPosition = state.manualType === 'position';
     closeReviewAnalysis(false);
     rebuildGame();
     updateReviewHeader();
@@ -2048,6 +1982,7 @@
     updateNavButtons();
     scheduleAnalyze();
     updateReviewAnalysisButtons();
+    if (refreshPosition) requestReviewAnalysis('position');
     if (state.replayFailedAt >= 0) {
       setReviewStatus('棋谱回放在第 ' + (state.replayFailedAt + 1) + ' 手中断，后面的手数暂时无法显示。', 'error');
     }
@@ -2103,13 +2038,15 @@
 
   function navigateReview(kind) {
     var total = state.moves.length;
-    var next = state.viewIndex;
+    smart?.exit();
+    var next = typeof kind === 'number' ? kind : state.viewIndex;
     if (kind === 'prev') next = Math.max(0, state.viewIndex - 1);
     else if (kind === 'next') next = Math.min(total, state.viewIndex + 1);
     else if (kind === 'first') next = 0;
     else if (kind === 'last') next = total;
     if (next === state.viewIndex) return;
     state.viewIndex = next;
+    smart?.sync();
     var navMove = next > 0 ? state.moves[next - 1] : null;
     state.savedStamp = false;
     closeReviewAnalysis(false);
@@ -2127,6 +2064,7 @@
   }
 
   function undoReviewMove() {
+    if (smart?.variation()) return smart.back();
     if (state.viewIndex <= 0) return;
     state.moves = state.moves.slice(0, state.viewIndex - 1);
     state.viewIndex = state.moves.length;
@@ -2135,6 +2073,7 @@
   }
 
   function clearReviewBoard() {
+    smart?.exit();
     if (!(state.moves.length > 0 || state.initialStones.length > 0)) return;
     state.moves = [];
     state.initialStones = [];
@@ -2184,6 +2123,7 @@
       state.savedStamp = false;
       setReviewStatus('');
       afterReviewBoardChange();
+      state.reviewResult = parsed.result;
       if (state.replayFailedAt < 0) {
         setReviewStatus('已载入棋谱「' + name + '」：' + state.boardSize + ' 路，共 ' + state.moves.length + ' 手。', 'ok');
       }
@@ -2275,6 +2215,7 @@
       }
     }
 
+    if (smart?.variation()) candMap = {};
     var html = gridSvg + '<div class="study-brd-labels" aria-hidden="true">' + labels + '</div><div class="study-brd-points">';
     for (var y = 0; y < size; y++) {
       for (var x = 0; x < size; x++) {
@@ -2283,12 +2224,7 @@
         var gtp = coordsToGtp(x, y, size);
         var key = x + ',' + y;
         var mark = candMap[key];
-        // LizzieYzy Next 风格的形势判断：在「归属地/对方死子」点画实心方块（盖在棋子上层）。
-        // 不透明、无阈值外的自有小点；结果来自 go-estimate.js（与对局页同一套规则）。
-        var estVal = 0;
-        if (state.estimateResult && Array.isArray(state.estimateResult.render) && state.estimateResult.render.length === size * size) {
-          estVal = Number(state.estimateResult.render[y * size + x]) || 0;
-        }
+        const owner = state.position && state.position.marks[y * size + x];
         var left = ((x + 1) * m * 100).toFixed(4);
         var top = ((y + 1) * m * 100).toFixed(4);
         var cls = 'review-point' + (color ? ' has-stone' : '') + (lastKey === key ? ' last-move' : '');
@@ -2296,7 +2232,11 @@
           + (mark ? '，候选落点 ' + esc(mark.move) + '，胜率 ' + (mark.winrate * 100).toFixed(1) + '%，计算 ' + mark.visits + ' 次' : '');
         html += '<button type="button" class="' + cls + '" data-x="' + x + '" data-y="' + y + '" role="gridcell" style="left:' + left + '%;top:' + top + '%" aria-label="' + aria + '">';
         if (color) html += '<span class="review-stone review-stone--' + (color === 'B' ? 'b' : 'w') + '" aria-hidden="true"></span>';
-        if (estVal) html += '<span class="review-estimate-square review-estimate-square--' + (estVal > 0 ? 'b' : 'w') + '" aria-hidden="true" data-x="' + x + '" data-y="' + y + '" data-side="' + (estVal > 0 ? 'b' : 'w') + '"></span>';
+        const step = smart?.number(x,y);
+        if (step) html += '<b class="pv-num pv-' + color + '">' + step + '</b>';
+        if (owner) html += '<span class="review-estimate-square review-estimate-square--' + owner.side +
+          '" style="opacity:' + owner.opacity + '" aria-hidden="true" data-x="' + x + '" data-y="' + y +
+          '" data-side="' + owner.side + '"></span>';
         if (mark) {
           var markAlpha = mark.alpha === null || mark.alpha === undefined ? candidateAlphaFor(mark.winrate, 0, 1) : mark.alpha;
           html += '<span class="review-candidate" aria-hidden="true" data-rank="' + mark.rank + '" data-move="' + esc(mark.move) + '" data-x="' + x + '" data-y="' + y + '" data-winrate="' + mark.winrate.toFixed(4) + '" data-visits="' + mark.visits + '" style="background-color:' + candidateColor(markAlpha) + '" title="候选 ' + esc(mark.move) + ' · 胜率 ' + (mark.winrate * 100).toFixed(1) + '% · 计算 ' + mark.visits + ' 次">' + Math.round(mark.winrate * 100) + '%</span>';
@@ -2449,6 +2389,8 @@
     renderReviewBoard();
     updateEvalUI();
     updateCandidatesUI();
+    const cached = smart?.current();
+    if (cached) { applyAnalyzeResult(seq, cached); return; }
     state.analysisTimer = setTimeout(function () {
       state.analysisTimer = null;
       runAnalyzeRequest(seq);
@@ -2575,7 +2517,7 @@
       var visitsNum = Number(m.visits);
       var orderNum = Number(m.order);
       list.push({
-        move: coordsToGtp(c.x, c.y, size),
+        pv: m.pv, move: coordsToGtp(c.x, c.y, size),
         x: c.x,
         y: c.y,
         winrate: clamp(wr === null ? 0.5 : wr, 0, 1),
@@ -2624,7 +2566,7 @@
       komi: state.komi,
       initialStones: initials,
       moves: moves,
-      blackName: state.blackName || '',
+      result: state.reviewResult, blackName: state.blackName || '',
       whiteName: state.whiteName || ''
     };
     // 从「我的棋谱」打开或刚保存过的复盘继续修改后再次保存，更新原记录而不是新建重复条目；

@@ -1734,7 +1734,7 @@ body.is-fullscreen .study-review .game-main {
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* 形势判断（审核修订 5）：LizzieYzy Next 风格实心方块（半格），盖在棋子上层、候选标记下层 */
+/* KataGo 归属标记位于棋子与候选点之间。 */
 .review-estimate-square {
   position: absolute;
   left: 50%;

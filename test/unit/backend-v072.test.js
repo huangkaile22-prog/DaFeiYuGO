@@ -15,13 +15,13 @@ function tempDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'dafeiyu-v072-
 function removeDir(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
 
 test('v0.7.2 版本：package、静态页面与运行时备用版本同步', () => {
-  assert.equal(pkg.version, '0.7.2');
+  assert.equal(pkg.version, '0.8.0');
   assert.equal(pkg.name, 'dafeiyu-go');
   const html = read('src/renderer/index.html');
-  assert.equal((html.match(/v0\.7\.2/g) || []).length >= 4, true, 'index.html 应含 4 处以上 v0.7.2');
+  assert.equal((html.match(/v0\.8\.0/g) || []).length >= 4, true, 'index.html 应含 4 处以上 v0.7.2');
   assert.equal(/v0\.7\.1 · 测试版本|v0\.7\.1<\/span>|update-version-label">v0\.7\.1/.test(html), false, '页面不再残留旧版本号');
-  assert.match(read('src/renderer/app.js'), /info:\s*\{\s*version:\s*'0\.7\.2'\s*\}/);
-  assert.equal(read('src/renderer/puzzles.js').includes('大肥鱼GO v0.7.2'), true);
+  assert.match(read('src/renderer/app.js'), /info:\s*\{\s*version:\s*'0\.8\.0'\s*\}/);
+  assert.equal(read('src/renderer/puzzles.js').includes('大肥鱼GO v0.8.0'), true);
 });
 
 test('v0.7.2 settings：无边框→窗口迁移，坐标固定 letter，也保留全屏/窗口选择', () => {
@@ -119,11 +119,10 @@ test('v0.7.2 行为契约：启动更新弹窗、判断窗切换、滚轮、学�
   assert.equal(/state\.analysis = null; hideAnalysis\(\);\s*\n\s*renderAllGame\(\);/.test(app), false, 'AI 思考开始不应清掉小窗');
   assert.match(app, /const aDisabled = !g \|\| !!g\.result \|\| state\.counting/);
   assert.ok(!/const aDisabled = [^\n]*state\.aiThinking/.test(app), '按钮禁用条件不应包含 aiThinking');
-  assert.ok(study.includes('reviewRunEstimate') && study.includes('reviewApplyEstimatePanel'));
-  assert.ok(app.includes('runEstimate') && app.includes('renderEstimateOverlay') && app.includes('applyEstimatePanel'));
-  assert.ok(read('src/renderer/go-estimate.js').includes('var THRESHOLD = 0.4;'));
+  assert.ok(study.includes('window.KataPosition.show') && app.includes('window.KataPosition.show'));
+  assert.ok(read('src/main/preload.js').includes("ipcRenderer.invoke('engine:position'"));
+  assert.ok(read('src/main/main.js').includes("ipcMain.handle('engine:position'"));
   assert.equal(fs.existsSync(path.join(ROOT, 'src/renderer/go-territory.js')), false, '不再使用被替换的旧归属模块');
-  assert.ok(read('src/main/katago.js').includes('includeOwnershipStdev = true'), '主进程 query 应请求 ownershipStdev');
   // 3. 复盘滚轮 / 学棋 ESC
   assert.ok(study.includes("board.addEventListener('wheel'") && study.includes("navigateReview(dy > 0 ? 'next' : 'prev')"));
   assert.ok(learn.includes('onDocKeydown') && learn.includes('addEventListener(\'keydown\', onDocKeydown, true)'));
@@ -145,16 +144,13 @@ test('v0.7.2 行为契约：启动更新弹窗、判断窗切换、滚轮、学�
   assert.ok(read('src/renderer/index.html').includes('src="audio.js"') && !read('src/renderer/index.html').includes('src="go-territory.js"'));
   const css = read('src/renderer/styles.css');
   assert.ok(/\.dialogue-panel\s*\{[^}]*background:\s*transparent/s.test(css), '对话框面板背景应去掉');
-  assert.ok(css.includes('.ownership-square--b') && css.includes('.ownership-square--w') && !css.includes('.ownership-tile'), '形势判断改为 LizzieYzy Next 风格实心方块');
+  assert.ok(css.includes('.ownership-square--b') && css.includes('.ownership-square--w') && !css.includes('.ownership-tile'), 'KataGo 黑白归属标记');
   assert.ok(study.includes('review-estimate-square') && !study.includes('review-own-dot'));
-  assert.ok(app.includes('window.DafeiyuEstimate') && study.includes('window.DafeiyuEstimate') && app.includes('E.evaluate({') && study.includes('E.evaluate({'), '形势判断按 go-estimate.js 的 LizzieYzy Next 规则计算');
-  assert.ok(read('src/renderer/go-estimate.js').includes('fourNeighbourSupport') && read('src/renderer/go-estimate.js').includes('leadText') && read('src/renderer/go-estimate.js').includes('rowsText') && read('src/renderer/go-estimate.js').includes('rowsHtml'), '阈值0.4/四邻过滤/盘面领先+旧面板两行文本');
-  assert.ok(!app.includes('territoryStats') && !study.includes('territoryStats') && !app.includes('evaluateOwnershipTerritory'), '不再用废案自算点数/归属地作为形势判断');
-  assert.ok(app.includes('window.DafeiyuEstimate.leadText') && app.includes('rowsHtml') && study.includes('window.DafeiyuEstimate.leadText') && study.includes('rowsHtml'), '只把 LizzieYzy 效果数值放进旧小窗两行正文');
+  assert.ok(!app.includes('territoryStats') && !study.includes('territoryStats'));
+  assert.ok(read('src/renderer/kata-position.js').includes('已计贴目'));
   assert.ok(!app.includes('estimate-mode') && !app.includes('estimate-btn') && !app.includes('estimateAuto') && !study.includes('estimate-mode') && !study.includes('estimate-btn') && !study.includes('estimateAuto'), '恢复之前界面：不再有橄榄绿窗/表格/自动判断/数子模式/设置按钮');
   assert.ok(!css.includes('.analysis-panel.estimate-mode') && !css.includes('.estimate-table') && !css.includes('.estimate-btn') && !css.includes('.estimate-lead-text'), '橄榄绿大窗/表格/按钮样式已移除，旧宣纸小窗样式保留');
   assert.ok(app.includes('invalidateGameAnalysisForMove') && app.includes('盘面已变化，正在重新判断…') && app.includes('refreshOpenAnalysis') && !app.includes('estimateAuto'), '恢复旧版落子后自动刷新判断（无额外按钮）');
-  assert.ok(!app.includes('盘面分差（未计贴目）') && !app.includes('scoreLead（含贴目') && !study.includes('盘面分差（未计贴目）'), '形势判断不再用贴目/scoreLead 口径（改回 LizzieYzy Next 的盘面领先）');
   assert.ok(!app.includes('黑方约 ') && !study.includes('黑方约 ') && !app.includes('白方约 ') && !study.includes('白方约 '), '不恢复旧版自算黑方/白方约目数');
   const studyCss = read('src/renderer/study.css');
   assert.ok(/\.review-candidate \{[\s\S]*?border-radius: 50%;[\s\S]*?\}/.test(studyCss) && /\.review-candidate \{[\s\S]*?aspect-ratio: 1 \/ 1;[\s\S]*?\}/.test(studyCss), '复盘候选点必须保持圆形');

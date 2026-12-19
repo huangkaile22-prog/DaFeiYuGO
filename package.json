@@ -1,7 +1,7 @@
 {
   "name": "dafeiyu-go",
   "productName": "大肥鱼GO",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "大肥鱼GO — 会聊天会撒娇的围棋娘",
   "main": "src/main/main.js",
   "author": "DaFeiYu",
@@ -17,6 +17,7 @@
     "dist": "electron-builder --win"
   },
   "devDependencies": {
+    "@electron/fuses": "^1.8.0",
     "electron": "32.3.3",
     "electron-builder": "25.1.8"
   },
@@ -44,7 +45,12 @@
     "extraResources": [
       {
         "from": "vendor/katago/runtime",
-        "to": "katago"
+        "to": "katago",
+        "filter": [
+          "**/*",
+          "!logs/**",
+          "!*.log"
+        ]
       }
     ],
     "asar": true,
