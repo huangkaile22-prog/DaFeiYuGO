@@ -5,6 +5,35 @@
 
 ---
 
+## v0.8.2 · 2026-12-22（诊断试用版；GitHub Pre-release）
+
+- **定位调整**：v0.8.0 卡死原因仍未确认；**撤回 v0.8.1 的“AMD 集显/硬件合成根因”结论与“Windows 默认软件渲染”方案**（依据仅为 CPU 型号串与不匹配的公开 issue，用户无需知道显卡型号）。现有日志只能确定卡死发生在 `03:24:09.601–03:24:22.696Z` 之间，无法区分“主线程/整窗阻塞”与“渲染层卡死且用户在 13 秒内结束进程”；4 小时空档不能证明休眠；200 手不是代码阈值。
+- **本次目标**：不再猜测根因，把下一次现场完整记下来；同时保留低风险兼容项与渲染层自恢复。
+- **新增独立看门狗（`src/main/watchdog.js`）**：主线程每 1 秒向 Worker 发 beat（含阶段）；Worker 独立每 0.5 秒检查，主线程 ≥2.5 秒无 beat 即写 `logs/watchdog.log` 的 `main.stall.begin/alive/end`（含 `phase`、`durationMs`），不经过主线程与普通日志器；正常退出写 `watchdog.stopped`；休眠/锁屏/唤醒记 `power.*` 且不误报；启动时归档上次 `watchdog.log` 为 `watchdog-prev.log` 并把摘要写入 `main.log` 的 `watchdog/previous`；导出日志时追加两个看门狗文件。
+- **主进程日志**：`records/save.begin`（同步整库 IO 之前）→ `save.done`（`elapsedMs`、大小）；`records/list.*`；主线程阶段标记（`records.save/list/get/delete`、`game.save/clear`、`settings.save`、`metrics`、`logs.export`）；`app.metrics` 增 `mainLoopLagMs`、`rendererSilentMs`、`graphics`；启动后异步记录 `system/gpu`（`getGPUInfo('basic')` + `getGPUFeatureStatus()`，仅收集）；补 `webContents.unresponsive`。
+- **渲染层日志**：心跳 15s→5s，新增 `proposalBusy`、`reactionInFlight`、`analysisBusy/Type`、`preEvalKey`、`lastUiAction`、`hidden/visibilityState/hasFocus`、`engineReady`、`idleArmed`、`aiDelayPending`、`menu/settings` 等现场；新增 `ui.action` 起点日志（落子、数子、判断、认输、菜单/保存退出、聊天等）；新增 `engine.request` / `engine.request.failed`、`ai.reaction.start`、`ai.chat.start/failed`；新增 focus/blur/pagehide/beforeunload/freeze/resume 日志。
+- **图形策略修正**：Windows 默认**保留硬件加速**（不调用 `disableHardwareAcceleration`），只关闭 `CalculateNativeWinOcclusion` + 遮挡后台化（与显卡无关的 Windows 通用兼容项）；仅显式 `--disable-gpu` 或 `DAFEIYU_DISABLE_GPU=1` 才软件合成；`--enable-gpu` 不再必要；非 Windows 不变。
+- **保留**：渲染层每 5 秒 ping，主进程 5 秒检查、可见窗口静默 ≥30 秒→`renderer.silent`→4 秒后强制重载并从自动存档续局（只对渲染层卡住且主进程健康有效，文档已明示局限）；`powerMonitor` 休眠/锁屏日志与重绘；`visibility` 重绘；聊天 state/DOM 上限 60。
+- **文档**：新增 `docs/V0.8.2-DIAGNOSTICS.md`（日志字段、看门狗判读表、给用户的抓日志步骤）；`docs/V0.8.1-HOTFIX.md` 标注撤回与取代。
+- **验证/交付**：见 `deliverables/DaFeiYuGO-0.8.2-修复与验证记录.md` 与 `DaFeiYuGO-0.8.2-SHA256.txt`。
+- **发布**：以 **Pre-release** 发布（tag `v0.8.2`）；公开最新正式版仍为 v0.8.0，不会经应用内更新推送给全部用户。发布提交、Release id 与资产 digest 见文末 v0.8.2 发布记录。
+
+## v0.8.1 · 2026-12-21（收官阶段无响应修复；本地构建，未推送/未发布）
+
+> **已撤回/被 v0.8.2 取代**：本节的“AMD 集显根因”与“Windows 默认软件合成”证据不足，已撤回；v0.8.1 未交付给用户。请以 v0.8.2 与 `docs/V0.8.2-DIAGNOSTICS.md` 为准。
+
+- **问题**：v0.8.0 用户反馈 19 路收官阶段多次卡死、Windows 弹「应用程序没有响应」须重启。运行日志（662 条）显示 200 手全部正常、全程 0 warn/error，心跳与进程指标每 15 秒准时到 `03:24:09.601Z`，随后主进程日志与所有指标同时停止；无 `window.unresponsive` / `child-process-gone` / `renderer.gone` / `before-quit`。用户机为 Windows 11 `10.0.26300` + AMD Ryzen AI 9 HX 370 w/ Radeon 890M，Electron 32.3.3/Chromium 128，全屏运行。
+- **定位**：开发机复现矩阵（续局 200 手、申请数子同意/拒绝、形势/局势判断、停一手、认输、聊天、菜单保存退出、198→200 落子、25 手自动续下等）全部正常，排除棋局/引擎/对话状态机逻辑；问题定位为 Electron/Chromium 在 Windows 11 + AMD 集显全屏场景下的原生窗口遮挡跟踪（`CalculateNativeWinOcclusion`）或硬件合成/驱动冻结。详见 `docs/V0.8.1-HOTFIX.md`。
+- **修复**：
+  - 新增 `src/main/graphics.js`：Windows 默认 `app.disableHardwareAcceleration()` 软件合成，并加 `--disable-features=CalculateNativeWinOcclusion`、`--disable-backgrounding-occluded-windows`；`--enable-gpu` / `DAFEIYU_ENABLE_GPU=1` 可选恢复硬件加速，`--disable-gpu` 始终优先；非 Windows 保持原样；`system.summary` / `app.metrics` / `window.loaded` 记录 `graphics`。
+  - 渲染层每 5 秒 `rendererPing`；主进程看门狗在可见窗口静默 ≥30 秒时记录 `renderer.silent`，4 秒后 `forcefullyCrashRenderer()` + `loadFile(?resume=1)` 自动恢复并续局（每窗口一次）；`window.unresponsive` 复用同一恢复流程；新增 `renderer.silent`、`window.recovery.*` 等诊断日志与 `rendererSilentMs` 指标。
+  - `powerMonitor` 记录 suspend/resume/lock-screen/unlock-screen，resume/unlock 后 `webContents.invalidate()`；渲染层记录 `visibility.change` 并在回到前台时重绘对局。
+  - 聊天 DOM 与 `state.chatLog` 共用 `CHAT_LOG_MAX=60`，修复长局只裁 state 不裁 DOM 的累积（修复后 200 手自动续下实测 60 条气泡、DOM 2109 节点）。
+  - 版本升至 **0.8.1**：`package.json` / `package-lock.json`、SGF `AP[大肥鱼GO:0.8.1]`、`index.html` 四处版本、`app.js` 备用版本、`puzzles.js` 头注释、启动器程序集 `0.8.1.0`、NSIS 默认 `APP_VERSION`、单测/e2e 版本断言。
+- **验证**：单测 **203/203**；源码开发版 e2e **338/338**、最终打包核心 e2e **338/338**（各 63 图，无控制台错误）；注入渲染层无限循环后约 35 秒检测、约 40 秒内自动重载并恢复 `history:200`；25 手续下与聊天 DOM 封顶通过。
+- **交付（本地，全部 Medium）**：`deliverables\DaFeiYuGO-0.8.1-setup.exe` 231,306,937 B `751E85FD…F0FFA74F`；`DaFeiYuGO-0.8.1-win-x64.zip` 231,349,569 B `1E16C6E1…803219FA`；`update.json` 464 B `EEE6C7BE…D29D5`；便携目录 91 文件 / 444,078,616 B（启动器 `F56940CF…1D2E`、核心 `F2238459…F854B`、asar `FF3E2111…AED62`）。便携目录（注入环境变量）、zip 解压、`/S` 安装（92 文件 / 444,244,582 B，`DisplayVersion=0.8.1`）与桌面快捷方式启动均实测通过。
+- **状态**：本地工作区改动，**未 commit / tag / push / 发布 GitHub Release**；公开最新仍为 v0.8.0。后续发布时将 `README.md` 下载链接与 `update.json` 一并更新。
+
 ## v0.8.0 发布记录 — 2026-12-19（发布提交 `86d5340`）
 
 - **Git**：发布提交 `86d53404d780ffd9207f708daf656a3225b6009f`（`v0.8.0：智能复盘、KataGo 形势判断与打包安装修复`）；annotated tag `v0.8.0`（tag object `a0f26dcbd1e9f4cdc1173ef2a0825ec1a2eb78af`）→ `86d5340`；已 push `main`、`v0.8.0-dev`、`v0.7.2-dev`、`v0.7.1-dev` 与 tag `v0.8.0`。

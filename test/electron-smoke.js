@@ -77,7 +77,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(!!splashInfo && splashInfo.visible, 'splash screen shows at startup');
   assert(/大肥鱼GO/.test(splashInfo.text), 'splash shows 大肥鱼GO');
   assert(splashInfo.logo, 'splash has small logo');
-  assert(/v0\.8\.0/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.7.2 测试版本 and author QQ');
+assert(/v0\.8\.2/.test(splashInfo.version) && /测试版本/.test(splashInfo.version) && /2985039856/.test(splashInfo.version), 'splash shows v0.8.2 测试版本 and author QQ');
   await screenshot('splash');
 
   await waitTitleReady();
@@ -143,7 +143,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   assert(landing.rows.length === 6 && landing.rows.every(r => r.buttons.length === 1) && landing.rows[0].buttons[0].text === '与大肥鱼对局' && landing.rows[1].buttons[0].text === '与大肥鱼复盘' && landing.rows[2].buttons[0].text === '与大肥鱼学棋' && landing.rows[3].buttons[0].text === '我的棋谱' && landing.rows[4].buttons[0].text === '设置' && landing.rows[5].buttons[0].text === '退出', 'landing is laid out as six rows: 对局 / 复盘 / 学棋 / 我的棋谱 / 设置 / 退出', landing.rows.map(r => r.text));
   const rowButtons = landing.rows.slice(1).map(r => r.buttons[0]);
   assert(rowButtons.every(b => b.font === rowButtons[0].font && b.fontSize === rowButtons[0].fontSize) && rowButtons[1].top > rowButtons[0].top && rowButtons[2].top > rowButtons[1].top && rowButtons[3].top > rowButtons[2].top && rowButtons[4].top > rowButtons[3].top, '复盘/学棋/我的棋谱/设置/退出 use the same font and sit in order with 设置 and 退出 below 我的棋谱', rowButtons);
-  assert(landing.foot.includes('v0.8.0') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
+assert(landing.foot.includes('v0.8.2') && landing.foot.includes('测试版本') && landing.foot.includes('2985039856') && !/中国规则|禁自杀|禁全局同形再现|允许停一手/.test(landing.foot), 'footer shows only version/author, without rule wording', landing.foot);
   assert(!landing.oldTopbar && !landing.oldHud, 'old title/game top bars and top-right settings are removed');
   assert(!landing.bubbleVisible, 'title speech bubble hidden by default');
   assert(landing.char && landing.char.complete && landing.char.nw > 0 && landing.char.h >= 150 && parseFloat(landing.char.opacity) > 0.9, 'title character art visible and large');
@@ -1678,7 +1678,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
     installHidden: document.querySelector('#btn-install-update')?.hidden,
     updateNote: document.querySelector('#update-panel')?.innerText || ''
   }))()`);
-  assert(aboutUi.version.includes('v0.8.0') && aboutUi.updateVersion === 'v0.8.0' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.7.2 and explains GitHub update flow', aboutUi);
+  assert(aboutUi.version.includes('v0.8.2') && aboutUi.updateVersion === 'v0.8.2' && /GitHub Releases/.test(aboutUi.updateNote) && /SHA-256/.test(aboutUi.updateNote), 'about panel shows v0.8.2 and explains GitHub update flow', aboutUi);
   assert(aboutUi.diagnostics && aboutUi.logsBtn && aboutUi.checkBtn && aboutUi.checkText.includes('检查更新') && aboutUi.downloadHidden === true && aboutUi.installHidden === true && /点击「检查更新」/.test(aboutUi.updateStatus), 'about panel offers diagnostic log export and a resting update check button', aboutUi);
   const updateInfoBase = { available: true, latestVersion: '0.7.2', reason: null, notes: 'v0.7.2 修复说明\n保留全部存档', release: { tag: 'v0.7.2', name: 'v0.7.2', url: 'https://github.com/huangkaile22-prog/DafeiYuGO/releases/tag/v0.7.2', publishedAt: null }, asset: { name: 'DaFeiYuGO-0.7.2-setup.exe', size: 183000000, sha256: 'a'.repeat(64) } };
   await run("window.__dafeiyu.debugClearIgnoredUpdateForTest(); true");
@@ -1773,6 +1773,7 @@ module.exports = async ({ app, win, run, wait, screenshot }) => {
   let logBundleText = '';
   if (newLogFiles.length) logBundleText = fs.readFileSync(path.join(logExportDir, newLogFiles[0]), 'utf8');
   assert(newLogFiles.length === 1 && logBundleText.includes('[系统信息]') && logBundleText.includes('services.ready') && logBundleText.includes('renderer/heartbeat') === false && logBundleText.includes('"scope":"renderer"') && /"event":"heartbeat"/.test(logBundleText), 'exported log bundle contains system info, main events and renderer heartbeat diagnostics', { files: newLogFiles, bytes: logBundleText.length });
+  assert(logBundleText.includes('独立看门狗日志') && logBundleText.includes('watchdog.started') && logBundleText.includes('"scope":"records"') && logBundleText.includes('"event":"save.begin"') && logBundleText.includes('"scope":"system"') && /"event":"gpu"/.test(logBundleText), 'exported log bundle includes v0.8.2 watchdog logs, records save diagnostics and GPU info', { hasWatchdog: logBundleText.includes('独立看门狗日志'), hasRecordsBegin: logBundleText.includes('"event":"save.begin"'), bytes: logBundleText.length });
   await screenshot('settings-about-v07');
 
   // 17c. v0.7.2 设置精简：去掉坐标类型选项（一律字母+数字）、去掉无边框窗口选项（仅窗口/全屏）。

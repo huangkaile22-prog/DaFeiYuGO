@@ -2,11 +2,11 @@
 
 ; 大肥鱼GO 最小安装包脚本（避免 electron-builder NSIS 模板里的 System 插件瞬态崩溃）。
 ; 用法（makensis 3.x）：
-;   makensis /DAPP_VERSION=0.8.0 /DAPP_SRC="C:\path\to\appdir" /DOUT_FILE="C:\path\to\DaFeiYuGO-0.8.0-setup.exe" /DICON_FILE="C:\path\to\icon.ico" scripts\build-installer.nsi
+;   makensis /DAPP_VERSION=0.8.2 /DAPP_SRC="C:\path\to\appdir" /DOUT_FILE="C:\path\to\DaFeiYuGO-0.8.2-setup.exe" /DICON_FILE="C:\path\to\icon.ico" scripts\build-installer.nsi
 ; 本文件必须保存为 UTF-8 with BOM，中文页面文字才不会被 NSIS 误读。
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.8.0"
+  !define APP_VERSION "0.8.2"
 !endif
 !ifndef APP_SRC
   !error "APP_SRC 未定义"

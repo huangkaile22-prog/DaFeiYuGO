@@ -1,12 +1,19 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage, dialog, net } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage, dialog, net, powerMonitor } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { AppLogger } = require('./logger');
+const { buildGraphicsPlan, applyGraphicsPlan, describeGraphicsPlan } = require('./graphics');
+const { startMainWatchdog, buildWatchdogExportSection } = require('./watchdog');
+
+// v0.8.1：必须在 app ready 之前应用。Windows 上关闭 Chromium 原生窗口遮挡跟踪
+// （与显卡品牌无关的 Windows 已知卡死来源），默认仍保留硬件加速。
+const graphicsPlan = buildGraphicsPlan();
+applyGraphicsPlan(app, graphicsPlan);
 
 const isSmoke = process.argv.includes('--smoke-test');
 let smokeDir = null;
@@ -34,6 +41,16 @@ let updater = null;
 let pendingUpdate = null;
 let updaterState = { status: 'idle', currentVersion: '', info: null, progress: null, downloaded: null, error: null };
 let updaterCheckStarted = false;
+
+// v0.8.1：渲染进程存活观测 + 无响应自动恢复。
+let rendererLastSeenAt = 0;
+let rendererLastEvent = '';
+let rendererSilenceLoggedAt = 0;
+let rendererUnresponsive = false;
+let rendererRecoveryTimer = null;
+let rendererRecoveryAttempted = false;
+let rendererWatchTimer = null;
+let mainWatchdog = null;
 
 const RESOLUTIONS = {
   '1360x860': [1360, 860],
@@ -230,6 +247,7 @@ function initLogger() {
       platform: process.platform,
       arch: process.arch,
       userData: app.getPath('userData'),
+      graphics: describeGraphicsPlan(graphicsPlan),
     });
     appLog('info', 'app', 'logger.ready', { logDir: path.join(app.getPath('userData'), 'logs') });
   } catch (err) {
@@ -246,9 +264,18 @@ function appLog(level, scope, event, data) {
   } catch { /* 日志失败不能影响游戏 */ }
 }
 
+function setMainPhase(name) {
+  try { if (mainWatchdog) mainWatchdog.setPhase(name); } catch { /* 诊断失败不影响游戏 */ }
+}
+
 function startMetricsLogging() {
   if (metricsTimer) return;
+  let expectedAt = Date.now() + 15000;
   metricsTimer = setInterval(() => {
+    const tickAt = Date.now();
+    const mainLoopLagMs = Math.max(0, tickAt - expectedAt);
+    expectedAt = tickAt + 15000;
+    setMainPhase('metrics');
     if (!logger) return;
     try {
       const metrics = app.getAppMetrics().map((m) => ({
@@ -258,13 +285,38 @@ function startMetricsLogging() {
         workingSetKB: m.memory && m.memory.workingSetSize ? m.memory.workingSetSize : null,
         privateBytesKB: m.memory && m.memory.privateBytes ? m.memory.privateBytes : null,
       }));
-      appLog('info', 'diagnostics', 'app.metrics', { uptimeSec: Math.round(process.uptime()), processes: metrics });
+      appLog('info', 'diagnostics', 'app.metrics', {
+        uptimeSec: Math.round(process.uptime()),
+        processes: metrics,
+        rendererSilentMs: rendererLastSeenAt ? Math.max(0, Date.now() - rendererLastSeenAt) : null,
+        graphics: graphicsPlan.reason,
+        mainLoopLagMs: Math.round(mainLoopLagMs),
+      });
+      if (mainLoopLagMs >= 500) {
+        appLog('warn', 'diagnostics', 'main.loop.lag', { lagMs: Math.round(mainLoopLagMs), uptimeSec: Math.round(process.uptime()) });
+      }
       lastMetricLogAt = Date.now();
     } catch (err) {
       appLog('warn', 'diagnostics', 'metrics.failed', { error: err });
+    } finally {
+      setMainPhase('idle');
     }
   }, 15000);
   if (typeof metricsTimer.unref === 'function') metricsTimer.unref();
+}
+
+// 只收集实际图形适配器信息，供下一次故障判断使用；不据此归因，也不改变渲染模式。
+async function logGpuInfo() {
+  try {
+    const gpu = await app.getGPUInfo('basic');
+    const featureStatus = typeof app.getGPUFeatureStatus === 'function' ? app.getGPUFeatureStatus() : null;
+    const devices = gpu && Array.isArray(gpu.gpuDevice)
+      ? gpu.gpuDevice.map((d) => ({ vendorId: d.vendorId, deviceId: d.deviceId, active: !!d.active }))
+      : [];
+    appLog('info', 'system', 'gpu', { devices, auxAttributes: gpu && gpu.auxAttributes ? gpu.auxAttributes : null, featureStatus });
+  } catch (err) {
+    appLog('warn', 'system', 'gpu.failed', { error: err });
+  }
 }
 
 function updaterPublicState() {
@@ -426,9 +478,117 @@ function getWindowConfig() {
   return { windowMode, width, height, framed: false };
 }
 
+// ------------------------------------------------------------------ v0.8.1：存活诊断 / 自动恢复
+const RENDERER_SILENCE_RECOVER_MS = 30000;
+function rendererDiagnostics() {
+  return {
+    rendererSilentMs: rendererLastSeenAt ? Math.max(0, Date.now() - rendererLastSeenAt) : null,
+    lastRendererEvent: rendererLastEvent || null,
+    unresponsive: rendererUnresponsive,
+    graphics: graphicsPlan.reason,
+    softwareRendering: !!graphicsPlan.softwareRendering,
+  };
+}
+function clearRendererRecoveryTimer() {
+  if (rendererRecoveryTimer) {
+    clearTimeout(rendererRecoveryTimer);
+    rendererRecoveryTimer = null;
+  }
+}
+function noteRendererActivity(scope, event, quiet) {
+  rendererLastSeenAt = Date.now();
+  if (!quiet) rendererLastEvent = String(scope || 'renderer') + '/' + String(event || 'event');
+  if (rendererUnresponsive) {
+    rendererUnresponsive = false;
+    clearRendererRecoveryTimer();
+  }
+}
+function recoverRendererSoon(win) {
+  if (!win || rendererRecoveryAttempted || rendererRecoveryTimer) return;
+  rendererRecoveryTimer = setTimeout(() => {
+    rendererRecoveryTimer = null;
+    if (!mainWindow || mainWindow !== win || win.isDestroyed() || !rendererUnresponsive) return;
+    rendererRecoveryAttempted = true;
+    appLog('warn', 'window', 'window.recovery.reload', rendererDiagnostics());
+    const recoveryIndex = path.join(__dirname, '..', 'renderer', 'index.html');
+    const loadRecovered = () => {
+      if (!mainWindow || mainWindow !== win || win.isDestroyed()) return;
+      try {
+        const pending = win.loadFile(recoveryIndex, { query: { resume: '1' } });
+        if (pending && typeof pending.catch === 'function') {
+          pending.catch((err) => appLog('error', 'window', 'window.recovery.failed', { error: err }));
+        }
+      } catch (err) {
+        appLog('error', 'window', 'window.recovery.failed', { error: err });
+      }
+    };
+    // 渲染进程死循环时普通 loadFile 会等旧进程确认卸载而卡住；先强制结束旧渲染进程再加载。
+    let crashed = false;
+    try {
+      if (win.webContents && typeof win.webContents.forcefullyCrashRenderer === 'function') {
+        win.webContents.forcefullyCrashRenderer();
+        crashed = true;
+      }
+    } catch (err) {
+      appLog('warn', 'window', 'window.recovery.crash_failed', { error: err });
+    }
+    if (crashed) setTimeout(loadRecovered, 350);
+    else loadRecovered();
+  }, 4000);
+}
+function startRendererWatchdog() {
+  if (rendererWatchTimer) return;
+  rendererWatchTimer = setInterval(() => {
+    try {
+      const win = mainWindow;
+      if (!win || win.isDestroyed() || !rendererLastSeenAt) return;
+      // 最小化/不可见时不触发恢复，避免把后台省电误判为卡死。
+      if (typeof win.isVisible === 'function' && !win.isVisible()) return;
+      if (typeof win.isMinimized === 'function' && win.isMinimized()) return;
+      const silentMs = Date.now() - rendererLastSeenAt;
+      // 渲染层每 5 秒发一次轻量 ping；30 秒无任何信号（含日志/心跳）视为静默卡死。
+      // Windows 上 Electron 的 unresponsive 事件依赖输入/挂起检测；这里不依赖该事件兜底。
+      if (silentMs >= RENDERER_SILENCE_RECOVER_MS && !rendererRecoveryAttempted && !rendererRecoveryTimer) {
+        if (rendererSilenceLoggedAt < rendererLastSeenAt) {
+          rendererSilenceLoggedAt = Date.now();
+          appLog('warn', 'diagnostics', 'renderer.silent', {
+            silentMs: Math.round(silentMs), lastEvent: rendererLastEvent || null, action: 'reload',
+          });
+        }
+        rendererUnresponsive = true;
+        recoverRendererSoon(win);
+      }
+    } catch { /* 诊断失败不影响游戏 */ }
+  }, 5000);
+  if (typeof rendererWatchTimer.unref === 'function') rendererWatchTimer.unref();
+}
+function registerPowerDiagnostics() {
+  try {
+    if (!powerMonitor || typeof powerMonitor.on !== 'function') return;
+    for (const name of ['suspend', 'resume', 'lock-screen', 'unlock-screen']) {
+      powerMonitor.on(name, () => {
+        try { if (mainWatchdog) mainWatchdog.power(name); } catch { /* ignore */ }
+        appLog('info', 'power', name, rendererDiagnostics());
+        if (name === 'resume' || name === 'unlock-screen') {
+          try {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.invalidate();
+          } catch { /* 忽略重绘失败 */ }
+        }
+      });
+    }
+  } catch (err) {
+    appLog('warn', 'power', 'monitor.failed', { error: err });
+  }
+}
+
 function createWindow(options = {}) {
   const cfg = getWindowConfig();
   const iconPath = path.join(app.getAppPath(), 'assets', 'icons', 'icon.png');
+  clearRendererRecoveryTimer();
+  rendererLastSeenAt = Date.now();
+  rendererSilenceLoggedAt = 0;
+  rendererUnresponsive = false;
+  rendererRecoveryAttempted = false;
   const win = new BrowserWindow({
     width: cfg.width,
     height: cfg.height,
@@ -469,6 +629,10 @@ function createWindow(options = {}) {
   });
 
   const contents = win.webContents;
+  contents.on('unresponsive', () => {
+    if (mainWindow !== win) return;
+    appLog('warn', 'window', 'webContents.unresponsive', rendererDiagnostics());
+  });
   contents.on('render-process-gone', (_event, details) => {
     appLog('error', 'window', 'renderer.gone', {
       reason: details && details.reason, exitCode: details && details.exitCode, windowId: win.id,
@@ -480,11 +644,31 @@ function createWindow(options = {}) {
       level: level, detail: String(message || '').slice(0, 1200), source: path.basename(String(sourceId || '')), line: line,
     });
   });
-  win.on('unresponsive', () => appLog('warn', 'window', 'window.unresponsive', { seconds: Math.round((Date.now() - lastMetricLogAt) / 1000) }));
-  win.on('responsive', () => appLog('info', 'window', 'window.responsive', {}));
+  win.on('unresponsive', () => {
+    if (mainWindow !== win) return;
+    rendererUnresponsive = true;
+    appLog('warn', 'window', 'window.unresponsive', Object.assign({
+      seconds: Math.round((Date.now() - lastMetricLogAt) / 1000),
+    }, rendererDiagnostics()));
+    // v0.8.1：渲染层连续卡死时，等 4 秒后若仍未恢复，自动重载渲染层并从最近一次自动存档续局；
+    // 每个窗口只尝试一次，避免无限刷新。主进程/GPU 整进程卡死时该定时器也不会被调度。
+    recoverRendererSoon(win);
+  });
+  win.on('responsive', () => {
+    if (mainWindow !== win) return;
+    rendererUnresponsive = false;
+    clearRendererRecoveryTimer();
+    appLog('info', 'window', 'window.responsive', {});
+  });
   const indexFile = path.join(__dirname, '..', 'renderer', 'index.html');
   const indexUrl = pathToFileURL(indexFile).href;
-  contents.on('did-finish-load', () => appLog('info', 'window', 'window.loaded', { windowId: win.id }));
+  contents.on('did-finish-load', () => {
+    if (mainWindow !== win) return;
+    rendererLastSeenAt = Date.now();
+    rendererLastEvent = 'window/did-finish-load';
+    rendererUnresponsive = false;
+    appLog('info', 'window', 'window.loaded', { windowId: win.id, graphics: graphicsPlan.reason });
+  });
 
   contents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternal(url)) shell.openExternal(url).catch(() => {});
@@ -499,6 +683,7 @@ function createWindow(options = {}) {
   });
 
   win.on('closed', () => {
+    clearRendererRecoveryTimer();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -636,9 +821,13 @@ function readJsonAsset(rel) {
 
 async function exportLogFile() {
   if (!logger) return { ok: false, error: '日志系统尚未就绪。' };
+  setMainPhase('logs.export');
   try {
     const bundle = logger.exportLogs();
     if (!bundle || bundle.ok !== true) return { ok: false, error: '生成日志导出文件失败。' };
+    // v0.8.2：把独立 Worker 看门狗日志（主线程被堵时仍可写入）一并追加到导出文本。
+    const watchdogSection = buildWatchdogExportSection(path.join(app.getPath('userData'), 'logs'));
+    const exportText = bundle.text + watchdogSection;
     let target = '';
     const testDir = isSmoke && process.env.DAFEIYU_TEST_LOGS_DIR ? process.env.DAFEIYU_TEST_LOGS_DIR : '';
     if (testDir) {
@@ -653,13 +842,16 @@ async function exportLogFile() {
       if (result.canceled || !result.filePath) return { ok: true, canceled: true };
       target = result.filePath;
     }
-    await fs.promises.writeFile(target, bundle.text, 'utf8');
+    await fs.promises.writeFile(target, exportText, 'utf8');
     return {
       ok: true, canceled: false, fileName: path.basename(target), path: target,
-      bytes: Buffer.byteLength(bundle.text, 'utf8'), truncated: !!bundle.truncated,
+      bytes: Buffer.byteLength(exportText, 'utf8'), truncated: !!bundle.truncated,
+      watchdogBytes: Buffer.byteLength(watchdogSection, 'utf8'),
     };
   } catch (err) {
     return { ok: false, error: '导出日志失败：' + safeError(err) };
+  } finally {
+    setMainPhase('idle');
   }
 }
 
@@ -689,7 +881,11 @@ function registerIpc() {
     const scope = String(payload.scope || 'renderer').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) || 'renderer';
     const event = String(payload.event || 'event').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80) || 'event';
     const data = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : {};
+    noteRendererActivity(scope, event);
     appLog(level, scope, event, data);
+  });
+  ipcMain.on('renderer:ping', () => {
+    noteRendererActivity('renderer', 'ping', true);
   });
   ipcMain.handle('logs:export', () => exportLogFile());
   ipcMain.handle('logs:status', () => {
@@ -719,53 +915,87 @@ function registerIpc() {
     sounds: readJsonAsset('sounds/manifest.json'),
   }));
   ipcMain.handle('settings:save', (_event, patch) => {
-    return store.saveSettings(patch && typeof patch === 'object' ? patch : {});
+    setMainPhase('settings.save');
+    try { return store.saveSettings(patch && typeof patch === 'object' ? patch : {}); }
+    finally { setMainPhase('idle'); }
   });
 
   ipcMain.handle('game:load', () => store.loadGame());
   ipcMain.handle('game:save', (_event, state) => {
+    setMainPhase('game.save');
     try {
       return store.saveGame(state);
     } catch (err) {
       return { ok: false, error: safeError(err) };
+    } finally {
+      setMainPhase('idle');
     }
   });
   ipcMain.handle('game:clear', () => {
+    setMainPhase('game.clear');
     try {
       store.clearGame();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: safeError(err) };
+    } finally {
+      setMainPhase('idle');
     }
   });
 
   // v0.5 棋谱库（只操作本地 records.json，不涉及 API Key / 网络）
   ipcMain.handle('records:list', () => {
+    const started = Date.now();
+    setMainPhase('records.list');
     try {
-      return store.listRecords();
-    } catch {
+      const list = store.listRecords();
+      appLog('info', 'records', 'list.done', { count: Array.isArray(list) ? list.length : 0, elapsedMs: Date.now() - started });
+      return list;
+    } catch (err) {
+      appLog('warn', 'records', 'list.failed', { elapsedMs: Date.now() - started, error: err });
       return [];
+    } finally {
+      setMainPhase('idle');
     }
   });
   ipcMain.handle('records:save', (_event, record) => {
+    const started = Date.now();
+    setMainPhase('records.save');
     try {
-      return store.saveRecord(record);
+      let sizeBefore = null;
+      try { sizeBefore = fs.statSync(store.recordsPath).size; } catch { /* 首次保存 */ }
+      // 先落一条 begin：若主进程在整库同步读写 + fsync 时卡住，日志能直接指出断点。
+      appLog('info', 'records', 'save.begin', { moves: record && Array.isArray(record.moves) ? record.moves.length : 0, sizeBefore });
+      const result = store.saveRecord(record);
+      let sizeAfter = null;
+      try { sizeAfter = fs.statSync(store.recordsPath).size; } catch { /* 忽略 */ }
+      appLog(result && result.ok ? 'info' : 'warn', 'records', 'save.done', { ok: !!(result && result.ok), elapsedMs: Date.now() - started, sizeAfter });
+      return result;
     } catch (err) {
+      appLog('error', 'records', 'save.failed', { elapsedMs: Date.now() - started, error: err });
       return { ok: false, error: safeError(err) };
+    } finally {
+      setMainPhase('idle');
     }
   });
   ipcMain.handle('records:get', (_event, id) => {
+    setMainPhase('records.get');
     try {
       return store.getRecord(id);
     } catch {
       return null;
+    } finally {
+      setMainPhase('idle');
     }
   });
   ipcMain.handle('records:delete', (_event, id) => {
+    setMainPhase('records.delete');
     try {
       return store.deleteRecord(id);
     } catch (err) {
       return { ok: false, error: safeError(err) };
+    } finally {
+      setMainPhase('idle');
     }
   });
 
@@ -969,10 +1199,26 @@ if (!gotLock) {
     if (process.platform === 'win32') app.setAppUserModelId('com.dafeiyu.go');
     Menu.setApplicationMenu(null);
     initServices();
+    try {
+      mainWatchdog = startMainWatchdog({
+        logDir: path.join(app.getPath('userData'), 'logs'),
+        getRendererSilentMs: () => (rendererLastSeenAt ? Math.max(0, Date.now() - rendererLastSeenAt) : null),
+        onError: (err) => appLog('warn', 'watchdog', 'worker.error', { error: err }),
+      });
+      if (mainWatchdog.previous) {
+        appLog(mainWatchdog.previous.cleanStop ? 'info' : 'warn', 'watchdog', 'previous', mainWatchdog.previous);
+      }
+    } catch (err) {
+      appLog('warn', 'watchdog', 'start.failed', { error: err });
+    }
     registerIpc();
     createWindow();
     startEngineInBackground();
     startMetricsLogging();
+    startRendererWatchdog();
+    registerPowerDiagnostics();
+    const gpuTimer = setTimeout(() => { logGpuInfo().catch(() => {}); }, 1200);
+    if (gpuTimer && typeof gpuTimer.unref === 'function') gpuTimer.unref();
     if (!isSmoke) {
       // v0.7.2：每次启动直接自动检查最新正式版（右下角提醒由渲染层展示）。
       const timer = setTimeout(() => { checkForUpdates(true).catch(() => {}); }, 300);
@@ -985,6 +1231,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     appLog('info', 'app', 'before-quit', { uptimeSec: Math.round(process.uptime()) });
+    try { if (mainWatchdog) { mainWatchdog.stop('before-quit'); mainWatchdog = null; } } catch { /* ignore */ }
     if (metricsTimer) { clearInterval(metricsTimer); metricsTimer = null; }
     if (engine && typeof engine.stop === 'function') {
       try { engine.stop(); } catch {}

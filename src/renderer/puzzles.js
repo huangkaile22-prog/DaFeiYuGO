@@ -1,5 +1,5 @@
 /*!
- * 大肥鱼GO v0.8.0 · 死活题（本地题库，完整变化树 / 多手解题）
+ * 大肥鱼GO v0.8.2 · 死活题（本地题库，完整变化树 / 多手解题）
  * 数据：assets/tsumego/catalog.json（schema v2；由 scripts/import-tsumego.js 生成，主进程通过 IPC 读取）
  * 判题：只依据 SGF 变化树与标注（Correct / TR），不对无答案题调用 KataGo。
  * 对外：window.DafeiyuPuzzles.open({ onExit }) / close()

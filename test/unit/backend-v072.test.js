@@ -15,13 +15,13 @@ function tempDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'dafeiyu-v072-
 function removeDir(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
 
 test('v0.7.2 版本：package、静态页面与运行时备用版本同步', () => {
-  assert.equal(pkg.version, '0.8.0');
+  assert.equal(pkg.version, '0.8.2');
   assert.equal(pkg.name, 'dafeiyu-go');
   const html = read('src/renderer/index.html');
-  assert.equal((html.match(/v0\.8\.0/g) || []).length >= 4, true, 'index.html 应含 4 处以上 v0.7.2');
-  assert.equal(/v0\.7\.1 · 测试版本|v0\.7\.1<\/span>|update-version-label">v0\.7\.1/.test(html), false, '页面不再残留旧版本号');
-  assert.match(read('src/renderer/app.js'), /info:\s*\{\s*version:\s*'0\.8\.0'\s*\}/);
-  assert.equal(read('src/renderer/puzzles.js').includes('大肥鱼GO v0.8.0'), true);
+  assert.equal((html.match(/v0\.8\.2/g) || []).length >= 4, true, 'index.html 应含 4 处以上 v0.8.2');
+  assert.equal(/v0\.8\.0|v0\.7\.1 · 测试版本|v0\.7\.1<\/span>|update-version-label">v0\.7\.1/.test(html), false, '页面不再残留旧版本号');
+  assert.match(read('src/renderer/app.js'), /info:\s*\{\s*version:\s*'0\.8\.2'\s*\}/);
+  assert.equal(read('src/renderer/puzzles.js').includes('大肥鱼GO v0.8.2'), true);
 });
 
 test('v0.7.2 settings：无边框→窗口迁移，坐标固定 letter，也保留全屏/窗口选择', () => {

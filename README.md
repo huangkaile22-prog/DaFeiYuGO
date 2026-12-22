@@ -1,14 +1,16 @@
-# 大肥鱼GO v0.8.0
+# 大肥鱼GO v0.8.2（诊断试用版）
 
 > 和「大肥鱼娘」下棋的 Windows 桌面围棋游戏。**KataGo** 负责棋力、候选点与形势判断；**DeepSeek**（可选）负责把棋盘、棋谱与提子说成她的话。没有 API Key 也能完整下棋、复盘、做题与保存棋谱。
 
-[下载 v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0) · [更新日志](docs/CHANGELOG.md) · [架构与接手](docs/ARCHITECTURE.md) · [接口契约](docs/CONTRACT.md) · [v0.7.2 历史发布](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.7.2)
+[v0.8.2 诊断试用版（Pre-release）](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.2) · [公开正式版 v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0) · [v0.8.2 诊断试用说明](docs/V0.8.2-DIAGNOSTICS.md) · [更新日志](docs/CHANGELOG.md) · [架构与接手](docs/ARCHITECTURE.md) · [接口契约](docs/CONTRACT.md)
 
-> 非官方同人作品；DeepSeek、KataGo、Electron、Sabaki 主题作者、字体与音频作者的权利归各自所有。当前版本 **v0.8.0**（Windows x64，2026-12-19 发布）。
+> 非官方同人作品；DeepSeek、KataGo、Electron、Sabaki 主题作者、字体与音频作者的权利归各自所有。当前源码版本 **v0.8.2 诊断试用版**（Windows x64，2026-12-22）；以 **Pre-release** 发布，公开最新正式版仍为 v0.8.0（v0.8.2 不会通过应用内更新推送给全部 v0.8.0 用户）。
 
 > 界面预览截图仍取自 v0.7.2 安装版；v0.8.0 已换用 KataGo 直接预估贴目后的目差与棋盘归属，并新增智能复盘、胜率/目差曲线、变化试摆、大肥鱼讲棋与复盘报告，详见[更新日志](docs/CHANGELOG.md)。
 
 > **v0.8.0 打包修复（2026-12-19 21:15）**：免安装版恢复「`大肥鱼GO.exe` 启动器 + `DafeiyuGo-core.exe` 核心」布局，交付目录/安装包/zip 设为 Medium 完整性；setup 已实测安装成功，免安装版与安装后均能默认启动。详见 [打包修复记录](docs/PACKAGING-v0.8.0-FIX.md)。
+
+> **v0.8.2 诊断试用版（2026-12-22）**：v0.8.0 在 19 路第 200 手后出现一次整窗「应用程序没有响应」且日志中断；目前根因未定，**v0.8.1 曾写成的“AMD 集显/默认软件合成”归因证据不足，已撤回**。v0.8.2 不再默认关闭硬件加速，改为补全现场日志：新增独立 Worker 看门狗（主线程被同步 IO 堵住时仍写 `logs/watchdog.log`，记录阶段与时长）、保存棋谱/存档起止与耗时、用户动作与引擎请求开始日志、5 秒增强心跳、GPU 适配器信息、主循环延迟、休眠/锁屏/焦点诊断；保留渲染层静默 30 秒自动重载续局、Windows 遮挡跟踪兼容项与聊天 DOM 封顶。**试用时若再卡死，请看 [诊断试用说明](docs/V0.8.2-DIAGNOSTICS.md) 导出日志。**
 
 ## 界面预览
 
@@ -56,9 +58,15 @@
 
 ## 下载与安装
 
-最新版见 **[GitHub Release v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)**（2026-12-19）；本机 `deliverables\` 保留同版成品与 `DaFeiYuGO-0.8.0-SHA256.txt`。
+公开最新**正式版** Release 是 **[v0.8.0](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.0)**（2026-12-19）。
 
-免安装版：完整解压 `DaFeiYuGO-0.8.0-win-x64.zip`（或直接使用 `deliverables\DaFeiYuGO-0.8.0-win-x64\`），双击 **`大肥鱼GO.exe`**。它是启动器（131 KB），会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录的 `DafeiyuGo-core.exe`（Electron 核心，186 MB）；请保留整个文件夹，勿改名或单独移动核心。安装/升级前请保存棋局并关闭游戏。安装包 `DaFeiYuGO-0.8.0-setup.exe` 未签名（SmartScreen 时点「更多信息 → 仍要运行」），已实测安装与安装后启动；`update.json` 与安装包同一 Release，三资产均附 SHA-256。用户数据仍在 `%APPDATA%\大肥鱼GO`。打包/启动/安装修复方式见 [docs/PACKAGING-v0.8.0-FIX.md](docs/PACKAGING-v0.8.0-FIX.md)。
+**[v0.8.2 诊断试用版](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.2)**（2026-12-22）以 **Pre-release** 发布，用于给遇到「应用程序没有响应」的用户试用并收集详细日志；不会通过应用内更新推送给全部 v0.8.0 用户。**v0.8.1 未发布、已撤回，请勿使用。**
+
+- 安装包：`DaFeiYuGO-0.8.2-setup.exe`（231,314,234 B，SHA-256 `10923E61D44F61A9728CFAC3F396897F5744ACE7875EDA27B281909FA89E7D79`）
+- 免安装压缩包：`DaFeiYuGO-0.8.2-win-x64.zip`（231,355,258 B，SHA-256 `92717F1434813C5BB1E3D05BCE1D735AF58E7F6684A96D93287078226D0389E2`）
+- 哈希清单：`DaFeiYuGO-0.8.2-SHA256.txt`；用户试用步骤见 Release 资产中的 `DaFeiYuGO-0.8.2-诊断试用说明.md`（仓库 `deliverables\` 不入库，说明与验证记录随 Release 资产附上）
+
+免安装版：完整解压 `DaFeiYuGO-0.8.2-win-x64.zip`，双击 **`大肥鱼GO.exe`**。它是启动器（131 KB），会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录的 `DafeiyuGo-core.exe`（Electron 核心，186 MB）；请保留整个文件夹，勿改名或单独移动核心。安装/升级前请保存棋局并关闭游戏。安装包未签名（SmartScreen 时点「更多信息 → 仍要运行」），已实测 `/S` 安装与安装后启动；用户数据仍在 `%APPDATA%\大肥鱼GO`，升级不会清除棋局、棋谱、设置或密钥。日志字段与卡死后操作见 [docs/V0.8.2-DIAGNOSTICS.md](docs/V0.8.2-DIAGNOSTICS.md)；打包/启动/安装方式沿用 [docs/PACKAGING-v0.8.0-FIX.md](docs/PACKAGING-v0.8.0-FIX.md)。**v0.8.2 是诊断试用版，不宣称已修复 v0.8.0 的卡死根因。**
 
 ## 智能复盘
 
@@ -97,6 +105,8 @@ npm run pack              # 打包免安装目录
 
 - v0.7.2 发布时验证：单测 **186/186**；资产自检 **184** 项；e2e **325/325、59 图**，在源码开发版、便携包核心、安装后程序与启动器四个环境通过。
 - v0.8.0 验证：单测 **194/194**；真实 KataGo 与 DeepSeek mock 通过；源码版、最终打包核心各 **344/344** e2e、各 67 图（详见交付报告）。本次打包修复实机验证：免安装目录（含 `ELECTRON_RUN_AS_NODE=1`）、zip 解压、`/S` 安装（6 秒、exit 0、92 文件 / 444,231,146 B）与安装后启动 / 桌面快捷方式均通过；未重跑内容 e2e。
+- v0.8.2 诊断试用版验证：单测 **207/207**（新增 4 项看门狗测试；graphics 9 项改为默认保留硬件加速）；源码开发版 e2e **338/338**（补第 339 条导出日志断言前）、最终打包核心 **339/339**、各 63 张截图；真实 Electron 主线程同步阻塞 1200ms 实测看门狗记录 `main.stall.begin` → `main.stall.end.durationMs=1214`；安装版/便携目录/zip 解压版启动与正常关闭、二次启动 `watchdog/previous.cleanStop=true`、`/S` 安装（92 文件 / 444,267,437 B，`DisplayVersion=0.8.2`）均通过。详见 Release 资产 `DaFeiYuGO-0.8.2-修复与验证记录.md` 与 [docs/V0.8.2-DIAGNOSTICS.md](docs/V0.8.2-DIAGNOSTICS.md)。
+- v0.8.1 为本地试验、未发布并已撤回（“AMD 集显根因/默认软件合成”证据不足）；历史记录见 [docs/V0.8.1-HOTFIX.md](docs/V0.8.1-HOTFIX.md)，请勿把 v0.8.1 交付物发给用户。
 - 安装包与免安装版由 `scripts/assemble-portable.ps1`、`scripts/build-installer.nsi`（NSIS 3.0.4.1，zlib）与 `scripts/build-launcher.ps1` 生成；v0.8.0 交付已按 [docs/PACKAGING-v0.8.0-FIX.md](docs/PACKAGING-v0.8.0-FIX.md) 恢复启动器布局并设为 Medium 完整性。打包产物、测试日志与截图不入库。
 - e2e 可用 `DAFEIYU_TEST_DIR`、`DAFEIYU_SHOT_DIR`、`DAFEIYU_TEST_EXPORT_DIR`、`DAFEIYU_TEST_LOGS_DIR` 指定临时数据/截图/SGF 导出/日志导出目录（`--smoke-test` 下生效）。
 
@@ -119,6 +129,7 @@ test/             单元测试、KataGo 冒烟、DeepSeek mock、Electron e2e
 - **死活题**：题库为本地快照（7,258 题，来自 GoGameGuru / 经典合集等）；`reference-*` 判对表示走完参考变化，不保证唯一正解；`none` 题仅预览不判题；经典合集在公开分发/商业化前请复核授权。进度保存在当前设备 localStorage。
 - **复盘**：SGF 仅取主线，不解析变化图/注释；全局分析按中国规则，最多验证 8 条候选、每条 24 手；候选颜色按行棋方胜率映射。
 - **安装包未签名**：SmartScreen 可能拦截；自动更新下载也会触发同样提示。请核对 Release 页 SHA-256，并只从本项目 Release 获取 `update.json` 与安装包。
+- **诊断试用版日志（v0.8.2）**：日志默认开启且比正式版详细，可能记录操作动作名、棋盘坐标、手数、耗时与错误信息，不记录聊天正文；导出前请自行检查。**Windows 默认保留硬件加速**，仅关闭 Chromium 原生窗口遮挡跟踪（`CalculateNativeWinOcclusion`）；只有显式 `--disable-gpu` 或 `DAFEIYU_DISABLE_GPU=1` 才切到软件合成，用于对照排查。看门狗只能记录/恢复“渲染层卡住而主进程仍健康”，对主线程卡死无效（由 Worker 看门狗负责记录）。详见 [诊断试用说明](docs/V0.8.2-DIAGNOSTICS.md)。
 - 音效/语音已完成格式、清单与引用完整性校验，未做真实人工听感验收；日志可能包含棋盘尺寸、手数、路径与错误堆栈，导出前请自行检查是否含不希望分享的信息。
 
 ## 授权与致谢

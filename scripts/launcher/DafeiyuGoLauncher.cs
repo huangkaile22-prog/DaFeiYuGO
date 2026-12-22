@@ -3,8 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 
-[assembly: System.Reflection.AssemblyVersion("0.8.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.8.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.8.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.8.2.0")]
 
 // 大肥鱼GO 免安装版启动器（WinExe，无控制台窗口）。
 // 作用：清除 ELECTRON_RUN_AS_NODE 等环境变量后启动同目录的 *-core.exe，

@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('dafeiyu', {
   logEvent: (payload) => {
     try { ipcRenderer.send('logs:renderer', payload); } catch { /* 忽略日志发送失败 */ }
   },
+  // v0.8.1：轻量存活信号，供主进程发现渲染层静默卡死并自动恢复（不携带业务数据）。
+  rendererPing: (seq) => {
+    try { ipcRenderer.send('renderer:ping', seq); } catch { /* 忽略心跳发送失败 */ }
+  },
   updaterState: () => ipcRenderer.invoke('updater:state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),

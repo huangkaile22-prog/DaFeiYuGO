@@ -132,7 +132,7 @@ test('SGF toSgf：标准头部、AB/AW、pass、转义与往返一致', () => {
     ]
   };
   const sgf = toSgf(record);
-  assert.ok(sgf.startsWith('(;GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.8.0]SZ[9]KM[6.5]'));
+  assert.ok(sgf.startsWith('(;GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.8.2]SZ[9]KM[6.5]'));
   assert.ok(sgf.includes('GN[测试\\]棋谱\\\\v1 (9路)]'));
   assert.ok(sgf.includes('AB[aa]'));
   assert.ok(sgf.includes('AW[ad]'));

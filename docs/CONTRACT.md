@@ -3,6 +3,24 @@
 项目目录：`C:\Users\29850\Desktop\goniang\DafeiyuGo`
 产品名：**大肥鱼围棋**（海边棋室 · 会聊天会撒娇的围棋娘）
 
+## v0.8.2 诊断试用版契约（2026-12-22，GitHub Pre-release）
+
+- **版本**：源码/产品 `0.8.2`；SGF `AP[大肥鱼GO:0.8.2]`；启动器程序集 `0.8.2.0`；安装器 `0.8.2`；v0.8.2 以 **Pre-release** 发布，公开最新正式版仍为 v0.8.0。
+- **定位**：诊断试用版；v0.8.1 的“AMD 根因/默认软件合成”已撤回。不再要求用户判断显卡；默认保留硬件加速。
+- **Windows 图形默认值**：`buildGraphicsPlan()` 在 `win32` 上默认 `softwareRendering:false`、`reason:"windows-occlusion-fix"`、`disabledFeatures:["CalculateNativeWinOcclusion"]`、`switches:["disable-backgrounding-occluded-windows"]`；只有 `--disable-gpu` 或 `DAFEIYU_DISABLE_GPU=1` → `softwareRendering:true`、`reason:"disable-gpu"`（仍加遮挡开关）；`--enable-gpu` 不影响默认；非 Windows 默认 `softwareRendering:false`、无附加开关。必须在 `app ready` 前调用 `applyGraphicsPlan(app, plan)`。`mergeDisabledFeatures` 保留原 `disable-features` 并去重。
+- **独立主线程看门狗（`src/main/watchdog.js`）**：启动时归档旧 `watchdog.log`→`watchdog-prev.log` 并返回摘要（写 `watchdog/previous`）。Worker 线程接收主线程每 1 秒 `beat`（含 phase）；每 0.5 秒检查，≥2.5 秒无 beat → 写 `logs/watchdog.log` 的 `main.stall.begin`；持续每 5 秒写 `main.stall.alive`；恢复写 `main.stall.end`（`durationMs`、`phase`、`reason`）；正常退出写 `watchdog.stopped`（主线程 stop 时同步补写）；休眠/锁屏/唤醒经 `power` 消息写 `power.*` 并重置基线。文件 JSONL，单文件 2MB 轮转 `.1`。导出日志时追加 `watchdog-prev.log`、`watchdog.log.1`、`watchdog.log`（各末尾最多 64KB，仅追加，不改主日志）。
+- **主线程 phase**：`records.save`、`records.list`、`records.get`、`records.delete`、`game.save`、`game.clear`、`settings.save`、`metrics`、`logs.export`，其余 `idle`；`watchdog.stall.begin.phase` 记录最后阶段。
+- **主进程日志**：`records/save.begin`（moves、sizeBefore）→ `save.done`（ok、elapsedMs、sizeAfter）或 `save.failed`；`records/list.done|failed`；`system/gpu`（`app.getGPUInfo('basic')` 的 devices/auxAttributes + `getGPUFeatureStatus()`；失败 `system/gpu.failed`）；`diagnostics/app.metrics` 增 `mainLoopLagMs`、`rendererSilentMs`、`graphics`，≥500ms 另写 `diagnostics/main.loop.lag`；`window/webContents.unresponsive`；`power/*`；`renderer.silent`、`window.recovery.*`。
+- **渲染层日志**：`heartbeat` 每 5000ms，新增 `rendererUptimeSec`、`proposalBusy`、`reactionInFlight`、`analysisBusy`、`analysisType`、`preEvalKey`、`lastUiAction`、`lastUiActionAgeMs`、`hidden`、`visibilityState`、`hasFocus`、`windowMode`、`engineReady`、`idleArmed`、`aiDelayPending`、`gameMenuOpen`、`settingsOpen`、`chatLogLen`；`ui.action`（`board.click`、`count.request`、`analysis.request`、`proposal.accept|decline`、`resign.open|confirm`、`menu.open|saveExit|discardExit|restart`、`record.save`、`chat.send`）；`engine.request`（purpose/maxVisits/auto/historyLength）、`engine.request.failed`、`ai.reaction.start`、`ai.chat.start|failed`；`window.focus|blur`、`page.hide|beforeunload|freeze|resume`。不记录聊天正文（只记长度）。
+- **存活看门狗（渲染层）**：保持 v0.8.1 语义：每 5 秒 `rendererPing()`；主进程每 5 秒检查；可见非最小化窗口 ≥30,000 ms 无任何渲染层消息 → `renderer.silent` → 4 秒后 `forcefullyCrashRenderer()` + `loadFile(index.html, {query:{resume:'1'}})`；每窗口一次。仅对渲染层卡住而主进程健康有效，不宣称修复主线程卡死。
+- **聊天上限**：`CHAT_LOG_MAX=60`；`state.chatLog` 与 `#chat-log .chat-msg` 均不超过 60。
+- **测试基线**：`node --test test/unit`（含新增 `backend-v082-watchdog.test.js` 4 项、更新后的 graphics 9 项）；e2e 见验证记录。
+- **交付/发布**：`deliverables\DaFeiYuGO-0.8.2-*`（哈希见 SHA256 文件与验证记录）；已 commit、tag `v0.8.2`、push 并以 GitHub Pre-release 发布三资产（setup / zip / update.json）与验证文档；公开最新正式版仍为 v0.8.0。
+
+## v0.8.1 稳定性修复契约（2026-12-21，本地试验，已撤回/被 v0.8.2 取代）
+
+> **已撤回**：以下“默认软件合成、AMD 归因”等描述不再有效；未交付、未发布。以 v0.8.2 契约为准。
+
 ## v0.8.0 打包 / 启动 / 安装修复契约（2026-12-19 21:15，覆盖 v0.8 单 exe 打包描述）
 
 - **交付形态**：免安装与安装后的可执行入口均为 `大肥鱼GO.exe` 启动器（131,072 B，0.8.0.0，清 `ELECTRON_RUN_AS_NODE` 后启动同目录 `*-core.exe`）；Electron 核心命名为 `DafeiyuGo-core.exe`（186,416,128 B）；两者与 `resources\` 必须同目录保留。

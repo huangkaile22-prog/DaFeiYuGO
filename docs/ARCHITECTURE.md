@@ -1,8 +1,34 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：v0.8.0 已发布（2026-12-19，tag `v0.8.0`；产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` = `54de889`、`v0.7.2` = `35a6a68`（2026-12-19 发布））
-> 更新：2026-12-19
+> 版本：源码 **v0.8.2 诊断试用版**（2026-12-22，GitHub **Pre-release**）；公开最新正式版 Release 仍为 v0.8.0（2026-12-19，tag `v0.8.0`）。产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` = `54de889`、`v0.7.2` = `35a6a68`、`v0.8.0` = `86d5340`、`v0.8.2`（Pre-release，见发布记录）
+> 更新：2026-12-22
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
+
+## v0.8.2 诊断试用版（2026-12-22，GitHub Pre-release）
+
+- **背景修正**：v0.8.0 在 19 路第 200 手后整窗无响应，原因未确认。原日志只能确认最后渲染心跳 `03:24:09.601Z`、下一次主进程 `app.metrics`（应 `03:24:22.696Z`）未出现；**不能据此区分主线程阻塞与“渲染层卡死 + 用户 13 秒内结束进程”**，也不能归因于 AMD 显卡/休眠/200 手阈值。v0.8.1 的 AMD 根因与默认软件渲染方案已撤回（见下节）。
+- **目标**：下一版以“可判定的详细日志”优先，不再把未证实假设当根因。
+- **独立看门狗**：`src/main/watchdog.js` 用 Worker 线程承载；主线程每 1 秒发 `beat`（含 phase），Worker 每 0.5 秒检查，≥2.5 秒无 beat 写独立 `logs/watchdog.log` 的 `main.stall.begin`/`alive`/`end`（含 phase、durationMs）；休眠/锁屏经 `power.*` 通知 Worker 重置基线；正常退出写 `watchdog.stopped`（主线程同步补一条）；启动时归档 `watchdog.log`→`watchdog-prev.log` 并把摘要写入 `main.log` 的 `watchdog/previous`；导出日志追加 `watchdog-prev.log`、`watchdog.log.1`、`watchdog.log` 末尾。
+- **主进程**：`records:save` 在同步整库读写前记录 `records/save.begin`（moves/sizeBefore），完成后 `records/save.done`（elapsedMs/sizeAfter）；`records:list` 增耗时；`game.save`、`records.save/list/get/delete`、`settings.save`、`metrics`、`logs.export` 标记主线程 phase；`app.metrics` 增 `mainLoopLagMs`（≥500ms 另写 `main.loop.lag` warn）、`rendererSilentMs`、`graphics`；启动后 1.2 秒异步 `app.getGPUInfo('basic')` + `getGPUFeatureStatus()` 写 `system/gpu`（只收集，不改渲染模式）；新增 `webContents.unresponsive`，与 `window.unresponsive` 并存。
+- **渲染层**：心跳 5 秒（原 15 秒），增 `rendererUptimeSec`、`proposalBusy`、`reactionInFlight`、`analysisBusy/Type`、`preEvalKey`、`lastUiAction`、`lastUiActionAgeMs`、`hidden`、`visibilityState`、`hasFocus`、`windowMode`、`engineReady`、`idleArmed`、`aiDelayPending`、`gameMenuOpen`、`settingsOpen`、`chatLogLen` 等；`ui.action` 起点日志覆盖落子、申请数子、判断、接受/拒绝提议、认输、菜单/保存退出/重开、保存棋谱、聊天；`engine.request`/`engine.request.failed`、`ai.reaction.start`、`ai.chat.start/failed`；`window.focus/blur`、`page.hide/beforeunload/freeze/resume`。
+- **图形**：`graphics.js` 在 Windows 默认 `softwareRendering:false`（保留硬件加速），只追加 `--disable-features=CalculateNativeWinOcclusion` 与 `--disable-backgrounding-occluded-windows`（`reason:"windows-occlusion-fix"`）；仅 `--disable-gpu` 或 `DAFEIYU_DISABLE_GPU=1` → `disable-gpu`（软件合成）；`--enable-gpu` 不再影响默认；非 Windows 不变。此遮挡项与 AMD 无关，仅作低风险缓解尝试。
+- **保留自恢复**：渲染层每 5 秒 ping；主进程 5 秒检查，可见非最小化窗口静默 ≥30 秒→`renderer.silent`→4 秒后 `forcefullyCrashRenderer()`+`loadFile(?resume=1)` 续局（每窗口一次）；`window.unresponsive` 复用。该机制只在“渲染层卡住、主进程健康”时有效；主线程卡死由 Worker 看门狗记录。`CHAT_LOG_MAX=60` 保留。
+- **文档/验证**：`docs/V0.8.2-DIAGNOSTICS.md` 含字段说明与判读表；单测新增 `backend-v082-watchdog.test.js`（含真实 Worker 同步阻塞模拟），图形单测改为默认 GPU；验证结果见 `deliverables/DaFeiYuGO-0.8.2-修复与验证记录.md`。
+- **交付/状态**：`deliverables\DaFeiYuGO-0.8.2-*`；已提交并推送，tag `v0.8.2` 以 **Pre-release** 发布；公开最新正式版仍为 v0.8.0。
+
+## v0.8.1 稳定性修复（2026-12-21，本地试验，已撤回/被 v0.8.2 取代）
+
+> **重要更正**：本节原写的“问题定位为 Chromium 遮挡跟踪或 AMD 集显硬件合成冻结”“Windows 默认软件合成”均证据不足，已撤回；v0.8.1 未交付。保留此节仅作历史记录，以 v0.8.2 文档为准。
+
+- **问题**：v0.8.0 用户 19 路收官卡死、Windows「应用程序没有响应」；日志 200 手正常、0 错误、心跳/指标准时到最后一拍后主进程与所有状态同时静默，无 unresponsive/gone 事件。用户环境 Windows 11 26300 + AMD Radeon 890M + Electron 32.3.3 + 全屏。
+- **定位**：开发机多场景复现矩阵全部通过（棋局/申请数子/判断/停一手/认输/聊天/保存退出/25 手续下），排除业务逻辑；指向 Chromium 原生窗口遮挡跟踪（`CalculateNativeWinOcclusion`）主线程停等或 AMD 集显硬件合成冻结。无法在本机 AMD 硬件直接验证，按已知 Electron/Windows 问题做兼容 + 自愈双保险。
+- **实现**：
+  - `src/main/graphics.js`（新增纯函数模块）+ `main.js` 顶层：Windows 默认 `app.disableHardwareAcceleration()`，追加 `--disable-features=CalculateNativeWinOcclusion` 与 `--disable-backgrounding-occluded-windows`；`--enable-gpu` / `DAFEIYU_ENABLE_GPU=1` 恢复硬件加速；`--disable-gpu` 优先；非 Windows 不变。`system.summary.data.graphics`、`window.loaded`、`app.metrics` 记录模式。
+  - 渲染层 `startRendererDiagnostics` 每 5 秒 `rendererPing`（preload `renderer:ping`）；`main.js` 每 5 秒看门狗（`startRendererWatchdog`）：可见窗口 ≥30 秒无任何渲染层消息 → `renderer.silent` → 4 秒后 `window.recovery.reload` → `forcefullyCrashRenderer()` + `loadFile(index.html?resume=1)` 从自动存档续局；每窗口只恢复一次；`win.on('unresponsive')` 复用 `recoverRendererSoon`；`rendererLastSeenAt` / `rendererSilentMs` 进入指标。
+  - `powerMonitor` 记录 suspend/resume/lock-screen/unlock-screen，resume/unlock 调用 `webContents.invalidate()`；渲染层记录 `visibility.change` 并在回到前台时重绘对局。
+  - `app.js` 聊天 DOM 与 `state.chatLog` 共用 `CHAT_LOG_MAX=60` 上限，修复长局 DOM 无界增长。
+- **验证**：单测 203/203（新增 `test/unit/backend-v081-graphics.test.js` 9 项）；源码与最终打包核心 e2e 各 338/338、63 图；200 手续局矩阵、25 手自动续下 + DOM 封顶、注入渲染层无限循环约 35 秒检测/约 40 秒恢复 `history:200` 均通过。便携目录、zip 解压、`/S` 安装、桌面快捷方式启动实测通过。
+- **交付/状态**：`deliverables\DaFeiYuGO-0.8.1-*`（具体哈希见 `docs/V0.8.1-HOTFIX.md` 与 `deliverables\DaFeiYuGO-0.8.1-SHA256.txt`）。**未提交、未推送、未发布**；公开最新仍为 v0.8.0。
 
 ## v0.8.0 打包 / 启动 / 安装修复（2026-12-19 21:15）
 

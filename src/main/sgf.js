@@ -367,7 +367,7 @@
     }
 
     var rootProps =
-      'GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.8.0]' +
+      'GM[1]FF[4]CA[UTF-8]AP[大肥鱼GO:0.8.2]' +
       'SZ[' + size + ']KM[' + String(komiNum) + ']GN[' + escapeSgfValue(name) + ']' +
       (blackName ? 'PB[' + escapeSgfValue(blackName) + ']' : '') +
       (whiteName ? 'PW[' + escapeSgfValue(whiteName) + ']' : '') +
