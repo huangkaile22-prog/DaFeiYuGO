@@ -64,7 +64,7 @@
 
 - 安装包：`DaFeiYuGO-0.8.2-setup.exe`（231,314,234 B，SHA-256 `10923E61D44F61A9728CFAC3F396897F5744ACE7875EDA27B281909FA89E7D79`）
 - 免安装压缩包：`DaFeiYuGO-0.8.2-win-x64.zip`（231,355,258 B，SHA-256 `92717F1434813C5BB1E3D05BCE1D735AF58E7F6684A96D93287078226D0389E2`）
-- 哈希清单：`DaFeiYuGO-0.8.2-SHA256.txt`；用户试用步骤见 Release 资产中的 `DaFeiYuGO-0.8.2-诊断试用说明.md`（仓库 `deliverables\` 不入库，说明与验证记录随 Release 资产附上）
+- 哈希清单：`DaFeiYuGO-0.8.2-SHA256.txt`；用户试用步骤见 Release 资产 `DaFeiYuGO-0.8.2-TRIAL-GUIDE.md`（中文名 `DaFeiYuGO-0.8.2-诊断试用说明.md` 留在本地 `deliverables\`，不入库）
 
 免安装版：完整解压 `DaFeiYuGO-0.8.2-win-x64.zip`，双击 **`大肥鱼GO.exe`**。它是启动器（131 KB），会清除 `ELECTRON_RUN_AS_NODE` 后启动同目录的 `DafeiyuGo-core.exe`（Electron 核心，186 MB）；请保留整个文件夹，勿改名或单独移动核心。安装/升级前请保存棋局并关闭游戏。安装包未签名（SmartScreen 时点「更多信息 → 仍要运行」），已实测 `/S` 安装与安装后启动；用户数据仍在 `%APPDATA%\大肥鱼GO`，升级不会清除棋局、棋谱、设置或密钥。日志字段与卡死后操作见 [docs/V0.8.2-DIAGNOSTICS.md](docs/V0.8.2-DIAGNOSTICS.md)；打包/启动/安装方式沿用 [docs/PACKAGING-v0.8.0-FIX.md](docs/PACKAGING-v0.8.0-FIX.md)。**v0.8.2 是诊断试用版，不宣称已修复 v0.8.0 的卡死根因。**
 
@@ -105,7 +105,7 @@ npm run pack              # 打包免安装目录
 
 - v0.7.2 发布时验证：单测 **186/186**；资产自检 **184** 项；e2e **325/325、59 图**，在源码开发版、便携包核心、安装后程序与启动器四个环境通过。
 - v0.8.0 验证：单测 **194/194**；真实 KataGo 与 DeepSeek mock 通过；源码版、最终打包核心各 **344/344** e2e、各 67 图（详见交付报告）。本次打包修复实机验证：免安装目录（含 `ELECTRON_RUN_AS_NODE=1`）、zip 解压、`/S` 安装（6 秒、exit 0、92 文件 / 444,231,146 B）与安装后启动 / 桌面快捷方式均通过；未重跑内容 e2e。
-- v0.8.2 诊断试用版验证：单测 **207/207**（新增 4 项看门狗测试；graphics 9 项改为默认保留硬件加速）；源码开发版 e2e **338/338**（补第 339 条导出日志断言前）、最终打包核心 **339/339**、各 63 张截图；真实 Electron 主线程同步阻塞 1200ms 实测看门狗记录 `main.stall.begin` → `main.stall.end.durationMs=1214`；安装版/便携目录/zip 解压版启动与正常关闭、二次启动 `watchdog/previous.cleanStop=true`、`/S` 安装（92 文件 / 444,267,437 B，`DisplayVersion=0.8.2`）均通过。详见 Release 资产 `DaFeiYuGO-0.8.2-修复与验证记录.md` 与 [docs/V0.8.2-DIAGNOSTICS.md](docs/V0.8.2-DIAGNOSTICS.md)。
+- v0.8.2 诊断试用版验证：单测 **207/207**（新增 4 项看门狗测试；graphics 9 项改为默认保留硬件加速）；源码开发版 e2e **338/338**（补第 339 条导出日志断言前）、最终打包核心 **339/339**、各 63 张截图；真实 Electron 主线程同步阻塞 1200ms 实测看门狗记录 `main.stall.begin` → `main.stall.end.durationMs=1214`；安装版/便携目录/zip 解压版启动与正常关闭、二次启动 `watchdog/previous.cleanStop=true`、`/S` 安装（92 文件 / 444,267,437 B，`DisplayVersion=0.8.2`）均通过。详见 Release 资产 `DaFeiYuGO-0.8.2-VERIFICATION.md`（本地中文名 `DaFeiYuGO-0.8.2-修复与验证记录.md`）与 [docs/V0.8.2-DIAGNOSTICS.md](docs/V0.8.2-DIAGNOSTICS.md)。
 - v0.8.1 为本地试验、未发布并已撤回（“AMD 集显根因/默认软件合成”证据不足）；历史记录见 [docs/V0.8.1-HOTFIX.md](docs/V0.8.1-HOTFIX.md)，请勿把 v0.8.1 交付物发给用户。
 - 安装包与免安装版由 `scripts/assemble-portable.ps1`、`scripts/build-installer.nsi`（NSIS 3.0.4.1，zlib）与 `scripts/build-launcher.ps1` 生成；v0.8.0 交付已按 [docs/PACKAGING-v0.8.0-FIX.md](docs/PACKAGING-v0.8.0-FIX.md) 恢复启动器布局并设为 Medium 完整性。打包产物、测试日志与截图不入库。
 - e2e 可用 `DAFEIYU_TEST_DIR`、`DAFEIYU_SHOT_DIR`、`DAFEIYU_TEST_EXPORT_DIR`、`DAFEIYU_TEST_LOGS_DIR` 指定临时数据/截图/SGF 导出/日志导出目录（`--smoke-test` 下生效）。

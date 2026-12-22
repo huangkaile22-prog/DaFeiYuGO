@@ -15,7 +15,7 @@
 - **存活看门狗（渲染层）**：保持 v0.8.1 语义：每 5 秒 `rendererPing()`；主进程每 5 秒检查；可见非最小化窗口 ≥30,000 ms 无任何渲染层消息 → `renderer.silent` → 4 秒后 `forcefullyCrashRenderer()` + `loadFile(index.html, {query:{resume:'1'}})`；每窗口一次。仅对渲染层卡住而主进程健康有效，不宣称修复主线程卡死。
 - **聊天上限**：`CHAT_LOG_MAX=60`；`state.chatLog` 与 `#chat-log .chat-msg` 均不超过 60。
 - **测试基线**：`node --test test/unit`（含新增 `backend-v082-watchdog.test.js` 4 项、更新后的 graphics 9 项）；e2e 见验证记录。
-- **交付/发布**：`deliverables\DaFeiYuGO-0.8.2-*`（哈希见 SHA256 文件与验证记录）；已 commit、tag `v0.8.2`、push 并以 GitHub Pre-release 发布三资产（setup / zip / update.json）与验证文档；公开最新正式版仍为 v0.8.0。
+- **交付/发布**：`deliverables\DaFeiYuGO-0.8.2-*`（哈希见 SHA256 文件与验证记录）；发布提交 `b3301eb`、tag `v0.8.2`、已推送 `main`/`v0.8.2-dev`/`v0.8.0-dev`；GitHub Pre-release id `492239820`（prerelease=true，2026-12-22T04:15:19Z）含 setup / zip / update.json / SHA256 / `TRIAL-GUIDE.md` / `VERIFICATION.md` 六资产，digest 与本地一致；`releases/latest` 仍为 v0.8.0。
 
 ## v0.8.1 稳定性修复契约（2026-12-21，本地试验，已撤回/被 v0.8.2 取代）
 

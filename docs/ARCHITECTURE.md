@@ -1,6 +1,6 @@
 # 大肥鱼GO · 架构与接手说明
 
-> 版本：源码 **v0.8.2 诊断试用版**（2026-12-22，GitHub **Pre-release**）；公开最新正式版 Release 仍为 v0.8.0（2026-12-19，tag `v0.8.0`）。产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` = `54de889`、`v0.7.2` = `35a6a68`、`v0.8.0` = `86d5340`、`v0.8.2`（Pre-release，见发布记录）
+> 版本：源码 **v0.8.2 诊断试用版**（2026-12-22，GitHub **Pre-release**）；公开最新正式版 Release 仍为 v0.8.0（2026-12-19，tag `v0.8.0`）。产品名 **大肥鱼GO**，旧名「大肥鱼围棋」；Git 标签 `v0.2.0` = `914fa94`、`v0.3.0` = `a798847`、`v0.4.0` = `ca63e3b`、`v0.5.0` = `305ee22`、`v0.5.1` = `56ed937`、`v0.6.0` = `309004d`、`v0.6.1` = `c11890c`、`v0.7.0` = `51cf410`、`v0.7.1` = `54de889`、`v0.7.2` = `35a6a68`、`v0.8.0` = `86d5340`、`v0.8.2` = `b3301eb`（Pre-release）
 > 更新：2026-12-22
 > 适用对象：接手本项目的开发者 / Agent。先读本文件，再读 `docs/CONTRACT.md`（接口契约）与 `docs/CHANGELOG.md`（修改历史）。
 
@@ -14,7 +14,7 @@
 - **图形**：`graphics.js` 在 Windows 默认 `softwareRendering:false`（保留硬件加速），只追加 `--disable-features=CalculateNativeWinOcclusion` 与 `--disable-backgrounding-occluded-windows`（`reason:"windows-occlusion-fix"`）；仅 `--disable-gpu` 或 `DAFEIYU_DISABLE_GPU=1` → `disable-gpu`（软件合成）；`--enable-gpu` 不再影响默认；非 Windows 不变。此遮挡项与 AMD 无关，仅作低风险缓解尝试。
 - **保留自恢复**：渲染层每 5 秒 ping；主进程 5 秒检查，可见非最小化窗口静默 ≥30 秒→`renderer.silent`→4 秒后 `forcefullyCrashRenderer()`+`loadFile(?resume=1)` 续局（每窗口一次）；`window.unresponsive` 复用。该机制只在“渲染层卡住、主进程健康”时有效；主线程卡死由 Worker 看门狗记录。`CHAT_LOG_MAX=60` 保留。
 - **文档/验证**：`docs/V0.8.2-DIAGNOSTICS.md` 含字段说明与判读表；单测新增 `backend-v082-watchdog.test.js`（含真实 Worker 同步阻塞模拟），图形单测改为默认 GPU；验证结果见 `deliverables/DaFeiYuGO-0.8.2-修复与验证记录.md`。
-- **交付/状态**：`deliverables\DaFeiYuGO-0.8.2-*`；已提交并推送，tag `v0.8.2` 以 **Pre-release** 发布；公开最新正式版仍为 v0.8.0。
+- **交付/发布**：`deliverables\DaFeiYuGO-0.8.2-*`；发布提交 `b3301eb`，tag `v0.8.2`，GitHub Pre-release id `492239820`（2026-12-22T04:15:19Z）；`main`、`v0.8.2-dev`、`v0.8.0-dev` 已推送；`releases/latest` 仍为 v0.8.0。三资产 setup/zip/update.json 加 SHA256、`TRIAL-GUIDE.md`、`VERIFICATION.md` 已上传，digest 与本地一致；详见 CHANGELOG 发布记录。
 
 ## v0.8.1 稳定性修复（2026-12-21，本地试验，已撤回/被 v0.8.2 取代）
 

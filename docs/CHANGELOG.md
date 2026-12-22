@@ -17,6 +17,9 @@
 - **文档**：新增 `docs/V0.8.2-DIAGNOSTICS.md`（日志字段、看门狗判读表、给用户的抓日志步骤）；`docs/V0.8.1-HOTFIX.md` 标注撤回与取代。
 - **验证/交付**：见 `deliverables/DaFeiYuGO-0.8.2-修复与验证记录.md` 与 `DaFeiYuGO-0.8.2-SHA256.txt`。
 - **发布**：以 **Pre-release** 发布（tag `v0.8.2`）；公开最新正式版仍为 v0.8.0，不会经应用内更新推送给全部用户。发布提交、Release id 与资产 digest 见文末 v0.8.2 发布记录。
+- **GitHub Release（2026-12-22 04:15:19Z）**：[大肥鱼GO v0.8.2（诊断试用版）](https://github.com/huangkaile22-prog/DaFeiYuGO/releases/tag/v0.8.2)，Release id `492239820`，**prerelease=true**、draft=false；`releases/latest` 仍为 `v0.8.0`（id `489112715`）。发布提交 `b3301eb7035d34b8241ea1e5ee1d606ebccad69c`；annotated tag `v0.8.2`（tag object `522b65ecd06ed14dc8a31594942fd07ada00d24b`）→ `b3301eb`；`main`、`v0.8.2-dev`、`v0.8.0-dev` 已推送。
+  - 资产：`DaFeiYuGO-0.8.2-setup.exe` 231,314,234 B `sha256:10923e61…7d79`（asset 919476191）；`DaFeiYuGO-0.8.2-win-x64.zip` 231,355,258 B `sha256:92717f14…389e2`（919476217）；`update.json` 557 B `sha256:e9ed40b3…2f5fb`（919476192）；另有 `DaFeiYuGO-0.8.2-SHA256.txt`、`DaFeiYuGO-0.8.2-TRIAL-GUIDE.md`（诊断试用说明）、`DaFeiYuGO-0.8.2-VERIFICATION.md`（修复与验证记录）。GitHub 资产 digest 与本地 setup/zip/update/SHA/说明文件实测一致。
+  - 说明：v0.8.2 标为 `Pre-release` 是有意的——它是诊断试用版而非已确认根因修复的正式版，避免自动推送给全部 v0.8.0 用户；需要试用的用户由 Release 页面手动下载。发布后的 docs commit 只更新记录，不影响 tag。
 
 ## v0.8.1 · 2026-12-21（收官阶段无响应修复；本地构建，未推送/未发布）
 
